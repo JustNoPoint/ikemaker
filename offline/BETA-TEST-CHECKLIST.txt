@@ -1,10 +1,7 @@
-IKEMaker 0.79.541 morning check
+IKEMaker 0.79.560 check
 
-[ ] Start VS Code with the candidate. Confirm Extensions lists IKEMaker 0.79.541.
-[ ] Open HDBZ Title, Options and Character Select. Check the scenery, Options text and P1 starting on Goku. Open the fight HUD and scrub the timer effect through its blank frame.
-[ ] Scrub Cell Arena or Seer's Alcove. Launch a match with the motif and check the stage, timer, portraits and bars.
-[ ] Play and hold Goku's ending, Vegeta's normal ending and the credits. In credits scene 6, compare tick 0 with tick 34.
-[ ] In a character copy, reorder an AIR/SFF layer and check it after reopening. Open Command Maker, the movelist preview and Font Lab from the toolbar.
- [ ] Search mash in Command Maker and review all four entries. Copy each kick recognizer.
-[ ] Open the Command Browser, search for a command, select it and check the Coding Assistance toolbar.
-[ ] Open the floating Command Browser. Select Premade Commands and review a native preset for insertion.
+[ ] Start VS Code with the candidate. Confirm Extensions lists IKEMaker 0.79.560.
+[ ] In a ZSS file, write map(curScale, 0) := 0.85; and read it back. Expect no Map diagnostics, name completion and Map(name, index) help.
+[ ] Check HitFallSet, HitOverride and ModifyShadow completion on the 1.0 target and on develop f7f2b01e33c2.
+[ ] On a copied character, Quick Add an indexed image. Index 0 is transparent and a disabled Write SFF states why.
+[ ] On a copied character, review a layered and a quick-index SFF intake, then Cancel. The SFF is unchanged.
