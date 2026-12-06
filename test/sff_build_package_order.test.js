@@ -286,7 +286,15 @@ function fixtureSource(relativePath, bytes, width, height) {
     const replacementBefore = Buffer.from(fs.readFileSync(reviewedDuplicateSff)), cancelledReplacement = await executeGeneratedBuild(replacementResult, { confirmAdoption: async () => false });
     assert.equal(cancelledReplacement.cancelled, true); assert.equal(cancelledReplacement.backend.id, 'ikemaker-builtin-reviewed-physical-transfer'); assert(fs.readFileSync(reviewedDuplicateSff).equals(replacementBefore), 'cancelled built-in physical adoption leaves the active SFF unchanged');
     const adoptedReplacement = await executeGeneratedBuild(replacementResult, { confirmAdoption: async () => true });
-    assert.equal(adoptedReplacement.cancelled, false); assert.equal(adoptedReplacement.backend.id, 'ikemaker-builtin-reviewed-physical-transfer'); assert(fs.existsSync(adoptedReplacement.durableBackup.path)); assert(fs.existsSync(adoptedReplacement.executionReceiptPath));
+    assert.equal(adoptedReplacement.cancelled, false);
+    assert.equal(adoptedReplacement.backend.id, 'ikemaker-builtin-reviewed-physical-transfer');
+    assert.deepStrictEqual(adoptedReplacement.recoveryCleanup, {
+      verified: true, removed: true, retained: false, retention: 'transaction-only'
+    });
+    assert.match(adoptedReplacement.durableBackup.retention, /transaction-only/);
+    assert(!fs.existsSync(adoptedReplacement.durableBackup.path));
+    assert(!fs.existsSync(adoptedReplacement.durableBackup.directory));
+    assert(fs.existsSync(adoptedReplacement.executionReceiptPath));
     const adoptedDuplicateArchive = readSff(reviewedDuplicateSff); assert.deepStrictEqual(adoptedDuplicateArchive.sprites.map(sprite => `${sprite.group},${sprite.number}`), ['0,0','10,4','10,4']); assert.equal(adoptedDuplicateArchive.sprites[2].axisX, 30); assert.equal(adoptedDuplicateArchive.sprites[2].axisY, 40);
     await assert.rejects(createBuildPackage({ sourceRoot: root, manifestPath: addManifest, outputDirectory: path.join(root, 'bad-insertion-build'), outputSff: existingSff, candidateOutputSff: path.join(root, 'bad-insertion.sff'), paletteSourceSff: existingSff, preserveArchiveSprites: true, reviewedInsertionPhysicalIndex: 99, addedSpritePaletteId: '1,1', includeStagedPalettes: false, buildProfile: { getHitIndexing: { enabled: false } } }), /outside the Destination SFF physical table/);
     const imagePalettePng = png(3, 4, 'image-palette', 19), imagePaletteFile = path.join(root, 'image-palette.png'); fs.writeFileSync(imagePaletteFile, imagePalettePng);
@@ -318,7 +326,12 @@ function fixtureSource(relativePath, bytes, width, height) {
     const mixedCropBuild = path.join(root, 'mixed-crop-build');
     const mixedCropResult = await createBuildPackage({ sourceRoot: root, manifestPath: mixedCropManifest, outputDirectory: mixedCropBuild, outputSff: existingSff, candidateOutputSff: path.join(mixedCropBuild, 'candidate.sff'), paletteSourceSff: existingSff, preserveArchiveSprites: true, addedSpritePaletteId: '1,1', autocropIdentities: ['20,6'], includeStagedPalettes: false, buildProfile: { getHitIndexing: { enabled: false } }, duplicateHandling: { sprites: 'preserve-separate', palettes: 'share-identical' } });
     assert.deepStrictEqual(mixedCropResult.mapping.map(entry => `${entry.group},${entry.index}`), ['0,0', '10,4', '10,5', '20,6', '20,7'], 'autocrop selection must not silently filter uncropped incoming Creator rows');
-    assert.strictEqual(mixedCropResult.specification.sprites.find(entry => `${entry.group},${entry.number}` === '20,6').crop.mode, 'autocrop');
+    const sealedCrop = mixedCropResult.specification.sprites.find(entry => entry.group === 20 && entry.number === 6);
+    assert.strictEqual(sealedCrop.crop.mode, 'none');
+    assert.strictEqual(sealedCrop.source.provenance.preparation.kind, 'sealed-autocrop-source');
+    assert.strictEqual(sealedCrop.source.provenance.preparation.requestedMode, 'autocrop');
+    assert.doesNotMatch(fs.readFileSync(mixedCropResult.definitionPath, 'utf8'), /sprite\.autocrop\s*=\s*1/,
+      'the external builder must not crop already sealed source geometry again');
     assert.strictEqual(mixedCropResult.specification.sprites.find(entry => `${entry.group},${entry.number}` === '20,7').crop.mode, 'none');
     assert.strictEqual(mixedCropResult.specification.options.shared.manifestScopeIdentities, null, 'Creator autocrop is distinct from a partial-manifest rebuild scope');
     const temporaryManifest = path.join(root, 'temporary-add-manifest.csv');

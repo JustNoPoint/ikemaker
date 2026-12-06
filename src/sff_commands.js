@@ -861,18 +861,23 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
     if (paletteGroupText && (!Number.isSafeInteger(paletteGroup) || !Number.isSafeInteger(paletteIndex) || paletteGroup < 0 || paletteGroup > 65535 || paletteIndex < 0 || paletteIndex > 65535)) throw new Error(`Sprite ${group},${index} stored palette must use group,index within 0–65535.`);
     const buildFile = `g${String(group).padStart(5, '0')}_i${String(index).padStart(5, '0')}.png`;
     const snapshotPath = path.join(inputDirectory, buildFile), approvedSourceByteHash = (await copyApprovedSnapshot(fs, source, snapshotPath, row.SourceSHA256)).toLowerCase();
-    let snapshot = fs.readFileSync(snapshotPath), normalization = null, approvedSnapshotPath = null;
+    let snapshot = fs.readFileSync(snapshotPath), approvedSnapshotPath = null;
     const basic = pngSnapshotInfo(snapshot, snapshotPath);
-    if (basic.colorType === 3) {
-      normalization = normalizeSprMake2IndexedPng(snapshot, path.basename(source));
-      if (normalization.compatible && normalization.normalized) {
-        fs.mkdirSync(approvedInputDirectory, { recursive: true }); approvedSnapshotPath = path.join(approvedInputDirectory, buildFile);
-        if (fs.existsSync(approvedSnapshotPath)) {
-          if (sha256(fs.readFileSync(approvedSnapshotPath)).toLowerCase() !== approvedSourceByteHash) throw new Error(`The immutable approved PNG snapshot changed: ${approvedSnapshotPath}`);
-        } else transactionalWrite(fs, approvedSnapshotPath, snapshot, { allowExisting: false, backup: false, journal: false, label: 'retain-approved-png8-source' });
-        transactionalWrite(fs, snapshotPath, normalization.bytes, { expectedHash: approvedSourceByteHash, backup: false, journal: false, label: 'normalize-reviewed-png8-for-sprmake2' });
-        snapshot = normalization.bytes;
-      }
+    const normalization = basic.colorType === 3 ? normalizeSprMake2IndexedPng(snapshot, path.basename(source)) : null;
+    const truecolorTransparency = basic.colorType === 2 && basic.bitDepth === 8
+      ? require('./sff_truecolor_transparency').normalizeTruecolorTransparency(snapshot) : null;
+    const derived = truecolorTransparency?.normalized ? truecolorTransparency : normalization;
+    if (derived?.compatible && derived.normalized) {
+      fs.mkdirSync(approvedInputDirectory, { recursive: true });
+      approvedSnapshotPath = path.join(approvedInputDirectory, buildFile);
+      const labels = truecolorTransparency?.normalized
+        ? ['retain-approved-rgb24-source', 'preserve-reviewed-trns-as-rgba32']
+        : ['retain-approved-png8-source', 'normalize-reviewed-png8-for-sprmake2'];
+      if (fs.existsSync(approvedSnapshotPath)) {
+        if (sha256(fs.readFileSync(approvedSnapshotPath)).toLowerCase() !== approvedSourceByteHash) throw new Error(`The immutable approved PNG snapshot changed: ${approvedSnapshotPath}`);
+      } else transactionalWrite(fs, approvedSnapshotPath, snapshot, { allowExisting: false, backup: false, journal: false, label: labels[0] });
+      transactionalWrite(fs, snapshotPath, derived.bytes, { expectedHash: approvedSourceByteHash, backup: false, journal: false, label: labels[1] });
+      snapshot = derived.bytes;
     }
     const sourceByteHash = sha256(snapshot).toLowerCase(), image = pngSnapshotInfo(snapshot, snapshotPath);
     mapping.push({
@@ -885,6 +890,11 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
         sourceArchive: path.basename(String(row.SourceArchive || '')), sourceIdentity: String(row.SourceIdentity || ''),
         approvedByteHash: String(row.SourceSHA256 || '').trim().toLowerCase(),
         sprMake2Normalization: normalization?.normalized ? { kind: 'lossless-indexed-png8-canonicalization', originalSnapshotRelativePath: portableRelative(outputDirectory, approvedSnapshotPath), originalByteHash: approvedSourceByteHash, outputByteHash: sourceByteHash, decodedIndexHash: normalization.decodedHash, paletteRgbaHash: normalization.paletteHash } : normalization && !normalization.compatible ? { kind: 'unsupported-partial-alpha', originalByteHash: approvedSourceByteHash, partialAlphaIndexes: normalization.partialAlphaIndexes, reason: normalization.reason } : null,
+        ...(truecolorTransparency?.normalized ? { truecolorTransparency: {
+          kind: truecolorTransparency.kind, originalSnapshotRelativePath: portableRelative(outputDirectory, approvedSnapshotPath),
+          originalByteHash: approvedSourceByteHash, outputByteHash: sourceByteHash, decodedHash: truecolorTransparency.decodedHash,
+          keyedPixels: truecolorTransparency.keyedPixels, key: truecolorTransparency.key
+        } } : {}),
         preparation: row.PreparationKind ? { kind: String(row.PreparationKind), sourceByteHash: String(row.PreparationSourceSHA256 || '').trim().toLowerCase(), bounds: String(row.PreparationBounds || ''), outputByteHash: String(row.PreparationOutputSHA256 || '').trim().toLowerCase(), axisDeltaX: Number(row.PreparationAxisDeltaX || 0), axisDeltaY: Number(row.PreparationAxisDeltaY || 0), originalAxis: String(row.PreparationOriginalAxis || '') } : null,
         placeholder: /^(?:yes|true|1)$/i.test(String(row.Placeholder || '').trim()) ? { tagged: true, ownerId: String(row.PlaceholderOwnerId || '').trim(), note: String(row.PlaceholderNote || '').slice(0, 500) } : null
       }
@@ -1358,7 +1368,10 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
     batchScope: batchScope ? { mode: batchScope.mode, sourceFingerprint: batchScope.sourceFingerprint, identities: [...batchScope.identities], resolvedCount: batchScope.resolvedCount, resolutionHash: batchScope.resolutionHash } : null,
     temporaryPalettes, reviewedTemporaryPaletteCleanup: temporaryPaletteCleanupContract(reviewedTemporaryPaletteCleanup), reviewEvidence: reviewedEvidence,
     sourceSnapshots: [...sourceEntries, ...paletteSpecifications].map((entry) => ({ entryId: entry.entryId, relativePath: entry.source.relativePath, byteHash: entry.source.byteHash })),
-    approvedSourceSnapshots: sourceEntries.filter(entry => entry.source.provenance?.sprMake2Normalization?.originalSnapshotRelativePath).map(entry => ({ entryId: entry.entryId, relativePath: entry.source.provenance.sprMake2Normalization.originalSnapshotRelativePath, byteHash: entry.source.provenance.sprMake2Normalization.originalByteHash }))
+    approvedSourceSnapshots: sourceEntries.flatMap(entry => {
+      const normalization = entry.source.provenance?.truecolorTransparency || entry.source.provenance?.sprMake2Normalization;
+      return normalization?.originalSnapshotRelativePath ? [{ entryId: entry.entryId, relativePath: normalization.originalSnapshotRelativePath, byteHash: normalization.originalByteHash }] : [];
+    })
   };
   receipt.receiptHash = semanticReceiptHash(receipt);
   const receiptArtifact = immutableJsonArtifact(outputDirectory, 'reviewed-sff-build-receipt', receipt.receiptHash, receipt);
@@ -1494,6 +1507,26 @@ function reviewedPhysicalBuiltInEligible(generated) {
   return Boolean(generated?.specification?.options?.shared?.reviewedPhysicalSpritePlan && generated?.receipt?.reviewEvidence && generated?.specification && builtInComparisonAvailability(generated).available);
 }
 
+function adoptGeneratedCandidate(generated, candidate, label, prepareCompanions, includeRegistry = true) {
+  const artifacts = prepareCompanions ? prepareCompanions({
+    targetPath: generated.outputSff, byteHash: candidate.hash, bytes: Buffer.from(candidate.bytes)
+  }) : [];
+  if (!Array.isArray(artifacts)) throw new Error('The reviewed SFF companion artifacts are malformed.');
+  const options = sffMutationOptions(generated.outputSff, label, artifacts.length ? { backupVersions: 10, journal: true, preserveFirstOnCompanionFailure: true } : {});
+  const registry = includeRegistry && generated.placeholderLifecycleRegistry;
+  const registryArtifacts = registry ? [{
+    snapshot: registry.snapshot,
+    content: `${JSON.stringify(mergeLifecycleRegistry(generated.outputSff, registry.records, {
+      sourceSffHash: candidate.hash, specificationHash: generated.specificationHash,
+      removeLifecycleIds: registry.removeLifecycleIds
+    }), null, 2)}\n`
+  }] : [];
+  const adoption = artifacts.length || registryArtifacts.length
+    ? adoptCandidateWithArtifacts(fs, candidate, generated.targetSnapshot, [...registryArtifacts, ...artifacts], options)
+    : adoptCandidate(fs, candidate, generated.targetSnapshot, options);
+  return { adoption, companionWrites: artifacts.length ? adoption.filter(entry => artifacts.some(item => item.snapshot.filename === entry.filename)) : null };
+}
+
 async function executeReviewedPhysicalBuiltInBuild(generated, options = {}) {
   if (!reviewedPhysicalBuiltInEligible(generated)) throw new Error('Built-in adoption is available only for an exact reviewed physical SFF Transfer plan inside the sealed writer profile.');
   if (typeof options.confirmAdoption !== 'function') throw new Error('Reviewed built-in SFF adoption requires an explicit post-validation confirmation callback.');
@@ -1513,12 +1546,12 @@ async function executeReviewedPhysicalBuiltInBuild(generated, options = {}) {
         return { cancelled: true, backend, validation: verified.verification, impact, adoption: null, executionReceiptPath: receipt.path };
       }
       const durableBackup = currentTarget.exists ? (transactionRecovery = require('./sff_transaction_recovery').createTransactionRecovery(currentTarget)) : null;
-      const adoption = adoptCandidate(fs, verified, generated.targetSnapshot, sffMutationOptions(generated.outputSff, 'adopt-reviewed-built-in-sff-transfer'));
+      const { adoption, companionWrites } = adoptGeneratedCandidate(generated, verified, 'adopt-reviewed-built-in-sff-transfer', options.companionArtifacts, false);
       if (typeof options.onAdopted === 'function') options.onAdopted({ adoption, durableBackup, candidateHash: verified.hash, backend });
-      const finalTarget = captureTarget(fs, generated.outputSff), receipt = writeSffExecutionReceipt(generated, { backend, candidateHash: verified.hash, candidateByteLength: verified.bytes.length, validation: verified.verification, impact, outcome: 'validated-built-in-transfer-adopted', adoption, durableBackup, finalTargetHash: finalTarget.hash });
+      const finalTarget = captureTarget(fs, generated.outputSff), receipt = writeSffExecutionReceipt(generated, { backend, candidateHash: verified.hash, candidateByteLength: verified.bytes.length, validation: verified.verification, impact, outcome: 'validated-built-in-transfer-adopted', adoption: Array.isArray(adoption) ? adoption[0] : adoption, durableBackup, finalTargetHash: finalTarget.hash });
       const recoveryCleanup = require('./sff_transaction_recovery').completeTransactionRecovery(durableBackup,{targetFilename:generated.outputSff,expectedTargetHash:verified.hash,receiptPath:receipt.path,receiptHash:receipt.byteHash});
       if(!recoveryCleanup.verified)throw Error('The SFF was written, but final verification changed. Recovery retained at '+recoveryCleanup.path);
-      return { cancelled: false, backend, candidateHash: verified.hash, validation: verified.verification, impact, adoption, durableBackup, recoveryCleanup, executionReceiptPath: receipt.path };
+      return { cancelled: false, backend, candidateHash: verified.hash, validation: verified.verification, impact, adoption, ...(companionWrites ? { companionWrites } : {}), durableBackup, recoveryCleanup, executionReceiptPath: receipt.path };
     } catch(error) { if(transactionRecovery && fs.existsSync(transactionRecovery.directory)) error.message += ' The target may already have changed; inspect it. Temporary transaction recovery retained at '+transactionRecovery.directory+'.'; throw error; } finally { cleanupPrivateRun(fs, run); }
   });
 }
@@ -1549,16 +1582,13 @@ async function executeGeneratedBuild(generated, options = {}) {
         return { cancelled: true, output, validation: verified.verification, impact, adoption: null, executionReceiptPath: executionReceipt.path };
       }
       const durableBackup = currentTarget.exists ? (transactionRecovery = require('./sff_transaction_recovery').createTransactionRecovery(currentTarget)) : null;
-      let adoption;
-      if (generated.placeholderLifecycleRegistry) {
-        const registry = mergeLifecycleRegistry(generated.outputSff, generated.placeholderLifecycleRegistry.records, { sourceSffHash: verified.hash, specificationHash: generated.specificationHash, removeLifecycleIds: generated.placeholderLifecycleRegistry.removeLifecycleIds });
-        adoption = adoptCandidateWithArtifacts(fs, verified, generated.targetSnapshot, [{ snapshot: generated.placeholderLifecycleRegistry.snapshot, content: `${JSON.stringify(registry, null, 2)}\n` }], sffMutationOptions(generated.outputSff, 'adopt-verified-sff-candidate-with-placeholder-lifecycle'));
-      } else adoption = adoptCandidate(fs, verified, generated.targetSnapshot, sffMutationOptions(generated.outputSff, 'adopt-verified-sff-candidate'));
+      const label = generated.placeholderLifecycleRegistry ? 'adopt-verified-sff-candidate-with-placeholder-lifecycle' : 'adopt-verified-sff-candidate';
+      const { adoption, companionWrites } = adoptGeneratedCandidate(generated, verified, label, options.companionArtifacts);
       if (typeof options.onAdopted === 'function') options.onAdopted({ adoption, durableBackup, candidateHash: verified.hash });
       const finalTarget = captureTarget(fs, generated.outputSff), executionReceipt = writeSffExecutionReceipt(generated, { candidateHash: verified.hash, candidateByteLength: verified.bytes.length, validation: verified.verification, impact, outcome: 'validated-and-adopted', adoption: Array.isArray(adoption) ? adoption[0] : adoption, durableBackup, finalTargetHash: finalTarget.hash });
       const recoveryCleanup = require('./sff_transaction_recovery').completeTransactionRecovery(durableBackup,{targetFilename:generated.outputSff,expectedTargetHash:verified.hash,receiptPath:executionReceipt.path,receiptHash:executionReceipt.byteHash});
       if(!recoveryCleanup.verified)throw Error('The SFF was written, but final verification changed. Recovery retained at '+recoveryCleanup.path);
-      return { cancelled: false, candidateHash: verified.hash, output, validation: verified.verification, impact, adoption, durableBackup, recoveryCleanup, executionReceiptPath: executionReceipt.path };
+      return { cancelled: false, candidateHash: verified.hash, output, validation: verified.verification, impact, adoption, ...(companionWrites ? { companionWrites } : {}), durableBackup, recoveryCleanup, executionReceiptPath: executionReceipt.path };
     } catch(error) { if(transactionRecovery && fs.existsSync(transactionRecovery.directory)) error.message += ' The target may already have changed; inspect it. Temporary transaction recovery retained at '+transactionRecovery.directory+'.'; throw error; } finally { cleanupPrivateRun(fs, run); }
   });
 }
@@ -1632,15 +1662,12 @@ async function executeComparedSprMake2Build(generated, options = {}) {
         return { cancelled: true, backend: { id: 'sprmake2' }, comparison, comparisonReportPath: comparisonArtifact.path, builtInTestPath: builtInArtifact.path, sprMake2TargetPath: generated.outputSff, validation: sprMake2Verified.verification, impact, adoption: null, executionReceiptPath: executionReceipt.path };
       }
       const durableBackup = currentTarget.exists ? (transactionRecovery = require('./sff_transaction_recovery').createTransactionRecovery(currentTarget)) : null;
-      let adoption;
-      if (generated.placeholderLifecycleRegistry) {
-        const registry = mergeLifecycleRegistry(generated.outputSff, generated.placeholderLifecycleRegistry.records, { sourceSffHash: sprMake2Verified.hash, specificationHash: generated.specificationHash, removeLifecycleIds: generated.placeholderLifecycleRegistry.removeLifecycleIds });
-        adoption = adoptCandidateWithArtifacts(fs, sprMake2Verified, generated.targetSnapshot, [{ snapshot: generated.placeholderLifecycleRegistry.snapshot, content: `${JSON.stringify(registry, null, 2)}\n` }], sffMutationOptions(generated.outputSff, 'adopt-compared-sprmake2-sff-with-placeholder-lifecycle'));
-      } else adoption = adoptCandidate(fs, sprMake2Verified, generated.targetSnapshot, sffMutationOptions(generated.outputSff, 'adopt-compared-sprmake2-sff'));
+      const label = generated.placeholderLifecycleRegistry ? 'adopt-compared-sprmake2-sff-with-placeholder-lifecycle' : 'adopt-compared-sprmake2-sff';
+      const { adoption, companionWrites } = adoptGeneratedCandidate(generated, sprMake2Verified, label, options.companionArtifacts);
       const finalTarget = captureTarget(fs, generated.outputSff), executionReceipt = writeSffExecutionReceipt(generated, { backend: { id: 'sprmake2', comparisonRequired: true, builtInTestIdentity: builtInArtifact.identity }, candidateHash: sprMake2Verified.hash, candidateByteLength: sprMake2Verified.bytes.length, validation: sprMake2Verified.verification, comparison: comparisonEvidence, impact, outcome: 'dual-validated-sprmake2-adopted', adoption: Array.isArray(adoption) ? adoption[0] : adoption, durableBackup, finalTargetHash: finalTarget.hash });
       const recoveryCleanup = require('./sff_transaction_recovery').completeTransactionRecovery(durableBackup,{targetFilename:generated.outputSff,expectedTargetHash:sprMake2Verified.hash,receiptPath:executionReceipt.path,receiptHash:executionReceipt.byteHash});
       if(!recoveryCleanup.verified)throw Error('The SFF was written, but final verification changed. Recovery retained at '+recoveryCleanup.path);
-      return { cancelled: false, backend: { id: 'sprmake2' }, comparison, comparisonReportPath: comparisonArtifact.path, builtInTestPath: builtInArtifact.path, sprMake2TargetPath: generated.outputSff, validation: sprMake2Verified.verification, impact, adoption, durableBackup, recoveryCleanup, executionReceiptPath: executionReceipt.path };
+      return { cancelled: false, backend: { id: 'sprmake2' }, comparison, comparisonReportPath: comparisonArtifact.path, builtInTestPath: builtInArtifact.path, sprMake2TargetPath: generated.outputSff, validation: sprMake2Verified.verification, impact, adoption, ...(companionWrites ? { companionWrites } : {}), durableBackup, recoveryCleanup, executionReceiptPath: executionReceipt.path };
     } catch(error) { if(transactionRecovery && fs.existsSync(transactionRecovery.directory)) error.message += ' The target may already have changed; inspect it. Temporary transaction recovery retained at '+transactionRecovery.directory+'.'; throw error; } finally { cleanupPrivateRun(fs, run); }
   });
 }

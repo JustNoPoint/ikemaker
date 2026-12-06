@@ -85,6 +85,26 @@ function adopt(input) { const checked = verifyCandidate(input); if (checked.veri
 function verifyAdopted(input) { const receipt = readReceipt(input.receiptFile); for (const item of receipt.files) if (hash(fs.readFileSync(item.filename)) !== item.afterHash) throw new Error(`Adopted reverse-sync file drifted: ${item.filename}`); return { verified: true, receiptHash: receipt.receiptHash }; }
 function undo(input) { const receipt = readReceipt(input.receiptFile), writes = receipt.files.map(item => { if (hash(fs.readFileSync(item.filename)) !== item.afterHash) throw new Error(`Cannot undo drifted file: ${item.filename}`); const bytes = fs.readFileSync(item.backup); if (hash(bytes) !== item.beforeHash) throw new Error(`Reverse-sync backup is invalid: ${item.backup}`); return [item.filename, bytes]; }); transactionalWriteSet(fs, writes, { label: 'undo-palette-reverse-sync', allowExisting: true, expectedHashes: Object.fromEntries(receipt.files.map(item => [item.filename, item.afterHash])), journal: true, aggregateJournal: true, journalRoot: path.dirname(path.dirname(input.metadataFilename)) }); return { undone: true, receiptHash: receipt.receiptHash }; }
 function recover(input) { const receipt = readReceipt(input.receiptFile), states = receipt.files.map(item => { const observed = hash(fs.readFileSync(item.filename)); return observed === item.afterHash ? 'after' : observed === item.beforeHash ? 'before' : 'drift'; }); if (states.every(item => item === 'after')) return { status: 'adopted' }; if (states.every(item => item === 'before')) return { status: 'rolled-back' }; if (states.includes('drift')) throw new Error('Reverse-sync recovery stopped on external drift.'); const writes = receipt.files.map(item => [item.filename, fs.readFileSync(item.backup)]); transactionalWriteSet(fs, writes, { label: 'recover-palette-reverse-sync', allowExisting: true, expectedHashes: Object.fromEntries(receipt.files.map((item, index) => [item.filename, states[index] === 'after' ? item.afterHash : item.beforeHash])), journal: true, aggregateJournal: true, journalRoot: path.dirname(path.dirname(input.metadataFilename)) }); return { status: 'rolled-back' }; }
-function proposalFromIndexedImage(input) { const bytes = fs.readFileSync(input.filename), decoded = readIndexedPng(bytes); return { kind: input.kind === 'add' ? 'add' : 'colors', ...(input.kind === 'add' ? { coordinate: input.coordinate } : { physicalIndex: input.physicalIndex }), colors: decoded.palette.map(value => value.slice()), sourcePath: path.resolve(input.filename), sourceHash: hash(bytes) }; }
+function proposalFromIndexedImage(input) {
+  const sourcePath = path.resolve(input.filename);
+  const staleMessage = 'Reviewed palette image changed or is missing. Run gallery sync review again: ' + sourcePath;
+  let bytes;
+  try { bytes = fs.readFileSync(sourcePath); }
+  catch (error) {
+    if (input.expectedHash !== undefined && error.code === 'ENOENT') throw new Error(staleMessage);
+    throw error;
+  }
+  const sourceHash = hash(bytes);
+  if (input.expectedHash !== undefined && sourceHash !== input.expectedHash) throw new Error(staleMessage);
+  const { colors } = readIndexedPng(bytes);
+  const kind = input.kind === 'add' ? 'add' : 'colors';
+  return {
+    kind,
+    ...(kind === 'add' ? { coordinate: input.coordinate } : { physicalIndex: input.physicalIndex }),
+    colors,
+    sourcePath,
+    sourceHash,
+  };
+}
 
 module.exports = { SCHEMA, VERSION, normalizePlan, verifyPlan, buildCandidate, verifyCandidate, adopt, verifyAdopted, undo, recover, rewriteMetadata, proposalFromIndexedImage };

@@ -22,7 +22,7 @@ const adapters = { 'sff-v1': createV1Pcx8Candidate, 'sff-v2.0': createV20Raw8Can
 const golden = {
   'sff-v1': ['718fd8235e9f8720a0aaf0dde7125bb92934a47c350ec8ef8d3bec5a1bccfea8', '055cfd0685891a037550341e6a7bbaf21c8fb74156960400f0363e215d87c40a'],
   'sff-v2.0': ['d4446f10dafc28506969382549bd2db0364fb77dd341545fff9a2875a53137bd', '5a1af74abf7279d4f761a9be05ef62dcb472da36f824e020dc9fe062843eafde'],
-  'sff-v2.1': ['b475d67c3a2655bef1950627db35d9411b4dfa038f2235e3c8d6e3e94759e120', '21f150cba522b57e4a2fb20523de45b89e38bceefebe0ad08041e4a5f7fc6a74']
+  'sff-v2.1': ['b213262db27825b1e55868fa90866ac04dac783cb64f9533e11e16e363bc7147', '4a9b26a1820992e8c2cecc2db1e2614d4ef4f7afeb883bf538d1df94b6ab5daf']
 };
 const clone = value => JSON.parse(JSON.stringify(value));
 function mutate(specification, callback) { const copy = clone(specification); callback(copy); return copy; }

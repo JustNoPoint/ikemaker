@@ -1,16 +1,13 @@
 'use strict';
 const {decodePng}=require('./palette_index_organizer_model'),{readIndexedPng,encodeIndexedPng}=require('./palette_indexed_png');
+const {analyzeQuickIndex}=require('./sff_quick_index');
 function exactImagePalette(bytes,{writerMode='ikemaker',materialize=true}={}){
   let width,height,indices,colors,converted=false;
-  if(bytes[25]===3){const image=readIndexedPng(bytes);({width,height,indices,colors}=image);if(indices.includes(0)&&colors[0][3]>0)throw Error('Used image index 0 is opaque. Choose deliberate palette review or True Color; Quick Write reserves index 0 for transparency.');}
+  if(bytes[25]===3){const image=readIndexedPng(bytes);({width,height,indices,colors}=image);if(colors[0][3]>0)colors=[[...colors[0].slice(0,3),0],...colors.slice(1)];}
   else{
-    const image=decodePng(bytes);({width,height}=image);indices=Buffer.alloc(width*height);colors=Array.from({length:256},()=>[0,0,0,0]);const identities=new Map();
-    for(let at=0,pixel=0;at<image.rgba.length;at+=4,pixel++){
-      const rgba=[...image.rgba.subarray(at,at+4)];if(!rgba[3]){indices[pixel]=0;continue;}
-      const key=rgba.join(',');let index=identities.get(key);
-      if(index===undefined){index=identities.size+1;if(index>255)throw Error('Exact image indexing needs at most 255 visible RGBA colors plus reserved transparent index 0. Choose Needs Palette or True Color; no reduction was performed.');identities.set(key,index);colors[index]=rgba;}
-      indices[pixel]=index;
-    }
+    const plan=analyzeQuickIndex([decodePng(bytes)],{transparency:{mode:'alpha'}});
+    if(plan.review.overflow)throw Error('Exact image indexing needs at most 255 visible RGBA colors plus reserved transparent index 0. Choose Needs Palette or True Color; no reduction was performed.');
+    ({width,height,indices}=plan.images[0]);colors=plan.colors;
     converted=true;
   }
   const used=new Set(indices),partialAlpha=[...used].some(index=>colors[index][3]>0&&colors[index][3]<255);

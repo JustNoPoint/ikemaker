@@ -125,7 +125,25 @@ function transactionalWriteSet(fs, writes, options = {}) {
       item.installed = true;
     }
   } catch (error) {
-    const failures=prepared.slice().reverse().flatMap(item=>restore(fs,item));
+    const failures = [];
+    let companionStillActive = false;
+    for (const item of prepared.slice().reverse()) {
+      if (item === prepared[0] && item.installed && companionStillActive) {
+        failures.push({ file: item.target, recovery: item.exists ? item.rollback : item.target,
+          error: 'The installed SFF was retained because a companion AIR could still reference it.' });
+        continue;
+      }
+      const failed = restore(fs, item);
+      failures.push(...failed);
+      if (options.preserveFirstOnCompanionFailure && item !== prepared[0] && failed.some(entry => entry.file === item.target)) {
+        try {
+          const active = fs.readFileSync(item.target);
+          companionStillActive ||= !item.before || !active.equals(item.before);
+        } catch (readError) {
+          companionStillActive ||= readError.code !== 'ENOENT';
+        }
+      }
+    }
     if(failures.length){const recoveryError=new Error(error.message+'\nRecovery was incomplete. Keep these files until recovery is finished:\n'+failures.map(item=>item.file+' — original/recovery path: '+item.recovery+' ('+item.error+')').join('\n'),{cause:error});recoveryError.name='MutationRecoveryError';recoveryError.recoveryFailures=failures;throw recoveryError;}
     throw error;
   }

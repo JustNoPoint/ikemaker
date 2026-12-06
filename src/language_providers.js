@@ -179,8 +179,21 @@ function expressionCallAtPosition(line,character,options={}){
   const call=[...stack].reverse().find(value=>value.name);return call||null;
 }
 function triggerSignatureHelp(call,triggers=triggerCatalog,capabilities={}){
-  if(!call?.name)return undefined;const entry=(triggers||[]).find(value=>String(value.name||'').toLowerCase()===call.name.toLowerCase()),signature=String(entry?.signature||'');if(!entry||!signature.includes('(')||!signature.includes(')'))return undefined;
-  const parameters=signature.slice(signature.indexOf('(')+1,signature.lastIndexOf(')')).split(',').map(value=>value.trim()).filter(Boolean),activeParameter=Math.min(call.activeParameter,Math.max(0,parameters.length-1));return{signatures:[{label:signature,documentation:`${entry.description||'Bundled documented IKEMEN expression.'} ${argumentSummary(entry,capabilities)} Source: ${entry.source||'bundled IKEMEN documentation'}.`,parameters:parameters.map((parameter,position)=>{const slot=argumentSlot(entry,position,capabilities);return{label:parameter,documentation:slot?`${slot.meaning||`Documented ${entry.name} argument: ${slot.name}.`} Expected: ${slot.type}.${slot.choices.length?` Known values: ${slot.choices.map(choice=>`${choice.value} — ${choice.meaning||choice.type}`).join('; ')}.`:''}${slot.allowExpression?' An editable expression may also be entered.':''}`:`Documented ${entry.name} argument: ${parameter}. IKEMaker does not choose its value.`};})}],activeSignature:0,activeParameter};
+  if(!call?.name)return undefined;
+  const entry=(triggers||[]).find(value=>String(value.name||'').toLowerCase()===call.name.toLowerCase());
+  if(!entry||!String(entry.signature||'').includes('(')||!String(entry.signature||'').includes(')'))return undefined;
+  const signatureFor=variant=>{
+    const signature=variant.signature;
+    const parameters=signature.slice(signature.indexOf('(')+1,signature.lastIndexOf(')')).split(',').map(value=>value.trim()).filter(Boolean);
+    return {label:signature,documentation:`${variant.description||'Bundled documented IKEMEN expression.'} ${argumentSummary(variant,capabilities)} Source: ${variant.source||'bundled IKEMEN documentation'}.`,
+      parameters:parameters.map((parameter,position)=>{const slot=argumentSlot(variant,position,capabilities);return{label:parameter,documentation:slot?`${slot.meaning||`Documented ${variant.name} argument: ${slot.name}.`} Expected: ${slot.type}.${slot.choices.length?` Known values: ${slot.choices.map(choice=>`${choice.value} — ${choice.meaning||choice.type}`).join('; ')}.`:''}${slot.allowExpression?' An editable expression may also be entered.':''}`:`Documented ${variant.name} argument: ${parameter}. IKEMaker does not choose its value.`};})};
+  };
+  if(entry.indexedSignature&&entry.indexedArgument&&call.activeParameter>0){
+    const variant={...entry,signature:entry.indexedSignature,argumentSlots:[...(entry.argumentSlots||[]),entry.indexedArgument]};
+    return {signatures:[signatureFor(variant)],activeSignature:0,activeParameter:1};
+  }
+  const signature=signatureFor(entry);
+  return {signatures:[signature],activeSignature:0,activeParameter:Math.min(call.activeParameter,Math.max(0,signature.parameters.length-1))};
 }
 
 function functionCatalog(provider, document) {

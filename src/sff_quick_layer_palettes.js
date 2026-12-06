@@ -5,6 +5,20 @@ const {analyzeExactMaster,materializeExactMaster}=require('./sff_master_intake')
 const {transactionalWrite}=require('./mutation_safety');
 const {paletteRgba,rgbaPng,spriteIndexPlane,resolvedSprite}=require('./sff_reader');
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+function retainReviewedLayerPalettes(rows, directory) {
+ const palettes=new Map();
+ for(const row of rows){
+  if(row.mode!=='generated'||palettes.has(row.paletteId))continue;
+  const colors=require('./sff_png8_source').readIndexedPng8(row.bytes).colors;
+  const act=Buffer.from(colors.flatMap(color=>color.slice(0,3))),hash=sha(act),filename=path.join(directory,`reviewed-layer-${hash}.act`);
+  fs.mkdirSync(directory,{recursive:true});
+  if(!fs.existsSync(filename))transactionalWrite(fs,filename,act,{allowExisting:false,backup:false,journal:false,label:'private-reviewed-layer-palette'});
+  if(!fs.readFileSync(filename).equals(act))throw Error('The retained PSD layer palette changed. Review the batch again.');
+  const [group,number]=row.paletteId.split(',').map(Number);
+  palettes.set(row.paletteId,{id:row.paletteId,group,number,path:filename,byteHash:hash.toUpperCase(),alphaTable:colors.map(color=>color[3]),tableOrder:'index',name:row.paletteName});
+ }
+ return [...palettes.values()];
+}
 function prepareQuickLayerPalettes({buffers,provenance,archive,directory,baseGroup}){
  if(buffers.length!==provenance.length||!provenance.every(p=>p?.quickLayer))throw Error('Every named-layer source needs its exact palette choice.');
  const groups=new Map(),occupied=new Set(archive.palettes.map(p=>`${p.group},${p.number}`));
@@ -64,4 +78,4 @@ function prepareQuickLayerPalettes({buffers,provenance,archive,directory,baseGro
  }
  return {buffers:output,rows,palettes,review};
 }
-module.exports={prepareQuickLayerPalettes};
+module.exports={prepareQuickLayerPalettes,retainReviewedLayerPalettes};

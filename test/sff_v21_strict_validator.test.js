@@ -56,7 +56,8 @@ function structuralFixture(options = {}) {
   const width = 3, height = 5, pixels = Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   const png = options.png || indexedPng(width, height, pixels, options.pngOptions);
   const payload = Buffer.alloc(4 + png.length); payload.writeUInt32LE(width * height, 0); png.copy(payload, 4);
-  const paletteTable = 64, paletteCount = options.linkedPalette ? 2 : 1, spriteTable = paletteTable + paletteCount * 16, literal = spriteTable + 56;
+  // The standard SFF v2 header is 512 bytes; tables start immediately after it (independent literal).
+  const paletteTable = 512, paletteCount = options.linkedPalette ? 2 : 1, spriteTable = paletteTable + paletteCount * 16, literal = spriteTable + 56;
   const paletteBytes = Buffer.from(rgbaPalette().flat());
   const literalData = Buffer.concat([paletteBytes, payload]);
   const buffer = Buffer.alloc(literal + literalData.length);
@@ -117,7 +118,7 @@ fails(changed(fixture.buffer, buffer => { buffer[0] ^= 1; }), /signature/);
 fails(changed(fixture.buffer, buffer => { buffer[13] = 0; }), /requires SFF v2\.1/);
 fails(changed(fixture.buffer, buffer => { buffer[16] = 1; }), /reserved header/);
 fails(changed(fixture.buffer, buffer => { buffer[25] = 0; }), /compatible-version/);
-fails(changed(fixture.buffer, buffer => { buffer.writeUInt32LE(64, 36); }), /overlaps/);
+fails(changed(fixture.buffer, buffer => { buffer.writeUInt32LE(fixture.paletteTable, 36); }), /overlaps/);
 fails(changed(fixture.buffer, buffer => { buffer.writeUInt32LE(0xffffffff, 40); }), /strict limit/);
 fails(changed(fixture.buffer, buffer => { buffer.writeUInt32LE(65537, 48); }), /strict limit/);
 fails(changed(fixture.buffer, buffer => { buffer.writeUInt32LE(0, fixture.spriteTable + 16); }), /stored SFF data blocks overlap/);
@@ -135,19 +136,27 @@ fails(linkCycle, /link cycle/);
 fails(changed(linkedPaletteFixture.buffer, buffer => { buffer.writeUInt32LE(1, linkedPaletteFixture.paletteTable + 16 + 8); }), /nonzero unused data offset/);
 fails(changed(linkedPaletteFixture.buffer, buffer => { buffer.writeUInt16LE(1, linkedPaletteFixture.paletteTable + 16 + 2); }), /duplicates physical palette identity/);
 
-const trailingSection = Buffer.concat([fixture.buffer, Buffer.from([0])]);
+// With the standard header, byte 64 is the translated-data (TDATA) length. A trailing byte that the
+// header does not cover is a top-level gap; once TDATA declares it, no sprite references it.
+const trailingUndeclared = Buffer.concat([fixture.buffer, Buffer.from([0])]);
+fails(trailingUndeclared, /top-level layout has unreferenced bytes/);
+const trailingSection = Buffer.concat([fixture.buffer, Buffer.from([0])]); trailingSection.writeUInt32LE(1, 64);
 fails(trailingSection, /translated-data section has unreferenced bytes/);
+// Anything shorter than the 512-byte header, including the historical 64-byte compact layout, is truncated.
+fails(fixture.buffer.subarray(0, 511), /header is truncated \(511 of 512 bytes\)/);
+fails(Buffer.concat([fixture.buffer.subarray(0, 64)]), /header is truncated \(64 of 512 bytes\)/);
 const literalGap = Buffer.concat([fixture.buffer, Buffer.from([0])]); literalGap.writeUInt32LE(fixture.buffer.readUInt32LE(56) + 1, 56); literalGap.writeUInt32LE(literalGap.length, 60);
 fails(literalGap, /literal-data section has unreferenced bytes/);
 const aggregateReport = validateSffV21Png8(fixture.buffer, null, { limits: { decodedPixelsTotal: 14 } });
 assert.strictEqual(aggregateReport.ok, false); assert.match(aggregateReport.errors.join('; '), /aggregate limit is 14/);
 
-const padded = Buffer.concat([fixture.buffer.subarray(0, 64), Buffer.alloc(16), fixture.buffer.subarray(64)]);
+// Insert a zero-filled layout gap after the 512-byte header, before the first table.
+const padded = Buffer.concat([fixture.buffer.subarray(0, 512), Buffer.alloc(16), fixture.buffer.subarray(512)]);
 for (const offset of [36, 44, 52, 60]) padded.writeUInt32LE(fixture.buffer.readUInt32LE(offset) + 16, offset);
 assert.strictEqual(validateSffV21Png8(padded, specification).ok, false, 'canonical validation rejects even zero-filled layout gaps');
 const paddedCompatibility = assertSffV21Png8(padded, specification, { compatibilityProfile: 'sprmake2-v2.1' });
 assert.strictEqual(paddedCompatibility.compatibilityProfile, 'sprmake2-v2.1');
-const nonzeroPadding = Buffer.from(padded); nonzeroPadding[70] = 1;
+const nonzeroPadding = Buffer.from(padded); nonzeroPadding[512 + 6] = 1;
 const nonzeroPaddingReport = validateSffV21Png8(nonzeroPadding, specification, { compatibilityProfile: 'sprmake2-v2.1' });
 assert.strictEqual(nonzeroPaddingReport.ok, false); assert.match(nonzeroPaddingReport.errors.join('; '), /compatibility padding must be zero/);
 const compatibleLinkedOffset = changed(fixture.buffer, buffer => { buffer.writeUInt32LE(1024, fixture.spriteTable + 28 + 16); });

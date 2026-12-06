@@ -33,6 +33,12 @@ function filterEntry(entry, snapshot = {}) {
     const params = entry.params.map((parameter) => filterEntry(parameter, snapshot)).filter(Boolean);
     result = params.length === entry.params.length && params.every((parameter,index)=>parameter===entry.params[index]) ? result : { ...result, params };
   }
+  // Names a supporting build no longer accepts, including rows from cached documentation.
+  if (entry?.removedParams && Array.isArray(result.params)) {
+    const enabled = enabledCapabilityIds(snapshot);
+    const params = result.params.filter((parameter) => !enabled.has(entry.removedParams[String(parameter.name || parameter).toLowerCase()]));
+    if (params.length !== result.params.length) result = { ...result, params };
+  }
   if (Array.isArray(entry?.argumentSlots)) {
     const argumentSlots=entry.argumentSlots.map(slot=>{
       if(!entryAvailable(slot,snapshot))return null;

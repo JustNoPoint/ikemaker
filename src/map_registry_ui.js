@@ -2,7 +2,7 @@
 
 const path = require('path');
 const { initialize } = require('./map_registry_service');
-const { snippet, buildTree } = require('./map_registry_model');
+const { snippet, buildTree, mapNamePosition } = require('./map_registry_model');
 const { preferredViewerColumn, trackViewerPanel } = require('./viewer_group');
 const { TEXT_GRAMMAR_KEY, textGrammar } = require('./map_registry_grammar');
 const { filterEntries } = require('./map_registry_browser_model');
@@ -127,9 +127,15 @@ function selectionFor(owner) { return owner.selectedReference ? mapAuthority.fre
 function ownsSelection(owner) { const snapshot = owner.contextModel?.snapshot?.(); return !!owner && !owner.disposed && owner.panel.active && snapshot?.activeSurfaceId === SURFACE && same(snapshot.selection ?? null, selectionFor(owner)); }
 function claim(owner) { if (owner.panel.active && !owner.disposed) owner.contextModel?.update({ activeSurfaceId: SURFACE, selection: selectionFor(owner) }); }
 function ownerCurrent(owner) { return ownerByPanel.get(owner.panel) === owner && panel === owner.panel && !owner.disposed; }
+function indexEvidenceLabel(item) {
+  if (!item.indexed) return '';
+  return item.slot === 0 ? ' · index 0 (default slot)'
+    : item.slot === null ? ' · runtime index ' + item.indexSource : ' · index ' + item.slot;
+}
+
 function navigationModel(owner) {
   const rows = selectedRows(owner), selected = owner.selectedReference ? rows.findIndex((row) => same(row.reference, owner.selectedReference)) : -1;
-  return mapAuthority.freeze({ generation: owner.generation, selected, count: rows.length, navMode: owner.navMode, items: rows.map((row, slot) => ({ slot, label: row.entry.name, detail: `${row.item.access}${row.item.valueKind&&row.item.valueKind!=='unknown'?` · ${row.item.valueKind}`:''} · ${path.basename(row.item.filename)}`, reference: row.reference })), readout: selected < 0 ? 'No map occurrence selected' : `${selected + 1} of ${rows.length} · ${rows[selected].entry.name} · ${path.basename(rows[selected].item.filename)}` });
+  return mapAuthority.freeze({ generation: owner.generation, selected, count: rows.length, navMode: owner.navMode, items: rows.map((row, slot) => ({ slot, label: row.entry.name, detail: `${row.item.access}${indexEvidenceLabel(row.item)}${row.item.valueKind&&row.item.valueKind!=='unknown'?` · ${row.item.valueKind}`:''} · ${path.basename(row.item.filename)}`, reference: row.reference })), readout: selected < 0 ? 'No map occurrence selected' : `${selected + 1} of ${rows.length} · ${rows[selected].entry.name} · ${path.basename(rows[selected].item.filename)}` });
 }
 function toolbarModel(owner) {
   const capabilities = Object.fromEntries(SLOTS.map((slot) => [slot.id, { enabled: false, reason: `${slot.label} is unavailable in this Maps Registry session.` }])), enable = (id, dispatch = `internal:${id}`) => { capabilities[id] = { enabled: true, dispatch }; };
@@ -344,7 +350,7 @@ function register(vscode, context, options = {}) {
     vscode.commands.registerCommand('ikemen.maps.openBrowser', (uri) => openVisibleBrowser(vscode, context, service, uri)),
     vscode.commands.registerCommand('ikemen.maps.insert', async (uri) => { let target = editorTarget(vscode, context); if (!target && path.extname(vscode.window.activeTextEditor?.document?.fileName || '').toLowerCase() === '.txt') target = await configureTextGrammar(vscode, context); return pickInsert(vscode, context, { seed: uri, target }); }),
     vscode.commands.registerCommand('ikemen.maps.configureTextGrammar', () => configureTextGrammar(vscode, context, true)),
-    vscode.languages.registerCompletionItemProvider(selector, { provideCompletionItems: async (document, position) => { if (!textGrammar(document, context)) return; const before = document.lineAt(position.line).text.slice(0, position.character); if (!/\bmap\s*\([^)]*$/i.test(before)) return; const registry = await service.scan(document.uri), assigned = filterEntries(registry.entries, registry.defaultScope || 'assigned'); return assigned.map((entry, index) => { const item = new vscode.CompletionItem(entry.name, vscode.CompletionItemKind.Variable); item.detail = `Assigned project map · ${entry.displayWrites} writes / ${entry.displayReads} reads${entry.valueKinds?.length?` · observed ${entry.valueKinds.join('/')}`:''}`; item.documentation = new vscode.MarkdownString(entry.notes[0]?.text || 'No clearly associated source contract note was observed.'); item.sortText = String(index).padStart(6, '0'); return item; }); } }, '(', '_', '.'),
+    vscode.languages.registerCompletionItemProvider(selector, { provideCompletionItems: async (document, position) => { const language = textGrammar(document, context); if (!language || language === 'ikemen-def') return; const before = document.lineAt(position.line).text.slice(0, position.character); if (!mapNamePosition(before, language)) return; const registry = await service.scan(document.uri), assigned = filterEntries(registry.entries, registry.defaultScope || 'assigned'); return assigned.map((entry, index) => { const item = new vscode.CompletionItem(entry.name, vscode.CompletionItemKind.Variable); item.detail = `Assigned project map · ${entry.displayWrites} writes / ${entry.displayReads} reads${entry.valueKinds?.length?` · default-slot observations ${entry.valueKinds.join('/')}`:''}`; item.documentation = new vscode.MarkdownString(entry.notes[0]?.text || 'No clearly associated source contract note was observed.'); item.sortText = String(index).padStart(6, '0'); return item; }); } }, '(', '_', '.'),
     vscode.languages.registerHoverProvider(selector, {
       provideHover: async (document, position) => {
         if (!textGrammar(document, context)) return undefined;

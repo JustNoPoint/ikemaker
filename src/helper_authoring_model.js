@@ -265,14 +265,28 @@ function inspectSource(source) {
     const idExpression = clean(p.id), staticId = /^\d+$/.test(idExpression) ? int(idExpression) : null;
     spawns.push({ uid: uid(`${source.filename}:${block.index}`), filename: source.filename, line: text.slice(0, block.index).split(/\r?\n/).length, syntax: block.syntax, startIndex: block.index, endIndex: block.endIndex, ownerState: owner?.state ?? null, sourceHash: crypto.createHash('sha256').update(text).digest('hex'), controllerHash: crypto.createHash('sha256').update(text.slice(block.index,block.endIndex)).digest('hex'), id: staticId ?? idExpression, dynamicId: staticId === null && Boolean(idExpression), dynamicState: !/^\d+$/.test(String(p.stateno||'')) || !Number.isSafeInteger(Number(p.stateno)), stateNo: /^\d+$/.test(String(p.stateno||''))&&Number.isSafeInteger(Number(p.stateno))?Number(p.stateno):null, name: p.name || `Helper ${p.id || '?'}`, params: p, maps: Object.entries(p).filter(([name]) => name.startsWith('map.')).map(([name, value]) => ({ name: name.slice(4), value })), extendsMap: int(p.extendsmap) === 1 });
   }
-  const flowRe = /\b(parent|root|team)?map(set|add)\s*\{([^}]*)\}|\b(parent|root|helper\s*\([^)]*\)|playerid\s*\([^)]*\))\s*,\s*map\s*\(([^)]+)\)\s*(:=|\+=)|\bmap\s*\(([^)]+)\)\s*(:=|\+=)/ig; let flow;
-  while ((flow = flowRe.exec(text))) { const params = paramsFrom(flow[3] || ''), rawScope = clean(flow[1] || flow[4] || 'self').toLowerCase(), scope = rawScope.startsWith('helper') ? 'helper' : rawScope.startsWith('playerid') ? 'playerid' : rawScope; flows.push({ filename: source.filename, index: flow.index, line: text.slice(0, flow.index).split(/\r?\n/).length, scope, operation: String(flow[2] || flow[6] || flow[8]).toLowerCase().includes('add') || flow[6] === '+=' || flow[8] === '+=' ? 'add' : 'set', map: clean(params.map || flow[5] || flow[7]).replace(/^"|"$/g, '') }); }
-  const readRe = /\b(?:(parent|root|team|helper\s*\([^)]*\)|playerid\s*\([^)]*\))\s*,\s*)?map\s*\(\s*([^)]+?)\s*\)/ig; let read;
-  while ((read = readRe.exec(text))) {
-    if (/^\s*(?::=|\+=)/.test(text.slice(readRe.lastIndex))) continue;
-    const rawScope = clean(read[1] || 'self').toLowerCase(), scope = rawScope.startsWith('helper') ? 'helper' : rawScope.startsWith('playerid') ? 'playerid' : rawScope;
-    reads.push({ filename: source.filename, line: text.slice(0, read.index).split(/\r?\n/).length, scope, operation: 'read', map: clean(read[2]).replace(/^"|"$/g, '') });
+  const flowRe = /\b(parent|root|team)?map(set|add)\s*\{([^}]*)\}/ig;
+  for (const flow of text.matchAll(flowRe)) {
+    const params=paramsFrom(flow[3]), scope=String(flow[1]||'self').toLowerCase();
+    flows.push({filename:source.filename,index:flow.index,line:text.slice(0,flow.index).split(/\r?\n/).length,
+      scope,operation:flow[2].toLowerCase()==='add'?'add':'set',map:clean(params.map).replace(/^"|"$/g,'')});
   }
+  const {mapCalls,mapCallerScopeStart}=require('./map_call_model'), {runtimeOwnerBefore}=require('./analyzer');
+  let offset=0,line=1;
+  for (const raw of text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)||[]) {
+    const code=raw.replace(/[\r\n]+$/,'');
+    const calls=mapCalls(code,{legacy:syntax==='cns'});
+    for (const call of calls) {
+      if (call.literalName===null) continue;
+      const base=mapCallerScopeStart(calls,call.callStart), owner=runtimeOwnerBefore(code.slice(base),call.callStart-base).toLowerCase();
+      const scope=owner.startsWith('helper')?'helper':owner.startsWith('playerid')?'playerid':owner;
+      const entry={filename:source.filename,index:offset+call.callStart,line,scope,
+        operation:call.access==='write'?'set':call.access,map:call.literalName,...(call.indexed?{mapSlot:call.slot}:{})};
+      (call.access==='read'?reads:flows).push(entry);
+    }
+    offset+=raw.length;line++;
+  }
+  flows.sort((left,right)=>left.index-right.index);
   const signals = [];
   if (/destroyself|removeexplod|stopsnd/i.test(text)) {
     const controllers = require('./move_controller_review').inspectMoveControllers(text,syntax,false);

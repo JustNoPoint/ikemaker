@@ -4,10 +4,75 @@ const crypto=require('crypto');
 const zlib=require('zlib');
 const {parseSffBuffer}=require('../src/sff_reader');
 const {deleteSpritesFromSff,duplicateSpriteInSff}=require('../src/sff_direct_delete');
+const {sffV2LayoutIssues}=require('../src/sff_v2_layout');
 
-function fixture(){const palette=Buffer.alloc(1024,7),a=Buffer.from([4,0,0,0,1,2,3,4]),b=Buffer.from([4,0,0,0,5,6,7,8]),paletteTable=64,spriteTable=80,literal=176,total=literal+palette.length+a.length+b.length,out=Buffer.alloc(total);out.write('ElecbyteSpr\0','latin1');out.set([0,1,0,2],12);out.set([0,1,0,2],24);out.writeUInt32LE(spriteTable,36);out.writeUInt32LE(3,40);out.writeUInt32LE(paletteTable,44);out.writeUInt32LE(1,48);out.writeUInt32LE(literal,52);out.writeUInt32LE(total-literal,56);out.writeUInt32LE(total,60);out.writeUInt16LE(1,paletteTable);out.writeUInt16LE(1,paletteTable+2);out.writeUInt16LE(256,paletteTable+4);out.writeUInt32LE(palette.length,paletteTable+12);const row=(at,group,index,link,offset,size)=>{out.writeUInt16LE(group,at);out.writeUInt16LE(index,at+2);out.writeUInt16LE(2,at+4);out.writeUInt16LE(2,at+6);out.writeUInt16LE(link,at+12);out[at+14]=10;out[at+15]=8;out.writeUInt32LE(offset,at+16);out.writeUInt32LE(size,at+20);out.writeUInt16LE(0,at+24)};row(spriteTable,10,0,0,palette.length,a.length);row(spriteTable+28,10,1,0,0,0);row(spriteTable+56,20,0,0,palette.length+a.length,b.length);palette.copy(out,literal);a.copy(out,literal+palette.length);b.copy(out,literal+palette.length+a.length);return parseSffBuffer(out,'fixture.sff')}
+function fixture({ headerSize = 512 } = {}) {
+  const palette = Buffer.alloc(1024, 7);
+  const a = Buffer.from([4, 0, 0, 0, 1, 2, 3, 4]);
+  const b = Buffer.from([4, 0, 0, 0, 5, 6, 7, 8]);
+  const paletteTable = headerSize;
+  const spriteTable = paletteTable + 16;
+  const literal = spriteTable + 96; // Three 28-byte rows and 12 bytes of padding.
+  const total = literal + palette.length + a.length + b.length;
+  const out = Buffer.alloc(total);
+  out.write('ElecbyteSpr\0', 'latin1');
+  out.set([0, 1, 0, 2], 12);
+  out.set([0, 1, 0, 2], 24);
+  out.writeUInt32LE(spriteTable, 36);
+  out.writeUInt32LE(3, 40);
+  out.writeUInt32LE(paletteTable, 44);
+  out.writeUInt32LE(1, 48);
+  out.writeUInt32LE(literal, 52);
+  out.writeUInt32LE(total - literal, 56);
+  out.writeUInt32LE(total, 60);
+  out.writeUInt16LE(1, paletteTable);
+  out.writeUInt16LE(1, paletteTable + 2);
+  out.writeUInt16LE(256, paletteTable + 4);
+  out.writeUInt32LE(palette.length, paletteTable + 12);
+
+  const row = (at, group, index, link, offset, size) => {
+    out.writeUInt16LE(group, at);
+    out.writeUInt16LE(index, at + 2);
+    out.writeUInt16LE(2, at + 4);
+    out.writeUInt16LE(2, at + 6);
+    out.writeUInt16LE(link, at + 12);
+    out[at + 14] = 10;
+    out[at + 15] = 8;
+    out.writeUInt32LE(offset, at + 16);
+    out.writeUInt32LE(size, at + 20);
+    out.writeUInt16LE(0, at + 24);
+  };
+  row(spriteTable, 10, 0, 0, palette.length, a.length);
+  row(spriteTable + 28, 10, 1, 0, 0, 0);
+  row(spriteTable + 56, 20, 0, 0, palette.length + a.length, b.length);
+  palette.copy(out, literal);
+  a.copy(out, literal + palette.length);
+  b.copy(out, literal + palette.length + a.length);
+  return parseSffBuffer(out, 'fixture.sff');
+}
 {
- const archive=fixture(),result=deleteSpritesFromSff(archive,[0]);assert.equal(result.archive.sprites.length,2);assert.deepEqual(result.archive.sprites.map(s=>[s.group,s.number]),[[10,1],[20,0]]);assert.ok(result.archive.sprites[0].dataSize>0,'surviving link materializes its deleted owner payload');assert.ok(result.buffer.length<archive.buffer.length,'deleted unique payload is compacted');assert.deepEqual([...result.buffer.subarray(result.archive.sprites[0].dataOffset,result.archive.sprites[0].dataOffset+result.archive.sprites[0].dataSize)],[4,0,0,0,1,2,3,4]);
+  const archive = fixture();
+  const result = deleteSpritesFromSff(archive, [0]);
+  assert.equal(result.archive.sprites.length, 2);
+  assert.deepEqual(result.archive.sprites.map(sprite => [sprite.group, sprite.number]), [[10, 1], [20, 0]]);
+  const [materialized, untouched] = result.archive.sprites;
+  assert.ok(materialized.dataSize > 0, 'surviving link materializes its deleted owner payload');
+  assert.equal(result.buffer.length, 1624);
+  assert.equal(archive.buffer.length - result.buffer.length, 40, 'compaction removes one sprite row and the padding');
+  assert.equal(result.buffer.readUInt32LE(44), 512);
+  assert.equal(result.buffer.readUInt32LE(36), 528);
+  assert.equal(result.buffer.readUInt32LE(52), 584);
+  assert.equal(result.buffer.readUInt32LE(56), 1040);
+  assert.deepEqual([...result.buffer.subarray(materialized.dataOffset, materialized.dataOffset + materialized.dataSize)], [4, 0, 0, 0, 1, 2, 3, 4]);
+  assert.deepEqual([...result.buffer.subarray(untouched.dataOffset, untouched.dataOffset + untouched.dataSize)], [4, 0, 0, 0, 5, 6, 7, 8]);
+  assert.deepEqual(sffV2LayoutIssues(result.buffer), []);
+
+  const legacy = fixture({ headerSize: 64 });
+  assert.ok(sffV2LayoutIssues(legacy.buffer).some(issue => issue.code === 'palette-table-in-header'));
+  const legacyResult = deleteSpritesFromSff(legacy, [0]);
+  assert.equal(legacyResult.buffer.length, 1624);
+  assert.equal(legacyResult.buffer.length - legacy.buffer.length, 408, 'repair expands the header while compacting the sprite table');
+  assert.deepEqual(legacyResult.buffer, result.buffer);
 }
 {
  const archive=fixture(),result=deleteSpritesFromSff(archive,[2]);assert.equal(result.archive.sprites.length,2);assert.equal(result.archive.sprites[1].dataSize,0);assert.equal(result.archive.sprites[1].link,0);assert.deepEqual([...result.buffer.subarray(result.archive.sprites[0].dataOffset,result.archive.sprites[0].dataOffset+result.archive.sprites[0].dataSize)],[4,0,0,0,1,2,3,4]);
@@ -33,7 +98,7 @@ assert.throws(()=>deleteSpritesFromSff(fixture(),[0,1,2]),/retain at least one s
  const sha=value=>crypto.createHash('sha256').update(value).digest('hex'),chunk=(type,data)=>{const name=Buffer.from(type),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);name.copy(out,4);data.copy(out,8);out.writeUInt32BE(crc32(Buffer.concat([name,data])),data.length+8);return out},png24=pixels=>{const ihdr=Buffer.alloc(13),raw=Buffer.alloc(7);ihdr.writeUInt32BE(2,0);ihdr.writeUInt32BE(1,4);ihdr[8]=8;ihdr[9]=2;raw[0]=0;pixels.copy(raw,1);return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',ihdr),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))])};
  const pixels=[Buffer.from([255,0,0,0,255,0]),Buffer.from([0,0,255,255,255,0])],pngs=pixels.map(png24),sprites=pngs.map((bytes,index)=>({entryId:`rgb:${index}`,group:20,number:index,axisX:index,axisY:0,colorDepth:24,format:'png24',compression:'png24',paletteId:null,duplicatePolicy:'preserve-separate',crop:{mode:'none',axisDeltaX:0,axisDeltaY:0},source:{relativePath:`input/${index}.png`,byteHash:sha(bytes),decodedHash:sha(pixels[index]),width:2,height:1,provenance:{kind:'direct-delete-test'}}})),spec=createSffBuildSpecification({planId:'direct-delete-v21-mixed',sourceRoot:'input',target:{archiveIdentity:'delete-v21.sff',sffVersion:'2.1'},sprites,palettes:[],requirements:['sff-v2.1','sprite-truecolor'],decisions:[],options:{shared:{},backends:{}}}),sources=new Map(pngs.map((bytes,index)=>[`input/${index}.png`,bytes]));
  const before=createSffV21Bytes(spec,{sources}),archive=parseSffBuffer(before,'v21.sff'),result=deleteSpritesFromSff(archive,[0]),report=assertSffV21Mixed(result.buffer),duplicated=duplicateSpriteInSff(archive,1,20,2),duplicateReport=assertSffV21Mixed(duplicated.buffer);
- assert.equal(report.header.paletteTable,64);assert.equal(report.sprites.length,1);assert.equal(report.sprites[0].number,1);assert.equal(report.sprites[0].decodedHash,sha(pixels[1]));
+ assert.equal(report.header.paletteTable,512);assert.equal(report.sprites.length,1);assert.equal(report.sprites[0].number,1);assert.equal(report.sprites[0].decodedHash,sha(pixels[1]));
  assert.equal(duplicateReport.sprites.length,3);assert.equal(duplicateReport.sprites[2].number,2);assert.equal(duplicateReport.sprites[2].decodedHash,sha(pixels[1]));
 }
 console.log('SFF direct delete and duplicate preserve links plus strict v2.0 and true-color v2.1 layouts');

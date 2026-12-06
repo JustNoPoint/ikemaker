@@ -20,7 +20,7 @@ const executable = path.join(__dirname, '..', 'bin', 'win32-x64', 'sprmake2.exe'
 const GOLDEN = Object.freeze({
   executableSha256: '8b545b2d0a7216217b6367337478b3afe33d82292716e1d29f59cc5fcbd89333',
   sprMake2CandidateSha256: '1ad7fd10a7e280278a22addfdc29c8186fddc359e03863ae73b25584f261ae4f',
-  builtInCandidateSha256: '4fbde46d27bd50c147b177c9c0d5e71410f7d83ddcc3a5a779bdbafc06ceaa92'
+  builtInCandidateSha256: 'e502ac5c6d264c0560904d35ca31d1648c96eee9035d71d7ff42016c775ad4c6'
 });
 if (process.platform !== 'win32' || !fs.existsSync(executable)) {
   console.log('SprMake2 differential smoke test skipped: bundled Windows backend is unavailable on this platform');

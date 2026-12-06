@@ -15,13 +15,37 @@ async function main() {
   const manifestPath = path.join(root, 'manifest.json'), ledgerPath = path.join(root, 'ledger.json');
   fs.writeFileSync(manifestPath, JSON.stringify({ kind: 'manifest' }));
   fs.writeFileSync(ledgerPath, JSON.stringify({ platforms: [{ fixtures: [{ checkEvidence: { load: [{ id: 'windows-x64/fixture/load.bin' }] } }] }] }));
+  const input = { targetId: 'sff-v2.1', backendId: 'backend-v21', manifestPath, ledgerPath, evidenceRoot };
+  const requireBackend = id => ({ id });
   let received;
-  const load = createCreatorCertificationEvidenceLoader({ requireBackend(id) { return { id }; }, validate(backend, targetId, certification) { received = { backend, targetId, certification }; return { valid: true, validation: { physicalGateSatisfied: true } }; } });
-  const result = load({ targetId: 'sff-v2.1', backendId: 'backend-v21', manifestPath, ledgerPath, evidenceRoot });
+  const load = createCreatorCertificationEvidenceLoader({
+    requireBackend,
+    validate(backend, targetId, certification) {
+      received = { backend, targetId, certification };
+      return { valid: true, validationScope: certification.validationScope, validation: { physicalGateSatisfied: true } };
+    }
+  });
+  const result = load(input);
   assert.strictEqual(result.status, 'certification-evidence-ready');
   assert.strictEqual(result.evidenceArtifactCount, 1);
   assert.strictEqual(Buffer.from(received.certification.evidenceArtifacts['windows-x64/fixture/load.bin'], 'base64').toString(), 'load-proof');
   assert.strictEqual(result.freshCapabilityRequest.evidence.certification.ledgerText, fs.readFileSync(ledgerPath, 'utf8'));
+  assert.strictEqual(result.validationScope, received.certification.validationScope);
+
+  const loadWithDifferentScope = createCreatorCertificationEvidenceLoader({
+    requireBackend,
+    validate(_backend, _targetId, certification) {
+      const validationScope = certification.validationScope === 'windows-x64' ? 'cross-platform' : 'windows-x64';
+      return { valid: true, validationScope, validation: { physicalGateSatisfied: true } };
+    }
+  });
+  assert.throws(() => loadWithDifferentScope(input), /host scope changed/);
+
+  const loadWithoutScope = createCreatorCertificationEvidenceLoader({
+    requireBackend,
+    validate() { return { valid: true, validation: { physicalGateSatisfied: true } }; }
+  });
+  assert.throws(() => loadWithoutScope(input), /host scope changed/);
 
   const traversalLedger = path.join(root, 'traversal.json');
   fs.writeFileSync(traversalLedger, JSON.stringify({ platforms: [{ fixtures: [{ checkEvidence: { load: [{ id: '../outside.bin' }] } }] }] }));

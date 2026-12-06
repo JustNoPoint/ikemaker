@@ -138,10 +138,17 @@ function planImport(archive, text, manifestFile, loadFile) {
     pixels+=width*height;
     if(!width||!height||width>8192||height>8192||width*height>1000000||pixels>MAX_PIXELS)throw new Error('Imported PNG limits: 8192 per dimension, one million pixels per image, 16 million total.');
     if(data[24]!==8||![2,3,6].includes(colorType))throw new Error('Use noninterlaced 8-bit indexed, RGB24 or RGBA32 PNG sources.');
-    if(colorType===2)for(let at=8;at+12<=data.length;){const size=data.readUInt32BE(at);if(size>data.length-at-12)throw new Error('PNG chunk exceeds its source.');if(data.toString('ascii',at+4,at+8)==='tRNS')throw new Error('RGB PNG transparency must be converted to RGBA32 before import.');at+=size+12;}
     let plane;
-    if(colorType===3){const indexed=readIndexedPng8(data,{maxPixels:1000000});plane={width,height,pixels:indexed.indices,channels:1,colorDepth:8};}
-    else {if(reader.friendlyVersion(archive.header.version)!=='2.1')throw new Error('Truecolor PNG import needs SFF 2.1.');const decoded=decodePng(data,{maximumPixels:1000000,maximumDimension:8192});plane={width,height,pixels:Buffer.from(decoded.rgba),channels:4,colorDepth:colorType===2?24:32};}
+    if (colorType === 3) {
+      const indexed = readIndexedPng8(data, { maxPixels: 1000000 });
+      plane = { width, height, pixels: indexed.indices, channels: 1, colorDepth: 8 };
+    } else {
+      if (reader.friendlyVersion(archive.header.version) !== '2.1') throw new Error('Truecolor PNG import needs SFF 2.1.');
+      const limits = { maximumPixels: 1000000, maximumDimension: 8192 };
+      const rgb = colorType === 2 ? require('./sff_truecolor_transparency').inspectTruecolorTransparency(data, limits) : null;
+      const decoded = rgb?.decoded || decodePng(data, limits);
+      plane = { width, height, pixels: Buffer.from(decoded.rgba), channels: 4, colorDepth: rgb?.colorDepth || 32 };
+    }
     const axis=entry.axis||{x:Number.isInteger(row.axisX)?row.axisX:0,y:Number.isInteger(row.axisY)?row.axisY:0};
     if(![axis.x,axis.y].every(value=>Number.isInteger(value)&&value>=-32768&&value<=32767))throw new Error('Sprite axes must be signed 16-bit coordinates.');
     const paletteIndex=entry.palette?paletteIds.get(id(entry.palette)):(row.paletteIndex??0);

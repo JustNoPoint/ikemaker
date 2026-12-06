@@ -27,7 +27,9 @@ function parseHeader(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 512) fail('archive is truncated.');
   if (!bytes.subarray(0, 12).equals(SIGNATURE)) fail('signature is invalid.');
   if (!bytes.subarray(12, 16).equals(VERSION_21) || !bytes.subarray(24, 28).equals(VERSION_21)) fail('primary or compatible version is not SFF 2.1.');
-  if (bytes.subarray(16, 24).some(value => value !== 0) || bytes.subarray(28, 36).some(value => value !== 0)) fail('reserved header bytes must be zero.');
+  if (bytes.subarray(16, 24).some(value => value !== 0)
+    || bytes.subarray(28, 36).some(value => value !== 0)
+    || bytes.subarray(68, 76).some(value => value !== 0)) fail('reserved header bytes must be zero.');
   const header = { spriteTable: bytes.readUInt32LE(36), spriteCount: bytes.readUInt32LE(40), paletteTable: bytes.readUInt32LE(44), paletteCount: bytes.readUInt32LE(48), literalData: bytes.readUInt32LE(52), literalLength: bytes.readUInt32LE(56), translatedData: bytes.readUInt32LE(60) };
   end(header.paletteTable, header.paletteCount * 16, bytes.length, 'palette table'); end(header.spriteTable, header.spriteCount * 28, bytes.length, 'sprite table');
   if (header.paletteTable !== 512 || header.spriteTable !== header.paletteTable + header.paletteCount * 16 || header.literalData !== header.spriteTable + header.spriteCount * 28) fail('canonical tables must be contiguous and must not overlap.');

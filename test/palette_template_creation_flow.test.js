@@ -25,6 +25,45 @@ const poseCollective={schema:'ikemaker.palette-collective',version:1,inventoryHa
  {imageId:'varied-red',name:'varied-red.png',order:2,width:3,height:3,decoded:decodedSprite(3,3,[[0,0,[255,0,0,255]],[2,2,[255,0,0,255]]]),colorCounts:[{colorId:red,count:2},{colorId:background,count:7}]}
 ]};
 const poseChoice=templateShowcaseSelection(poseCollective,{cleanupFillColorId:background,dispositions:{}},2);assert.deepStrictEqual(poseChoice.selectedImageIds,['all-colors','varied-red'],'equally strong color representatives use silhouette diversity before source order');assert.strictEqual(poseChoice.duplicateOmittedCount,0,'different RGB content with a similar silhouette is not treated as an exact duplicate');
+
+const many = {
+  ...collective,
+  images: Array.from({ length: 434 }, (_, order) => ({
+    imageId: 'frame-' + order,
+    order,
+    width: 20,
+    height: 20,
+    colorCounts: [{ colorId: order === 4 ? blue : red, count: order === 433 ? 4 : 3 }],
+  })),
+};
+const poseState = {
+  pinnedPoseImageIds: ['frame-0', 'frame-1'],
+  excludedPoseImageIds: ['frame-2'],
+  selectedImageIds: many.images.map(image => image.imageId),
+};
+const spaced = templateShowcaseSelection(many, poseState, 6, 5);
+const unspaced = templateShowcaseSelection(many, poseState, 6);
+assert.deepStrictEqual(spaced.selectedImageIds, ['frame-0', 'frame-1', 'frame-4', 'frame-433', 'frame-26', 'frame-48']);
+assert.deepStrictEqual(unspaced.selectedImageIds, ['frame-0', 'frame-1', 'frame-4', 'frame-433', 'frame-3', 'frame-5']);
+assert.deepStrictEqual(spaced.spacing, { percent: 5, distance: 22, exceptions: [
+  { imageId: 'frame-1', reason: 'pinned' },
+  { imageId: 'frame-4', reason: 'retained-color coverage' },
+] });
+assert(spaced.complete && unspaced.complete);
+assert.deepStrictEqual(templateShowcaseSelection(many, { ...poseState, excludedPoseImageIds: ['frame-4'] }, 5, 5).missingColorIds, [blue]);
+const tight = templateShowcaseSelection(collective, state, 3, 90);
+assert.deepStrictEqual(tight.selectedImageIds, three.selectedImageIds);
+assert(tight.spacing.exceptions.some(item => item.reason === 'requested minimum'));
+assert.deepStrictEqual(templateShowcaseSelection(visualCollective, { ...state, pinnedPoseImageIds: ['same-copy'] }, 3, 5).selectedImageIds, ['same-copy', 'different-pose']);
+assert.deepStrictEqual(templateShowcaseSelection(visualCollective, { ...state, excludedPoseImageIds: ['same-tight'] }, 3, 5).selectedImageIds, ['different-pose', 'same-copy']);
+const regionalDuplicate = { ...visualCollective, images: visualCollective.images.slice(0, 2) };
+const regionalSelection = templateShowcaseSelection(regionalDuplicate, {
+  ...state,
+  excludedRegions: [{ imageId: 'same-tight', rect: { x: 1, y: 1, width: 1, height: 1 } }],
+}, 1, 5);
+assert.deepStrictEqual(regionalSelection.selectedImageIds, ['same-copy'], 'duplicate detection retains the variant with effective color coverage');
+assert(regionalSelection.complete);
+
 const layer=buildTemplateSwatchLayer(collective,state,{enabled:true,cellSize:4,gap:1,columns:2});assert.strictEqual(layer.image.imageId,'ikemaker:template-swatches');assert.deepStrictEqual([layer.sprite.width,layer.sprite.height],[9,9]);assert.strictEqual(layer.colors.length,3,'the chosen transparent/background color is not duplicated in the swatch layer');assert.deepStrictEqual([...layer.sprite.rgba.subarray(0,4)],[255,0,0,255]);
 assert.strictEqual(buildTemplateSwatchLayer(collective,state,{enabled:false}),null);
 const darkest='1,2,3,255',labelCollective={...collective,entries:[...collective.entries,{colorId:darkest,rgba:[1,2,3,255],count:1}]},named=buildTemplateSwatchLayers(labelCollective,state,{enabled:true,cellSize:4,gap:1,columns:2,groups:[{id:'fire',name:'Fire',order:'dark-to-light',colorIds:[red,green,blue]}]});assert.strictEqual(named.layers[0].image.name,'Fire');assert.strictEqual(named.layers[0].group.labelColorId,darkest,'every group name uses the darkest retained image color, including an unassigned retained color');assert(named.layers[0].sprite.height>9,'named swatch layers reserve raster space for their visible name');

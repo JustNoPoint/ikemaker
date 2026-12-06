@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogRevision": 18,
+  "catalogRevision": 19,
   "generatedAt": "2026-11-06T03:00:28.080Z",
   "sources": [
     {
@@ -240,6 +240,31 @@
         "artifact": "verified",
         "parser": "unknown",
         "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
+    },
+    {
+      "id": "ikemen-go-nightly-f7f2b01e33c2-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-source-2026-12-05",
+      "commit": "f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b",
+      "platform": "windows-x64",
+      "baseBuildId": "ikemen-go-nightly-fb269c975745-windows-x64",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b",
+        "revision": "f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b",
+        "observedAt": "2026-12-05T00:00:00.000Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "unknown",
+        "parser": "unknown",
+        "runtime": "unknown",
         "rollback": "unknown",
         "project": "unknown"
       }
@@ -1552,6 +1577,105 @@
         }
       ],
       "ikemakerSupport": "reviewed-setting"
+    },
+    {
+      "id": "combat.hitfallset-velocity",
+      "name": "HitFallSet velocity parameter",
+      "changeKind": "changed",
+      "buildIds": [
+        "ikemen-go-nightly-f7f2b01e33c2-windows-x64"
+      ],
+      "removedBuildIds": [],
+      "fallbackBuildIds": [],
+      "affectedConsumers": [
+        "authoring-browser",
+        "language-providers",
+        "diagnostics"
+      ],
+      "migration": "Supporting builds take velocity: x, y[, z] instead of xvel/yvel. Source is never rewritten automatically.",
+      "evidence": [
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b/src/compiler_functions.go",
+          "revision": "f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b",
+          "observedAt": "2026-12-05T00:00:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "hitFallSet registers velocity and no longer registers xvel or yvel. Source reading only; no compiler fixture or runtime check. Introducing commit 81b45f87684832ef718b5060af7df59336749620.",
+          "buildIds": [
+            "ikemen-go-nightly-f7f2b01e33c2-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        }
+      ],
+      "ikemakerSupport": "catalog-discovery"
+    },
+    {
+      "id": "combat.hitoverride-allowpalfx",
+      "name": "HitOverride allowpalfx parameter",
+      "changeKind": "introduced",
+      "buildIds": [
+        "ikemen-go-nightly-f7f2b01e33c2-windows-x64"
+      ],
+      "removedBuildIds": [],
+      "fallbackBuildIds": [],
+      "affectedConsumers": [
+        "authoring-browser",
+        "language-providers",
+        "diagnostics"
+      ],
+      "migration": "Offer allowpalfx only on supporting builds.",
+      "evidence": [
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b/src/compiler_functions.go",
+          "revision": "f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b",
+          "observedAt": "2026-12-05T00:00:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "hitOverride registers allowpalfx. Source reading only; no compiler fixture or runtime check. Introducing commit d41942c538f6f87c3cbbd9d11dbbb76d65164a70.",
+          "buildIds": [
+            "ikemen-go-nightly-f7f2b01e33c2-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        }
+      ],
+      "ikemakerSupport": "catalog-discovery"
+    },
+    {
+      "id": "render.shadow-position-removed",
+      "name": "ModifyShadow/ModifyReflection x, y, z removed",
+      "changeKind": "changed",
+      "buildIds": [
+        "ikemen-go-nightly-f7f2b01e33c2-windows-x64"
+      ],
+      "removedBuildIds": [],
+      "fallbackBuildIds": [],
+      "affectedConsumers": [
+        "authoring-browser",
+        "language-providers",
+        "diagnostics"
+      ],
+      "migration": "Supporting builds no longer take x, y or z; use offset. Source is never rewritten automatically.",
+      "evidence": [
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b/src/compiler_functions.go",
+          "revision": "f7f2b01e33c22e58a0a90f7291e5e356fcfeee7b",
+          "observedAt": "2026-12-05T00:00:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "modifyShadow and modifyReflection no longer call posSetSub or register x, y, z. Source reading only; no compiler fixture or runtime check. Introducing commit d13dcc4ea56d76cb7f364530f3520b1547fddcd0.",
+          "buildIds": [
+            "ikemen-go-nightly-f7f2b01e33c2-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        }
+      ],
+      "ikemakerSupport": "catalog-discovery"
     }
   ],
   "conflicts": [],

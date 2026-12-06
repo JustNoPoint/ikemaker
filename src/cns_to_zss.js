@@ -103,7 +103,11 @@ function convertController(section, parsed, catalog, findings) {
     if (seenParams.has(item.normalized)) findings.push({ level: 'review', line: item.line, code: 'duplicate-parameter', message: `${typeName}.${item.key} occurs more than once; confirm the intended CNS compatibility behavior.` });
     seenParams.add(item.normalized);
   }
-  if (known && !knownParams.has('*')) for (const item of params) if (!knownParams.has(item.normalized)) findings.push({ level: 'review', line: item.line, code: 'unknown-parameter', message: `${typeName}.${item.key} is not documented by the bundled IKEMEN 1.0 catalog.` });
+  if (known && !knownParams.has('*')) for (const item of params) {
+    if (require('./map_call_model').isIndexedMapControllerParameter(typeName,item.normalized)) {
+      findings.push({level:'review',line:item.line,code:'nightly-map-index',message:`${typeName}.index is preserved. It requires current IKEMEN Nightly. Index 0 is equivalent to omitting the index.`});
+    } else if (!knownParams.has(item.normalized)) findings.push({ level: 'review', line: item.line, code: 'unknown-parameter', message: `${typeName}.${item.key} is not documented by the bundled IKEMEN 1.0 catalog.` });
+  }
   const persistent = entries.find((item) => item.normalized === 'persistent')?.value;
   const ignore = entries.find((item) => item.normalized === 'ignorehitpause')?.value;
   if (ignore && !/^(?:0|1)$/.test(ignore)) findings.push({ level: 'review', line: section.line, code: 'dynamic-ignorehitpause', message: 'Dynamic ignorehitpause requires manual timing review.' });

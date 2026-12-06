@@ -4,7 +4,8 @@ const path = require('path');
 const { classifyRuntimeValue } = require('./runtime_value_kind');
 const { enabledCapabilityIds } = require('./catalog_capability_filter');
 
-const MAP_PATTERN = /\bmap\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)/gi;
+const { mapCalls } = require('./map_call_model');
+const registryName = /^(?:[A-Za-z_][A-Za-z0-9_.]*|\d+)$/;
 
 function cleanComment(line) {
   const match = /^\s*(?:#|;|\/\/)(.*)$/.exec(String(line || ''));
@@ -52,22 +53,31 @@ function contractBlocks(lines) {
   return blocks;
 }
 
-function maskedCode(raw, language) {
-  const text = String(raw || ''), chars = [...text]; let quote = '', escaped = false;
+function maskedCode(raw, language, preserveQuotes = false) {
+  const text = String(raw || ''), chars = text.split(''); let quote = '', escaped = false;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index], next = text[index + 1];
     if (quote) {
-      chars[index] = ' ';
+      if (!preserveQuotes) chars[index] = ' ';
       if (escaped) escaped = false;
       else if (char === '\\') escaped = true;
       else if (char === quote) quote = '';
       continue;
     }
-    if (char === '"' || char === "'") { quote = char; chars[index] = ' '; continue; }
+    if (char === '"' || char === "'") { quote = char; if (!preserveQuotes) chars[index] = ' '; continue; }
     if (language === 'zss' && (char === '#' || (char === '/' && next === '/'))) { for (let at = index; at < chars.length; at += 1) chars[at] = ' '; break; }
     if (language !== 'zss' && char === ';') { for (let at = index; at < chars.length; at += 1) chars[at] = ' '; break; }
   }
   return chars.join('');
+}
+
+function mapNamePosition(prefix, language = 'zss') {
+  const marker = '__ikm_map_completion__', raw = String(prefix || '');
+  const source = maskedCode(raw, language, true);
+  if (source !== raw) return false;
+  const end = raw.length + marker.length + 1;
+  return mapCalls(source + marker + ')', { legacy: language !== 'zss' })
+    .some(call => call.end === end && call.bare && !call.indexed && call.key.endsWith(marker));
 }
 
 function observedValue(rest) {
@@ -106,20 +116,23 @@ function occurrences(text, filename, language = 'zss') {
   lines.forEach((raw, line) => {
     const cnsController = controllers[line];
     const code = maskedCode(raw, language);
-    let match;
-    MAP_PATTERN.lastIndex = 0;
-    while ((match = MAP_PATTERN.exec(code))) {
-      const rest = code.slice(match.index + match[0].length), rawRest=raw.slice(match.index+match[0].length), observed=observedValue(rawRest);
-      const actualMapParameter = !code.slice(0, match.index).trim() && /^\s*=/.test(rest);
+    const source = maskedCode(raw, language, true);
+    for (const call of mapCalls(source, { legacy: language !== 'zss' })) {
+      const name = call.literalName ?? (call.bare ? call.key : null);
+      if (!registryName.test(name || '')) continue;
+      const rest = code.slice(call.end), observed = observedValue(source.slice(call.end));
+      const actualMapParameter = !code.slice(0, call.callStart).trim() && /^\s*=/.test(rest);
       const cnsWrite = language !== 'zss' && actualMapParameter && /^(?:mapset|parentmapset|rootmapset|teammapset)$/.test(cnsController);
       const cnsReadWrite = language !== 'zss' && actualMapParameter && /^(?:mapadd|parentmapadd|rootmapadd|teammapadd)$/.test(cnsController);
       const access = cnsWrite ? 'write' : cnsReadWrite ? 'read-write' : classifyRest(rest);
       const valueKind=access==='write'?classifyRuntimeValue(observed).kind:'unknown';
       result.push({
-        name: match[1], filename, language, line, character: match.index + match[0].indexOf(match[1]),
+        name, filename, language, line, character: call.nameStart ?? call.start,
+        indexed: call.indexed, slot: call.slot,
+        indexSource: call.indexed ? (call.indexSource ?? source.slice(call.indexStart, call.end - 1).trim()) : '',
         access, observedValue: access === 'write' && valueKind !== 'string' ? observed : '', valueKind,
         capabilityIds:valueKind==='string'?['zss.runtime-strings']:[],
-        source: raw.trim(), notes: sourceNotes(lines, line, match[1])
+        source: raw.trim(), notes: sourceNotes(lines, line, name)
       });
     }
     if (language !== 'zss') {
@@ -167,6 +180,7 @@ function aggregate(items, options = {}) {
         const block = sourceNote.text.trim();
         if (block && !seenNotes.has(`${occurrence.filename}\0${sourceNote.start}\0${block}`)) { seenNotes.add(`${occurrence.filename}\0${sourceNote.start}\0${block}`); notes.push({ text: block, filename: occurrence.filename, line: sourceNote.start, endLine: sourceNote.end }); }
       }
+      if (occurrence.indexed && occurrence.slot !== 0) continue;
       if (occurrence.observedValue && occurrence.valueKind !== 'string') values.add(occurrence.observedValue);
       if(occurrence.valueKind&&occurrence.valueKind!=='unknown')valueKinds.add(occurrence.valueKind);
     }
@@ -185,7 +199,7 @@ function aggregate(items, options = {}) {
       displayReads: entry.occurrences.filter((item) => item.access === 'read' || item.access === 'read-write').length,
       displayWrites: entry.occurrences.filter((item) => item.access === 'write' || item.access === 'read-write').length,
       author: namespace.author, game: namespace.game, namespaceConfirmed: namespace.confirmed,
-      files, notes, observedValues: [...values], valueKinds:[...valueKinds].sort(), stringWrites:entry.occurrences.filter(item=>item.access==='write'&&item.valueKind==='string').length,
+      files, notes, observedValues: [...values], valueKinds:[...valueKinds].sort(), stringWrites:entry.occurrences.filter(item=>(!item.indexed||item.slot===0)&&item.access==='write'&&item.valueKind==='string').length,
       capabilityIds:[...new Set(entry.occurrences.flatMap(item=>item.capabilityIds||[]))].sort(),
       ownership: options.ownership?.(files) || 'Unknown',
       runtimeReceiver: 'Unknown',
@@ -197,7 +211,7 @@ function aggregate(items, options = {}) {
 function capabilityProjection(entries, capabilities) {
   const enabled=enabledCapabilityIds(capabilities);
   return (entries||[]).map(entry=>{
-    const visibleKindSites=(entry.occurrences||[]).filter(item=>(item.capabilityIds||[]).every(id=>enabled.has(String(id).toLowerCase()))),valueKinds=[...new Set(visibleKindSites.map(item=>item.valueKind).filter(kind=>kind&&kind!=='unknown'))].sort(),observedValues=[...new Set(visibleKindSites.map(item=>item.observedValue).filter(Boolean))];
+    const visibleKindSites=(entry.occurrences||[]).filter(item=>(!item.indexed||item.slot===0)&&(item.capabilityIds||[]).every(id=>enabled.has(String(id).toLowerCase()))),valueKinds=[...new Set(visibleKindSites.map(item=>item.valueKind).filter(kind=>kind&&kind!=='unknown'))].sort(),observedValues=[...new Set(visibleKindSites.map(item=>item.observedValue).filter(Boolean))];
     return {...entry,valueKinds,observedValues,stringWrites:visibleKindSites.filter(item=>item.access==='write'&&item.valueKind==='string').length};
   });
 }
@@ -237,4 +251,4 @@ function snippet(name, operation = 'read', value = '1', language = 'zss') {
   throw new Error(`Unsupported map insertion operation: ${operation}`);
 }
 
-module.exports = { occurrences, aggregate, capabilityProjection, buildTree, search, snippet, suggestedPath, namespaceFor, classifyRest, sourceNotes, contractBlocks };
+module.exports = { occurrences, aggregate, capabilityProjection, buildTree, search, snippet, suggestedPath, namespaceFor, classifyRest, sourceNotes, contractBlocks, mapNamePosition };

@@ -21,7 +21,9 @@ const toolEvidence = (backend, targetId, toolHash = hash('a')) => ({
   }
 });
 
-assert.deepStrictEqual(DISPLAY_STATUSES, ['Built-in Certified', 'Built-in Experimental', 'External Ready', 'External Needs Runner', 'Unavailable']);
+// 'Windows verified; Linux unverified' is the existing Windows-bundled certification status
+// (src/sff_capability_report.js backendStatus, src/sff_bundled_certification.js, data/sff-runtime-certification/README.md).
+assert.deepStrictEqual(DISPLAY_STATUSES, ['Built-in Certified', 'Windows verified; Linux unverified', 'Built-in Experimental', 'External Ready', 'External Needs Runner', 'Unavailable']);
 assert.strictEqual(backendStatus(requireSffBackend('ikemaker-builtin-sff-v1')).display, 'Built-in Experimental');
 assert.strictEqual(backendStatus(builtin).display, 'Built-in Experimental');
 assert.strictEqual(backendStatus(builtin20).display, 'Built-in Experimental');

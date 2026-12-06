@@ -18,30 +18,27 @@ function withoutComment(line) {
 function withoutCommentsPreservingOffsets(text) { return String(text || '').split(/(\r?\n)/).map(part => /^\r?\n$/.test(part) ? part : withoutComment(part).padEnd(part.length, ' ')).join(''); }
 
 function dynamicMapKeySites(text) {
-  const lines = String(text || '').split(/\r?\n/), sites = [];
-  for (let line = 0; line < lines.length; line += 1) {
-    const source = withoutComment(lines[line]), pattern = /\bmap\s*\(/gi; let match;
-    while ((match = pattern.exec(source))) {
-      const open = match.index + match[0].lastIndexOf('('); let depth = 1, quote = '', close = -1;
-      for (let index = open + 1; index < source.length; index += 1) {
-        const value = source[index];
-        if (quote) { if (value === quote && source[index - 1] !== '\\') quote = ''; continue; }
-        if (value === '"' || value === "'") { quote = value; continue; }
-        if (value === '(') depth += 1; else if (value === ')' && --depth === 0) { close = index; break; }
-      }
-      if (close < 0) continue;
-      const key = source.slice(open + 1, close).trim();
-      if (key && !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(key)) {const start=open+1+source.slice(open+1,close).indexOf(key),rest=source.slice(close+1),mutation=/^\s*(:=|\+=)/.exec(rest),summary=/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(key)?'scoped local key expression':/^"(?:\\.|[^"\\])*"$/.test(key)?`quoted key literal · ${Math.max(0,key.length-2)} source character(s)`: /^call\b/i.test(key)?'function-call key expression':/^ifelse\b/i.test(key)?'conditional key expression':'runtime key expression';sites.push({line,start,length:key.length,access:mutation?.[1]==='+='?'add':mutation?'write':'read',summary});}
-      pattern.lastIndex = close + 1;
-    }
-  }
-  return sites;
+  return String(text || '').split(/\r?\n/).flatMap((source,line) =>
+    require('./map_call_model').mapCalls(source).filter(site=>!site.bare&&!site.invalidKey).map(site=>{
+      const {start,key,access,quoted}=site;
+      const summary=/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(key)?'scoped local key expression'
+        :quoted?`quoted key literal · ${Math.max(0,key.length-2)} source character(s)`
+        :/^call\b/i.test(key)?'function-call key expression'
+        :/^ifelse\b/i.test(key)?'conditional key expression':'runtime key expression';
+      return {line,start,callStart:site.callStart,length:key.length,access,summary,quoted,literal:site.literalName!==null};
+    }));
+}
+
+function invalidMapKeyIssues(text) {
+  return String(text || '').split(/\r?\n/).flatMap((source,line) => require('./map_call_model').mapCalls(source)
+    .filter(site=>site.invalidKey).map(site=>finding(line,site.start,site.key.length,'error','invalid-map-key-type',
+      'A map key expression must produce a string.', 'Use a bare map name or an explicit quoted key. The optional numeric index follows the comma.')));
 }
 
 function dynamicMapKeyIssues(text, capabilities) {
   if (!capabilities || enabledCapabilityIds(capabilities).has('zss.dynamic-map-keys')) return [];
   const findings = [];
-  for (const site of dynamicMapKeySites(text)) findings.push(finding(site.line, site.start, site.length, 'error', 'unsupported-dynamic-map-key', 'This map key is evaluated from a runtime string expression, but the selected engine target does not have verified dynamic map-key support.', 'Use a legacy bare map key for this target, or select an exact supporting Nightly build. IKEMaker will not guess the runtime key or change the project target.'));
+  for (const site of dynamicMapKeySites(text)) findings.push(finding(site.line, site.start, site.length, 'error', 'unsupported-dynamic-map-key', site.quoted ? 'This quoted map key requires verified string map-key support on the selected engine target.' : 'This map key is evaluated from a runtime string expression, but the selected engine target does not have verified dynamic map-key support.', 'Use a legacy bare map key for this target, or select an exact supporting Nightly build. IKEMaker will not guess the runtime key or change the project target.'));
   return findings;
 }
 
@@ -85,4 +82,4 @@ function runtimeStringSemanticsIssues(text, capabilities) {
   return findings;
 }
 
-module.exports = { dynamicMapKeySites, dynamicMapKeyIssues, dynamicStateTypeIssues, runtimeStringSemanticsIssues };
+module.exports = { invalidMapKeyIssues, dynamicMapKeySites, dynamicMapKeyIssues, dynamicStateTypeIssues, runtimeStringSemanticsIssues };

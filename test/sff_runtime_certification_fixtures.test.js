@@ -17,9 +17,14 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ikemaker-sff-runtime-certifi
 try {
   const result = generate(path.join(root, 'fixtures'));
   assert.strictEqual(result.manifest.adoptionAllowed, false);
-  assert.strictEqual(result.manifest.version, 4);
+  assert.strictEqual(result.manifest.version, 5);
   assert.strictEqual(result.manifest.backendId, 'ikemaker-builtin-sff-v21-png8-prerelease');
-  assert.strictEqual(result.manifest.fixtures.length, 10);
+  assert.strictEqual(result.manifest.fixtures.length, 11);
+  // The regenerated manifest must be byte-identical to the physically certified
+  // Nov 8 v5 manifest that the backend registry already pins.
+  const certifiedManifestSha256 = 'bd0465d869ef2c3695f79046fa0ceb3ccd9892a3a3bb39b9115fee96ee066aeb';
+  assert.strictEqual(sha256(fs.readFileSync(result.manifestPath)), certifiedManifestSha256, 'generated v5 manifest matches the certified pinned manifest exactly');
+  assert(requireSffBackend('ikemaker-builtin-sff-v21-png8-prerelease').certificationManifestHashes.includes(certifiedManifestSha256));
   assert(fs.existsSync(result.ledgerPath));
   assert(fs.existsSync(result.instructionsPath));
   assert.strictEqual(result.ledger.adoptionAllowed, false);
@@ -52,9 +57,25 @@ try {
   const empty = result.manifest.fixtures.find(item => item.id === 'empty-built-in-only');
   assert(empty, 'the runtime corpus includes the deterministic empty archive');
   assert.strictEqual(empty.builtInOnly, true);
-  assert.strictEqual(empty.byteLength, 64);
+  // Standard 512-byte SFF v2 header; literal kept independent of production constants.
+  assert.strictEqual(empty.byteLength, 512);
   assert.deepStrictEqual(empty.sprites, []);
   assert.deepStrictEqual(empty.palettes, []);
+  // Positive runtime boundary: group 65534 is the highest runtime-addressable group.
+  const boundaries = result.manifest.fixtures.find(item => item.id === 'signed-boundaries');
+  assert(boundaries, 'the runtime corpus includes the positive identity/axis boundary fixture');
+  assert.strictEqual(boundaries.builtInOnly, false);
+  assert.strictEqual(boundaries.runtimeExpectation, undefined, 'the positive boundary fixture must load and render normally');
+  assert.deepStrictEqual(boundaries.sprites.map(item => [item.group, item.number, item.axisX, item.axisY]), [[65534, 65535, -32768, 32767], [0, 65000, 32767, -32768]]);
+  // Distinct runtime negative: storage preserves group 65535, but runtime lookup must stay absent.
+  const reserved = result.manifest.fixtures.find(item => item.id === 'reserved-group-negative');
+  assert(reserved, 'the runtime corpus includes the reserved-group runtime-negative fixture');
+  assert.notStrictEqual(reserved, boundaries);
+  assert.strictEqual(reserved.runtimeExpectation, 'reserved-group-unaddressable');
+  assert.strictEqual(reserved.builtInOnly, true);
+  assert.deepStrictEqual(reserved.sprites.map(item => [item.group, item.number]), [[65535, 65535]]);
+  assert.deepStrictEqual(readSff(path.join(result.root, reserved.filename)).sprites.map(item => [item.group, item.number]), [[65535, 65535]], 'the archive physically stores group 65535 even though runtime lookup is negative');
+  assert(result.manifest.fixtures.filter(item => item.runtimeExpectation).every(item => item.id === 'reserved-group-negative'), 'only the reserved-group fixture carries a runtime-negative expectation');
   const afterAxis = result.manifest.fixtures.find(item => item.id === 'prepared-after-axis');
   assert(afterAxis, 'the runtime corpus includes the sealed after-axis crop');
   assert.deepStrictEqual(afterAxis.sprites.map(item => [item.axisX, item.axisY, item.width, item.height]), [[100, -100, 3, 2]]);

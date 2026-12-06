@@ -21,10 +21,21 @@ function layerPlanProblem(plan,targetVersion='2.1',sources=[]){
   if(bakes>1)return 'Choose one equipment layer for the optional silhouette review.';
   return '';
 }
-function html(prefix){return `<section id="${prefix}LayerPlanSection" class="sff-add-section"><h3>Named layer assignments</h3><label><input id="${prefix}LayerPlanEnable" type="checkbox"> Assign named layers to Base and equipment slots</label><p class="muted">Matching layer names across documents share one assignment. Frame indexes follow their document. Repeated names within a document stay separate for explicit choices. The optional one-color background supplies transparent index-0 RGB for new independent palettes; same-colored opaque artwork stays visible. Skip leaves a layer out.</p><div id="${prefix}LayerPlanRows" role="group" aria-label="Named layer sprite assignments" hidden></div><p id="${prefix}LayerPlanStatus" role="status" aria-live="polite"></p></section>`;}
+function advancedLayerBase(settings, assignments) {
+  const current = assignments.find(row => row.slot === 0)?.palette || assignments.find(row => typeof row.slot === 'number')?.palette || 'own';
+  return {
+    numbering: { group: Number(settings.group ?? 0), startIndex: Number(settings.startIndex ?? 0), step: settings.numberingMode === 'stepped' ? 10 : 1, collisionPolicy: ['stop','next-free','skip'].includes(settings.collisionPolicy) ? settings.collisionPolicy : 'stop' },
+    registration: { anchor: settings.anchor || 'bottom-center', offsetX: Number(settings.offsetX || 0), offsetY: Number(settings.offsetY || 0), cropMode: settings.cropMode || 'none' },
+    palette: { mode: current.startsWith('master:') ? 'master' : current === 'true-color' ? 'true-color' : 'own', masterId: current.startsWith('master:') ? current.slice(7) : null,
+      order: 'first-occurrence', group: null, index: null, name: '' },
+    transparency: { mode: 'alpha', corner: 'top-left', sourceId: null, color: null, scope: 'global', tolerance: 0 },
+    preview: { enabled: false }, air: { enabled: false, target: null, operation: 'create', action: null, name: '', duration: 1, x: 0, y: 0, loopAt: null }, bake: { enabled: false }
+  };
+}
+function html(prefix){return `<section id="${prefix}LayerPlanSection" class="sff-add-section"><h3>Named layer assignments</h3><label><input id="${prefix}LayerPlanEnable" type="checkbox"> Assign named layers to Base and equipment slots</label><p class="muted">Matching layer names across documents share one assignment. Frame indexes follow their document. Repeated names within a document stay separate for explicit choices. The optional one-color background supplies transparent index-0 RGB for new independent palettes; same-colored opaque artwork stays visible. Skip leaves a layer out.</p><div id="${prefix}LayerPlanRows" role="group" aria-label="Named layer sprite assignments" hidden></div><p id="${prefix}LayerPlanStatus" role="status" aria-live="polite"></p>${require('./sff_layered_intake_controls').html(prefix)}</section>`;}
 function installLayerIntakePlan(prefix,sources,palettes,changed,options={}){
   const document=globalThis.document,root=document.getElementById(prefix+'LayerPlanSection');
-  if(!root)return {active:()=>false,plan:()=>[],problem:()=>'',reset(){}};
+  if(!root)return {active:()=>false,plan:()=>[],problem:()=>'',advanced:null,reset(){}};
   const enable=document.getElementById(prefix+'LayerPlanEnable'),rows=document.getElementById(prefix+'LayerPlanRows'),status=document.getElementById(prefix+'LayerPlanStatus');
   const eligible=sources.length>0&&sources.every(source=>source.layerMetadata&&source.layerRole);
   root.hidden=!eligible;
@@ -32,7 +43,7 @@ function installLayerIntakePlan(prefix,sources,palettes,changed,options={}){
   if(!state){state={signature:null,entries:[]};store.set(prefix,state);}
   const signature=JSON.stringify([sources.map(source=>[source.id,source.layerMetadata?.name,source.layerName,source.sourceKey,source.suggestedSlot]),palettes.map(palette=>palette.id),options.targetVersion]);
   const active=()=>eligible&&enable.checked;
-  const plan=()=>state.entries.map(entry=>({sourceIds:entry.group.sources.map(source=>source.id),slot:entry.slot,palette:entry.palette,bake:entry.bake}));
+  const plan=()=>state.entries.map(entry=>({key:entry.group.key,name:entry.group.name,sourceIds:entry.group.sources.map(source=>source.id),slot:entry.slot,palette:entry.palette,bake:entry.bake}));
   const problem=()=>active()?layerPlanProblem(plan(),options.targetVersion,sources):'';
   function sync(){rows.hidden=!active();for(const entry of state.entries){const noPalette=entry.slot==='background'||entry.slot==='skip';if(entry.paletteSelect){entry.paletteSelect.parentElement.hidden=noPalette;entry.paletteSelect.disabled=noPalette;}if(entry.bakeLabel)entry.bakeLabel.hidden=typeof entry.slot!=='number'||entry.slot===0;}const issue=problem();status.textContent=active()?(issue||'Per-layer palettes and slots will be validated when Write SFF runs. Optional Bake opens a separate silhouette review after the import; it never saves the bake automatically.'):'Layer assignments are off. Existing batch palette and numbering controls apply.';}
   function change(){sync();changed?.();}
@@ -52,7 +63,10 @@ function installLayerIntakePlan(prefix,sources,palettes,changed,options={}){
     }
   }
   sync();
-  return {active,plan,problem,reset(){enable.checked=false;state.userChoice=undefined;state.signature=null;state.entries=[];rows.replaceChildren();sync();}};
+  const advanced = typeof installAdvancedLayeredControls === 'function' && options.layered ? installAdvancedLayeredControls(prefix, { entries: state.entries, eligible: active(),
+    palettes, airTargets: options.layered.airTargets || [], writerMode: options.layered.writerMode,
+    base: advancedLayerBase(options.layered.settings,plan()), changed, send: options.layered.send }) : null;
+  return {active,plan,problem,advanced,reset(){advanced?.reset();enable.checked=false;state.userChoice=undefined;state.signature=null;state.entries=[];rows.replaceChildren();sync();}};
 }
-function clientScript(){return `const groupLayerSources=${groupLayerSources.toString()},layerPlanProblem=${layerPlanProblem.toString()},installLayerIntakePlan=${installLayerIntakePlan.toString()};`;}
-module.exports={groupLayerSources,layerPlanProblem,html,clientScript};
+function clientScript(){return `${require('./sff_layered_intake_controls').clientScript()}\nconst groupLayerSources=${groupLayerSources.toString()},layerPlanProblem=${layerPlanProblem.toString()},advancedLayerBase=${advancedLayerBase.toString()},installLayerIntakePlan=${installLayerIntakePlan.toString()};`;}
+module.exports={groupLayerSources,layerPlanProblem,advancedLayerBase,html,clientScript,styles:()=>require('./sff_layered_intake_controls').styles()};

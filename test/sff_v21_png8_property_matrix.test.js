@@ -95,5 +95,8 @@ assert(linkedSprites >= 8, `seeded corpus unexpectedly exercised only ${linkedSp
 assert(linkedPalettes >= 20, `seeded corpus unexpectedly exercised only ${linkedPalettes} linked palettes`);
 assert(repeatedIdentities >= 4, `seeded corpus unexpectedly exercised only ${repeatedIdentities} repeated physical identities`);
 // Rebaselined for lossless trailing-opaque tRNS canonicalization in embedded PNG8 data.
-assert.strictEqual(corpusHash, '4faedc510f60bfd99ba20784ab16cadfffee9db3535c18c0f24183356f5e1094', 'the seeded built-in writer property corpus changed');
+// Repinned 2026-11-27 for the standard 512-byte SFF v2 header. All 32 current archives projected back
+// to the historical 64-byte layout reproduce the previous aggregate 4faedc510f60bfd99ba20784ab16cadfffee9db3535c18c0f24183356f5e1094;
+// see Tests/sff-writer-corrections-evidence-20261127/claude/projection-property.json.
+assert.strictEqual(corpusHash, '947a05b146583c19069925879d075acd287054991f8453dd55c2da9a04f4f11e', 'the seeded built-in writer property corpus changed');
 console.log(`Built-in SFF PNG8 deterministic property matrix passed 32 archives · ${linkedSprites} sprite links · ${linkedPalettes} palette links · ${repeatedIdentities} repeated identities · corpus ${corpusHash}`);

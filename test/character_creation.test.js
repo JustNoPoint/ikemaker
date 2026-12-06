@@ -3,7 +3,7 @@
 const assert = require('assert');
 const path = require('path');
 const { safeStem, displayFromStem, iniText, normalizeInputExtension, normalizeSffVersion, normalizeScaffoldStyle, scaffoldChoices, createCharacterPlan, creationReview, writeCharacterPlan } = require('../src/character_creation');
-const { parseSffBuffer } = require('../src/sff_reader');
+const { friendlyVersion, parseSffBuffer } = require('../src/sff_reader');
 
 assert.strictEqual(safeStem('New Character'), 'New_Character');
 assert.strictEqual(displayFromStem('new_character'), 'New Character');
@@ -59,7 +59,12 @@ assert(mugen.files.get(path.join(mugen.directory, 'classic_states.cns')).include
 const mugen11 = createCharacterPlan(path.join('C:\\game\\chars\\classic11', 'classic11.def'), { engineTarget: 'mugen-cns', sffVersion: '2.1', style: 'minimal' });
 assert.strictEqual(mugen11.sffVersion, '2.1');
 assert(mugen11.files.get(mugen11.defPath).includes('mugenversion = 1.1'));
-assert.strictEqual(parseSffBuffer(mugen11.files.get(path.join(mugen11.directory, 'classic11.sff')), 'classic11.sff').header.version.join('.'), '2.1.0.0');
+const mugen11Sff = mugen11.files.get(path.join(mugen11.directory, 'classic11.sff'));
+assert.deepStrictEqual([...mugen11Sff.subarray(12, 16)], [0, 1, 0, 2]);
+assert.deepStrictEqual([...mugen11Sff.subarray(24, 28)], [0, 1, 0, 2]);
+const mugen11Header = parseSffBuffer(mugen11Sff, 'classic11.sff').header;
+assert.strictEqual(mugen11Header.version.join('.'), '2.0.1.0');
+assert.strictEqual(friendlyVersion(mugen11Header.version), '2.1');
 
 const ikemenConstants = plan.files.get(path.join(plan.directory, 'new_character.cns'));
 assert(ikemenConstants.includes('dizzypoints = 1000'));

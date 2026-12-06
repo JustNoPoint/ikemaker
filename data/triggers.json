@@ -362,14 +362,34 @@
   },
   {
     "name": "DrawPal",
-    "signature": "DrawPal",
-    "description": "returns the value of the group and index of the palette being used to draw the sprites at the moment, unlike PalNo, which returns the palette selected in the character select screen.",
-    "arguments": "group, index",
+    "signature": "DrawPal(group | index)",
+    "description": "Returns the group or index of the palette currently used to draw the sprites. Unlike PalNo, this is not the palette chosen on the select screen.",
+    "arguments": "group | index",
     "returnType": "int",
     "kind": "trigger",
     "status": "new",
     "source": "Triggers-(new).md",
-    "url": "https://potsmugen.github.io/ikemen-merged-docs/triggers#new_drawpal"
+    "url": "https://potsmugen.github.io/ikemen-merged-docs/triggers#new_drawpal",
+    "argumentSlots": [
+      {
+        "position": 0,
+        "name": "part",
+        "type": "keyword",
+        "meaning": "Which palette number to read.",
+        "choices": [
+          {
+            "value": "group",
+            "type": "int",
+            "meaning": "Palette group being drawn."
+          },
+          {
+            "value": "index",
+            "type": "int",
+            "meaning": "Palette index being drawn."
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "EnvShakeVar",
@@ -550,7 +570,7 @@
   {
     "name": "GroundLevel",
     "signature": "GroundLevel",
-    "description": "Returns the character's ground level, which is normally 0 but can be changed via GroundLevelOffset/#newgroundleveloffset).",
+    "description": "Returns the character's ground level, which is normally 0 but can be changed with GroundLevelOffset.",
     "arguments": "none",
     "returnType": "float",
     "kind": "trigger",
@@ -797,9 +817,9 @@
   },
   {
     "name": "JugglePoints",
-    "signature": "JugglePoints(exprn)",
+    "signature": "JugglePoints(id)",
     "description": "Returns the remaining juggle points between the player and another player with the specified ID. If the specified ID is not yet a target of the first player, the trigger will simply return the maximum juggle points.",
-    "arguments": "exprn",
+    "arguments": "id",
     "returnType": "int",
     "kind": "trigger",
     "status": "new",

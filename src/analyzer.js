@@ -125,7 +125,7 @@ function usesPrefix(name, prefixes) {
 function boundedObservation(value,maximum=512){const source=String(value??'').trim();if(Buffer.byteLength(source,'utf8')<=maximum)return source;let result='';for(const character of source){if(Buffer.byteLength(`${result}${character}…`,'utf8')>maximum)break;result+=character;}return `${result}…`;}
 
 function runtimeOwnerBefore(line,index){
-  const before=String(line||'').slice(0,index),args='\\((?:[^()]|\\([^()]*\\))*\\)',match=new RegExp(`(?:^|[^A-Za-z0-9_])((?:root|parent|partner|p2|stateOwner|target(?:\\s*${args})?|helper(?:\\s*${args})?|enemy(?:Near)?(?:\\s*${args})?|player(?:ID)?\\s*${args}))\\s*,\\s*$`,'i').exec(before);
+  const before=String(line||'').slice(0,index),args='\\((?:[^()]|\\([^()]*\\))*\\)',match=new RegExp(`(?:^|[^A-Za-z0-9_])((?:root|parent|partner(?:\\s*${args})?|p2|stateOwner|target(?:\\s*${args})?|helper(?:\\s*${args})?|enemy(?:Near)?(?:\\s*${args})?|(?:player(?:ID|Index)?|helperIndex)\\s*${args}))\\s*,\\s*$`,'i').exec(before);
   return match?boundedObservation(match[1].replace(/\s+/g,''),256):'self';
 }
 
@@ -200,16 +200,20 @@ function nightlyBareFlagIssues(lines, capabilities) {
 
 function nightlyStringMapAddIssues(records, capabilities) {
   if (!capabilities || !enabledCapabilityIds(capabilities).has('zss.runtime-strings')) return [];
-  const identity = record => `${String(record.runtimeOwner || 'self').toLowerCase()}\0${String(record.name).toLowerCase()}`;
-  const stringMaps = new Set((records.maps || []).filter(record => record.access === 'write' && record.valueKind === 'string').map(identity));
+  const identity = record => record.mapSlot === null ? null :
+    `${String(record.runtimeOwner || 'self').toLowerCase()}\0${String(record.name).toLowerCase()}\0${record.mapSlot ?? 0}`;
+  const stringMaps = new Set((records.maps || []).filter(record => record.access === 'write' && record.valueKind === 'string').map(identity).filter(Boolean));
   return (records.maps || []).filter(record => record.access === 'add' && (record.valueKind === 'string' || stringMaps.has(identity(record)))).map(record => issue(record.line, record.start, record.name.length, 'error', 'string-map-add', record.valueKind === 'string' ? `Map ${record.name} adds a string value, but MapAdd/+= cannot add string values.` : `Map ${record.name} has an exact string assignment for the same runtime owner, but MapAdd/+= cannot add string values.`, 'Use := when replacing the string value, or keep numeric accumulation in a separate map. Review runtime control flow if this map intentionally changes type; IKEMaker will not rewrite it automatically.'));
 }
 
 function dynamicCommandOperands(rawLine) {
-  const line = withoutStrings(withoutComment(String(rawLine || ''))), operands = [], pattern = /\b(SelfCommand|Command)\s*(?:!?=|==)\s*((?:map\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\))|\$([A-Za-z_][A-Za-z0-9_]*))/gi;
-  for (let match = pattern.exec(line); match; match = pattern.exec(line)) {
-    const start = match.index + match[0].lastIndexOf(match[2]);
-    operands.push({ trigger: match[1], expression: match[2], kind: match[3] ? 'map' : 'local', name: match[3] || match[4], start, length: match[2].length });
+  const source=withoutComment(String(rawLine||'')), line=withoutStrings(source), operands=[];
+  const maps=new Map(require('./map_call_model').mapCalls(source).filter(site=>site.literalName!==null).map(site=>[site.callStart,site]));
+  const pattern=/\b(SelfCommand|Command)\s*(?:==|!=|=)(?!=)\s*/gi;
+  for(const match of line.matchAll(pattern)){
+    const start=match.index+match[0].length, site=maps.get(start), local=/^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(line.slice(start));
+    if(site)operands.push({trigger:match[1],expression:source.slice(start,site.end),kind:'map',name:site.literalName,start,length:site.end-start});
+    else if(local)operands.push({trigger:match[1],expression:local[0],kind:'local',name:local[1],start,length:local[0].length});
   }
   return operands;
 }
@@ -294,6 +298,24 @@ function controllerStringRequirement(controller, name, source) {
   return null;
 }
 
+function runtimeExpressionOperands(expression) {
+  const calls=require('./map_call_model').mapCalls(expression);
+  const indexes=calls.filter(site=>site.indexed).sort((left,right)=>left.indexStart-right.indexStart);
+  const maps=calls.filter(site=>site.literalName!==null)
+    .map(site=>({kind:'map',name:site.literalName,start:site.callStart,length:site.end-site.callStart}));
+  const locals=[...withoutStrings(expression).matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)]
+    .map(match=>({kind:'local',name:match[1],start:match.index,length:match[0].length}));
+  // A map index is numeric even when the map result is used as a string.
+  let nextIndex=0, coveredUntil=-1;
+  return maps.concat(locals).sort((left,right)=>left.start-right.start).filter(operand=>{
+    while(nextIndex<indexes.length&&indexes[nextIndex].indexStart<=operand.start) {
+      coveredUntil=Math.max(coveredUntil,indexes[nextIndex].end);
+      nextIndex++;
+    }
+    return operand.start>=coveredUntil;
+  });
+}
+
 function runtimeStringControllerOperands(lines) {
   const observations = new Map();
   const add = (line, value) => observations.set(line, [...(observations.get(line) || []), value]);
@@ -331,10 +353,9 @@ function runtimeStringControllerOperands(lines) {
       if (!expression) continue;
       const valueStart = field.index + field[0].lastIndexOf(field[2]), expressionStart = raw.indexOf(expression, valueStart);
       if (expressionStart < 0) continue;
-      const operandPattern = /\bmap\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)|\$([A-Za-z_][A-Za-z0-9_]*)/gi;
-      for (let operand = operandPattern.exec(expression); operand; operand = operandPattern.exec(expression)) add(line, {
-        kind: operand[1] ? 'map' : 'local', name: operand[1] || operand[2], start: expressionStart + operand.index,
-        length: operand[0].length, metadata: { 'string usage': 'runtime string input', 'string role': role, 'string controller': controller, 'string field': name, visibilityCapabilityId }
+      for (const operand of runtimeExpressionOperands(expression)) add(line, {
+        ...operand, start: expressionStart + operand.start,
+        metadata: { 'string usage': 'runtime string input', 'string role': role, 'string controller': controller, 'string field': name, visibilityCapabilityId }
       });
     }
 
@@ -411,8 +432,8 @@ function expandedStringTriggerOperands(lines){
       if(/^\s+$/.test(structure.slice(match.index,match.index+match[1].length)))continue;
       const parameter=patternIndex===0?'attr':String(topLevelArguments(match[2]).slice(-1)[0]||'').toLowerCase();if(!['attr','guardflag','hitflag'].includes(parameter))continue;
       const expression=String(match[patternIndex===0?2:3]||'').trim();if(!positivelyStringBearingExpression(expression))continue;
-      const expressionStart=Math.max(match.index,raw.indexOf(expression,match.index)),operandPattern=/\bmap\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)|\$([A-Za-z_][A-Za-z0-9_]*)/gi;
-      for(let operand=operandPattern.exec(expression);operand;operand=operandPattern.exec(expression))add(line,{kind:operand[1]?'map':'local',name:operand[1]||operand[2],start:expressionStart+operand.index,length:operand[0].length,metadata:{'string usage':'runtime string input','string role':'dynamic attr/flag comparison','string controller':match[1].toLowerCase(),'string field':parameter,visibilityCapabilityId:'zss.expanded-string-expressions'}});
+      const expressionStart=Math.max(match.index,raw.indexOf(expression,match.index));
+      for(const operand of runtimeExpressionOperands(expression))add(line,{...operand,start:expressionStart+operand.start,metadata:{'string usage':'runtime string input','string role':'dynamic attr/flag comparison','string controller':match[1].toLowerCase(),'string field':parameter,visibilityCapabilityId:'zss.expanded-string-expressions'}});
     }
   }
   return observations;
@@ -461,7 +482,7 @@ function capabilityCatalogIssues(lines, capabilities) {
       const headers = [...structure.matchAll(/\b([A-Za-z_][A-Za-z0-9_.]*)\s*\{/g)];
       for (const header of headers) {
         const catalog = CONTROLLER_BY_NAME.get(header[1].toLowerCase());
-        if (!catalog || (entryAvailable(catalog,capabilities) && !(catalog.params || []).some(parameter => parameter.capabilityId))) continue;
+        if (!catalog || (entryAvailable(catalog,capabilities) && !catalog.removedParams && !(catalog.params || []).some(parameter => parameter.capabilityId))) continue;
         active = { catalog, start: header.index, startLine: line };
         depth = 0;
         if (!entryAvailable(catalog,capabilities)) findings.push(issue(line, header.index, header[1].length, 'error', 'unsupported-engine-capability', `${catalog.name} requires the unavailable ${catalog.capabilityId || 'Nightly'} engine capability for this project target.`, 'Review the exact project engine target, or replace this controller deliberately. IKEMaker will not remove the controller, rewrite source, or switch engines automatically.'));
@@ -477,6 +498,8 @@ function capabilityCatalogIssues(lines, capabilities) {
           || active.catalog.name === 'ModifyStageVar' && /^(?:shadow|reflection)\.shader\.param(?:[0-9]|1[0-5])$/i.test(field[1])
           || ['Explod', 'Projectile'].includes(active.catalog.name) && /^afterimage\.shader\.param(?:[0-9]|1[0-5])$/i.test(field[1]);
         if (!parameter && dynamicShaderParameter) parameter = { name: field[1], capabilityId: 'render.expanded-shaders' };
+        const removedBy = active.catalog.removedParams?.[field[1].toLowerCase()];
+        if (removedBy && enabled.has(removedBy)) findings.push(issue(line, field.index + field[0].indexOf(field[1]), field[1].length, 'error', 'unsupported-engine-capability', `${active.catalog.name}.${field[1]} is no longer accepted by this project target (${removedBy}).`, 'Use the parameters offered for the selected target, or review the exact project engine target. IKEMaker will not rewrite source or switch engines automatically.'));
         if (parameter?.capabilityId && !enabled.has(String(parameter.capabilityId).toLowerCase())) findings.push(issue(line, field.index, field[1].length, 'error', 'unsupported-engine-capability', `${active.catalog.name}.${parameter.name} requires the unavailable ${parameter.capabilityId} engine capability for this project target.`, 'Use parameters supported by the selected target, or review the exact project engine target. IKEMaker will not remove the field, rewrite source, or switch engines automatically.'));
       }
     }
@@ -559,6 +582,7 @@ function analyzeZss(text, options = {}) {
   issues.push(...nightlyExpandedShaderIssues(lines, options.capabilities));
   issues.push(...capabilityCatalogIssues(lines, options.capabilities));
   issues.push(...nightlyAudioSampleRateIssues(lines, options.capabilities));
+  issues.push(...require('./nightly_string_assistance').invalidMapKeyIssues(text));
   issues.push(...require('./nightly_string_assistance').dynamicMapKeyIssues(text, options.capabilities));
   issues.push(...require('./nightly_string_assistance').dynamicStateTypeIssues(text, options.capabilities));
   issues.push(...require('./nightly_string_assistance').runtimeStringSemanticsIssues(text, options.capabilities));
@@ -784,24 +808,26 @@ function collectRecords(text, file = '', options = {}) {
     const stringOperands = stringOperandsByLine.get(lineNumber) || [];
     const sectionHeader=/^\s*\[\s*([^\];]+)/.exec(line);if(sectionHeader){section=sectionHeader[1].trim().split(/\s+/)[0].toLowerCase();sectionLine=lineNumber;}
     let match;
-    const mapPattern = /\bmap\s*\(\s*([A-Za-z_](?:[A-Za-z0-9_.]*[A-Za-z0-9_])?)\s*\)/gi;
-    while ((match = mapPattern.exec(line))) {
-      const rest = line.slice(match.index + match[0].length);
-      const mutation=/^\s*(:=|\+=)\s*([^;{}]+)/.exec(rest),comparison=/^\s*(?:!?=|==)\s*([^;{}]+)/.exec(rest),observed=String(mutation?.[2]||comparison?.[1]||'').trim();
-      const commandOperand=commandOperands.find(value=>value.kind==='map'&&value.name.toLowerCase()===match[1].toLowerCase()&&match.index>=value.start&&match.index<value.start+value.length);
-      const stringOperand=stringOperands.find(value=>value.kind==='map'&&value.name.toLowerCase()===match[1].toLowerCase()&&match.index>=value.start&&match.index<value.start+value.length);
+    const {mapCalls,mapCallerScopeStart}=require('./map_call_model'), mapSites=mapCalls(raw,{legacy:legacy||ini});
+    const mapOwner=offset=>{const base=mapCallerScopeStart(mapSites,offset);return runtimeOwnerBefore(line.slice(base),offset-base)};
+    for (const site of mapSites) {
+      if(site.literalName===null)continue;
+      const rest = line.slice(site.end);
+      const mutation=/^\s*(:=|\+=)\s*([^;{}]+)/.exec(rest),comparison=/^\s*(?:==|!=|=)(?!=)\s*([^;{}]+)/.exec(rest),observed=String(mutation?.[2]||comparison?.[1]||'').trim();
+      const commandOperand=commandOperands.find(value=>value.kind==='map'&&value.name.toLowerCase()===site.key.toLowerCase()&&site.callStart===value.start);
+      const stringOperand=stringOperands.find(value=>value.kind==='map'&&value.name.toLowerCase()===site.key.toLowerCase()&&site.callStart===value.start);
       const docs=mutation?adjacentDocumentation(lines,lineNumber,{commentMarker:legacy?';':'#'}):{documentation:''};
-      add('maps', match[1], lineNumber, match.index + match[0].indexOf(match[1]), {
+      add('maps', site.literalName, lineNumber, site.nameStart, {
         // In ZSS, := mutates a map. A single = is comparison and therefore a read.
-        access: mutation?.[1] === '+=' ? 'add' : mutation ? 'write' : 'read',
+        access: site.access, ...(site.indexed?{mapSlot:site.slot}:{}),
         observedValue:mutation?observed:'',
         valueKind:observed?classifyRuntimeValue(observed).kind:'unknown',
         valueSummary:observed?summarizeRuntimeValue(observed):'',
         documentation:docs.documentation,
-        runtimeOwner:runtimeOwnerBefore(line,match.index),metadata:{...(commandOperand?{usage:'dynamic command name','command trigger':commandOperand.trigger,commandVisibilityCapabilityId:'command.nightly-expressions'}:{}),...(stringOperand?.metadata||{})},...(owner||{})
+        runtimeOwner:mapOwner(site.callStart),metadata:{...(site.indexed?{'map index':site.slot===null?'runtime expression':site.slot}:{}),...(commandOperand?{usage:'dynamic command name','command trigger':commandOperand.trigger,commandVisibilityCapabilityId:'command.nightly-expressions'}:{}),...(stringOperand?.metadata||{})},...(owner||{})
       });
     }
-    for(const dynamic of dynamicMapKeysByLine.get(lineNumber)||[])add('maps',`<dynamic key at ${lineNumber+1}:${dynamic.start+1}>`,lineNumber,dynamic.start,{access:dynamic.access,literal:false,valueKind:'unknown',valueSummary:'',metadata:{kind:'dynamic map key','key evidence':dynamic.summary,capabilityId:'zss.dynamic-map-keys'},runtimeOwner:runtimeOwnerBefore(line,dynamic.start),...(owner||{})});
+    for(const dynamic of dynamicMapKeysByLine.get(lineNumber)||[])if(!dynamic.literal)add('maps',`<dynamic key at ${lineNumber+1}:${dynamic.start+1}>`,lineNumber,dynamic.start,{length:dynamic.length,access:dynamic.access,literal:false,valueKind:'unknown',valueSummary:'',metadata:{kind:dynamic.quoted?'quoted map key':'dynamic map key','key evidence':dynamic.summary,capabilityId:'zss.dynamic-map-keys'},runtimeOwner:mapOwner(dynamic.callStart),...(owner||{})});
     if (ini && section === 'map' && !/^\s*\[/.test(line)) {
       const initial = /^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
       if (initial) {

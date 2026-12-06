@@ -30,7 +30,8 @@ for (const name of ['RunState', 'DepthBound', 'ModifyStoryboard', 'RemoveStorybo
 }
 assert(!stableTriggerNames.includes('InRunState'), 'InRunState stays hidden for IKEMEN GO 1.0');
 assert(nightlyTriggerNames.includes('InRunState'), 'InRunState is available for the exact supporting Nightly');
-assert(!stableTriggerNames.includes('AnimLoopCount')&&!stableTriggerNames.includes('HitDefVar'),'post-1.0 loop and active-HitDef queries stay hidden on the exact stable compiler');
+assert(!stableTriggerNames.includes('AnimLoopCount'),'the post-1.0 loop query stays hidden on the exact stable compiler');
+assert(stableTriggerNames.includes('HitDefVar'),'the exact stable compiler registers HitDefVar');
 assert(nightlyTriggerNames.includes('AnimLoopCount')&&nightlyTriggerNames.includes('HitDefVar'),'the supporting descendant exposes both source-registered triggers');
 assert.deepStrictEqual(controllers.find((entry) => entry.name === 'RunState').params.map((entry) => [entry.name, entry.required]), [['value', true], ['playerno', false], ['redirectid', false]]);
 assert(!filterAvailable(controllers, snapshot(engine.STABLE_TARGET)).find((entry) => entry.name === 'TransformClsn').params.some((entry) => entry.name === 'index'), 'TransformClsn index stays hidden for 1.0');

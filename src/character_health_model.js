@@ -161,7 +161,7 @@ function analyzeLegacyCode(text, filename, options = {}) {
     const allowed = new Set([...indexed.keys, ...allowedExtra]);
     if (allowed.has('*')) continue;
     for (const entry of section.entries) {
-      if (isTrigger(entry.key) || allowed.has(entry.normalized)) continue;
+      if (isTrigger(entry.key) || allowed.has(entry.normalized) || require('./map_call_model').isIndexedMapControllerParameter(indexed.controller.name,entry.normalized)) continue;
       const suggestion = nearestKey(entry.normalized, allowed);
       output.push(finding({ file: filename, line: entry.line, code: 'unknown-controller-parameter', level: 'warning', category: 'Unknown parameters', key: entry.key, controller: indexed.controller.name,
         title: `Unknown ${indexed.controller.name} parameter ${entry.key}`,

@@ -150,14 +150,23 @@ assert.strictEqual(BUILTIN_SFF_V21_PNG8_PRERELEASE_BACKEND.requiresSprMake2Compa
 rejects(makeSpecification({ sprites: [{ ...specification.sprites[0], format: 'png24', compression: 'png24', colorDepth: 24 }] }), /only indexed PNG8\/PNG8 depth 8/);
 const emptySpecification = makeSpecification({ sprites: [], palettes: [] });
 const emptyBytes = createSffV21Png8Bytes(emptySpecification);
-assert.strictEqual(emptyBytes.length, 64, 'a reviewed empty archive contains only the deterministic SFF v2.1 header');
+// The standard SFF v2 header is 512 bytes. This literal is intentionally
+// independent of the production HEADER_SIZE constant.
+const STANDARD_SFF_V2_HEADER_BYTES = 512;
+assert.strictEqual(emptyBytes.length, STANDARD_SFF_V2_HEADER_BYTES, 'a reviewed empty archive contains only the deterministic 512-byte SFF v2.1 header');
+assert.strictEqual(emptyBytes.subarray(0, 12).toString('latin1'), 'ElecbyteSpr\0', 'empty archive keeps the SFF signature');
+assert.deepStrictEqual([...emptyBytes.subarray(12, 16)], [0, 1, 0, 2], 'empty archive declares primary version 2.1.0.0');
+assert.deepStrictEqual([...emptyBytes.subarray(24, 28)], [0, 1, 0, 2], 'empty archive declares compatible version 2.1.0.0');
+assert.deepStrictEqual([36, 44, 52, 60].map(offset => emptyBytes.readUInt32LE(offset)), [512, 512, 512, 512], 'empty archive tables and data sections all begin after the 512-byte header');
+assert.deepStrictEqual([40, 48, 56, 64].map(offset => emptyBytes.readUInt32LE(offset)), [0, 0, 0, 0], 'empty archive has no sprites, no palettes, no literal data and a zero translated-data length at byte 64');
+assert(emptyBytes.subarray(64, STANDARD_SFF_V2_HEADER_BYTES).every(value => value === 0), 'empty archive leaves the translated-data length, reserved words and comment area zero');
 assertSffV21Png8(emptyBytes, emptySpecification);
 rejects(makeSpecification({ sprites: [], palettes: specification.palettes }), /not an unproven palette-only archive/);
 rejects(changedSpecification(specification, copy => { copy.sprites[0].compression = 'lz5'; }), /no quantization or alternate compression/);
 const beforeAxisSpecification = makeSpecification({ sprites: [{ ...specification.sprites[0], crop: { mode: 'before-axis', axisDeltaX: 0, axisDeltaY: 0 } }] });
 const beforeAxisBytes = createSffV21Png8Bytes(beforeAxisSpecification, { sources });
 assertSffV21Png8(beforeAxisBytes, beforeAxisSpecification);
-assert.strictEqual(beforeAxisBytes.readUInt16LE(64 + 32 + 4), 2, 'reviewed before-axis snapshots retain their prepared width');
+assert.strictEqual(beforeAxisBytes.readUInt16LE(beforeAxisBytes.readUInt32LE(36) + 4), 2,'reviewed before-axis snapshots retain their prepared width');
 const afterAxisSpecification = makeSpecification({ sprites: [{ ...specification.sprites[0], axisX: -4, crop: { mode: 'after-axis', axisDeltaX: -1, axisDeltaY: 0 }, source: { ...specification.sprites[0].source, provenance: { kind: 'approved-manifest-source', preparation: { kind: 'after-axis-crop', bounds: '1,0,2,2', outputByteHash: specification.sprites[0].source.byteHash, axisDeltaX: -1, axisDeltaY: 0 } } } }, specification.sprites[1]] });
 const afterAxisBytes = createSffV21Png8Bytes(afterAxisSpecification, { sources });
 const afterAxisReport = assertSffV21Png8(afterAxisBytes, afterAxisSpecification);

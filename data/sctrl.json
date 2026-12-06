@@ -1970,10 +1970,12 @@
         "name": "yvel",
         "placeholder": "y_velocity",
         "required": false
-      }
+      },
+      {"name": "velocity", "placeholder": "x, y[, z]", "required": false, "capabilityId": "combat.hitfallset-velocity"}
     ],
     "status": "old",
-    "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#hitfallset-old"
+    "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#hitfallset-old",
+    "removedParams": {"xvel": "combat.hitfallset-velocity", "yvel": "combat.hitfallset-velocity"}
   },
   {
     "description": "If the player has been hit and is in a falling state, sets the player’s velocities to the fall velocities (fall.xvel and fall.yvel) specified in the HitDef.",
@@ -2033,7 +2035,8 @@
         "name": "keepstate",
         "placeholder": "value",
         "required": false
-      }
+      },
+      {"name": "allowpalfx", "placeholder": "bool", "required": false, "capabilityId": "combat.hitoverride-allowpalfx"}
     ],
     "status": "changed",
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#hitoverride-changed"
@@ -2157,7 +2160,7 @@
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#makedust-old"
   },
   {
-    "description": "Adds value to player’s map.",
+    "description": "Adds value to player’s map. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "MapAdd",
     "params": [
       {
@@ -2196,7 +2199,7 @@
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#mapreset-new"
   },
   {
-    "description": "Sets value to player’s map. This state controller can be used to change a number that has already been set via character’s DEF file or to set a new map.",
+    "description": "Sets value to player’s map. This state controller can be used to change a number that has already been set via character’s DEF file or to set a new map. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "MapSet",
     "params": [{"name":"map","placeholder":"\"map_name\"","required":true,"capabilityAugmentations":[{"capabilityId":"zss.expanded-string-expressions","placeholder":"map-name string expression","descriptionAppend":"A newer verified Nightly evaluates the target map name at runtime."}]},{"name":"value","placeholder":"numeric expression","required":true}],
     "status": "new",
@@ -2310,6 +2313,23 @@
     "description": "This state controller allows modifying parameters of a char’s Reflection",
     "name": "ModifyReflection",
     "params": [
+      {"name": "animplayerno", "placeholder": "player_number", "required": false},
+      {"name": "spriteplayerno", "placeholder": "player_number", "required": false},
+      {"name": "anim", "placeholder": "animation_number", "required": false},
+      {"name": "animelem", "placeholder": "element_number", "required": false},
+      {"name": "color", "placeholder": "r, g, b", "required": false},
+      {"name": "intensity", "placeholder": "value", "required": false},
+      {"name": "keeptransform", "placeholder": "bool", "required": false},
+      {"name": "offset", "placeholder": "x, y", "required": false},
+      {"name": "window", "placeholder": "x1, y1, x2, y2", "required": false},
+      {"name": "xscale", "placeholder": "value", "required": false},
+      {"name": "xshear", "placeholder": "value", "required": false},
+      {"name": "yscale", "placeholder": "value", "required": false},
+      {"name": "angle", "placeholder": "degrees", "required": false},
+      {"name": "xangle", "placeholder": "degrees", "required": false},
+      {"name": "yangle", "placeholder": "degrees", "required": false},
+      {"name": "focallength", "placeholder": "value", "required": false},
+      {"name": "projection", "placeholder": "projection_mode", "required": false},
       { "name": "shader.playerno", "placeholder": "player_number", "required": false, "capabilityId": "render.expanded-shaders" },
       { "name": "shader.name", "placeholder": "\"shader_name\"", "required": false, "capabilityId": "render.expanded-shaders", "capabilityAugmentations": [{"capabilityId":"zss.expanded-string-expressions","placeholder":"string expression","descriptionAppend":"A newer verified Nightly evaluates the shader name at runtime."}] },
       { "name": "shader.param0", "placeholder": "value (rename suffix 0–15)", "required": false, "capabilityId": "render.expanded-shaders" },
@@ -2320,7 +2340,8 @@
       { "name": "shader.time", "placeholder": "ticks", "required": false, "capabilityId": "render.expanded-shaders" }
     ],
     "status": "new",
-    "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#modifyreflection-new"
+    "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#modifyreflection-new",
+    "removedParams": {"x": "render.shadow-position-removed", "y": "render.shadow-position-removed", "z": "render.shadow-position-removed"}
   },
   {
     "description": "Using this state controller will update the specified parameters of the player’s currently active ReversalDef. Has no effect if no ReversalDef is active.",
@@ -2333,6 +2354,23 @@
     "description": "This state controller allows modifying parameters of a char’s Shadow",
     "name": "ModifyShadow",
     "params": [
+      {"name": "animplayerno", "placeholder": "player_number", "required": false},
+      {"name": "spriteplayerno", "placeholder": "player_number", "required": false},
+      {"name": "anim", "placeholder": "animation_number", "required": false},
+      {"name": "animelem", "placeholder": "element_number", "required": false},
+      {"name": "color", "placeholder": "r, g, b", "required": false},
+      {"name": "intensity", "placeholder": "value", "required": false},
+      {"name": "keeptransform", "placeholder": "bool", "required": false},
+      {"name": "offset", "placeholder": "x, y", "required": false},
+      {"name": "window", "placeholder": "x1, y1, x2, y2", "required": false},
+      {"name": "xscale", "placeholder": "value", "required": false},
+      {"name": "xshear", "placeholder": "value", "required": false},
+      {"name": "yscale", "placeholder": "value", "required": false},
+      {"name": "angle", "placeholder": "degrees", "required": false},
+      {"name": "xangle", "placeholder": "degrees", "required": false},
+      {"name": "yangle", "placeholder": "degrees", "required": false},
+      {"name": "focallength", "placeholder": "value", "required": false},
+      {"name": "projection", "placeholder": "projection_mode", "required": false},
       { "name": "shader.playerno", "placeholder": "player_number", "required": false, "capabilityId": "render.expanded-shaders" },
       { "name": "shader.name", "placeholder": "\"shader_name\"", "required": false, "capabilityId": "render.expanded-shaders", "capabilityAugmentations": [{"capabilityId":"zss.expanded-string-expressions","placeholder":"string expression","descriptionAppend":"A newer verified Nightly evaluates the shader name at runtime."}] },
       { "name": "shader.param0", "placeholder": "value (rename suffix 0–15)", "required": false, "capabilityId": "render.expanded-shaders" },
@@ -2343,7 +2381,8 @@
       { "name": "shader.time", "placeholder": "ticks", "required": false, "capabilityId": "render.expanded-shaders" }
     ],
     "status": "new",
-    "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#modifyshadow-new"
+    "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#modifyshadow-new",
+    "removedParams": {"x": "render.shadow-position-removed", "y": "render.shadow-position-removed", "z": "render.shadow-position-removed"}
   },
   {
     "description": "Modifies the following sound parameters on-the-fly. This cannot modify the lowpriority parameter. If you need your sound to be low priority, call PlaySnd with the respective parameter set.",
@@ -2622,14 +2661,14 @@
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#palfx-changed"
   },
   {
-    "description": "If the player is a helper, adds value to parent’s map. If the player is not a helper, this controller does nothing. Parent refers to the instance that spawned the helper.",
+    "description": "If the player is a helper, adds value to parent’s map. If the player is not a helper, this controller does nothing. Parent refers to the instance that spawned the helper. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "ParentMapAdd",
     "params": [],
     "status": "new",
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#parentmapadd-new"
   },
   {
-    "description": "If the player is a helper, sets value to parent’s map. If the player is not a helper, this controller does nothing. Parent refers to the instance that spawned the helper.",
+    "description": "If the player is a helper, sets value to parent’s map. If the player is not a helper, this controller does nothing. Parent refers to the instance that spawned the helper. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "ParentMapSet",
     "params": [],
     "status": "new",
@@ -3221,14 +3260,14 @@
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#reversaldef-changed"
   },
   {
-    "description": "If the player is a helper, adds value to root’s map. If the player is not a helper, this controller does nothing. Root refers to the main player.",
+    "description": "If the player is a helper, adds value to root’s map. If the player is not a helper, this controller does nothing. Root refers to the main player. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "RootMapAdd",
     "params": [],
     "status": "new",
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#rootmapadd-new"
   },
   {
-    "description": "If the player is a helper, sets value root’s map. If the player is not a helper, this controller does nothing. Root refers to the main player.",
+    "description": "If the player is a helper, sets value root’s map. If the player is not a helper, this controller does nothing. Root refers to the main player. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "RootMapSet",
     "params": [],
     "status": "new",
@@ -3726,14 +3765,14 @@
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#targetvelset-changed"
   },
   {
-    "description": "Adds value to all team members maps.",
+    "description": "Adds value to all team members maps. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "TeamMapAdd",
     "params": [],
     "status": "new",
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#teammapadd-new"
   },
   {
-    "description": "Sets value to all team members maps.",
+    "description": "Sets value to all team members maps. Current Nightly accepts an optional numeric index. Index 0 is equivalent to omitting the index.",
     "name": "TeamMapSet",
     "params": [],
     "status": "new",

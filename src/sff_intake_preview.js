@@ -11,7 +11,7 @@ function sourcePreview(bytes, decoded = require('./palette_index_organizer_model
   return 'data:image/png;base64,' + require('./sff_reader').rgbaPng(width, height, pixels).toString('base64');
 }
 
-function installIntakePreview(prefix, sources, anchor, offsetX, offsetY, paletteChoice, palettes, cropMode = 'none') {
+function installIntakePreview(prefix, sources, anchor, offsetX, offsetY, paletteChoice, palettes, cropMode = 'none', keyedMaster = false) {
   const field = document.getElementById(prefix === 'sffAdd' ? 'sffAddCrop' : 'offsetY');
   if (!field || !document.createElement || typeof field.closest !== 'function') return;
   const id = prefix + 'RegistrationPreview';
@@ -39,8 +39,12 @@ function installIntakePreview(prefix, sources, anchor, offsetX, offsetY, palette
   const swatches = root.querySelector('[aria-label="Chosen palette colors"]'); swatches.replaceChildren();
   const chosen = palettes?.find(item => 'master:' + item.id === paletteChoice || 'target:' + item.id === paletteChoice);
   for (const color of (chosen?.colors || (paletteChoice === 'image' ? sources.find(item => item.id === list.value)?.previewColors : []) || [])) { const swatch = document.createElement('span'); swatch.style.cssText = 'width:12px;height:12px;background:rgba(' + color.slice(0,3).concat((color[3] ?? 255)/255).join(',') + ')'; swatch.title = color.join(', '); swatches.append(swatch); }
-    const exactMaster=paletteChoice.startsWith('master:'), used = source.previewUsedColors || source.previewColors || [], matches = new Set((chosen?.colors || []).filter((color,index)=>index&&color[3]>0).map(color=>color.join(','))), missing = chosen&&exactMaster ? used.filter(color=>color[3]>0&&!matches.has(color.join(','))).length : 0;
-    output.textContent = (cropMode==='before-axis'&&bounds.empty?'Cannot crop an empty image before computing its axis. ':'') + (chosen&&!exactMaster?'Matching-index palette: exact source table must match before writing. ':chosen ? (missing ? 'Cannot commit: '+missing+' source color(s) do not exactly match this palette. ' : 'Exact palette mapping preserves these source colors. ') : '') + source.width + '×' + source.height + ' · ' + anchor + ' · '+(cropped?'saved cropped axis':'source axis')+' ' + x + ', ' + y + ' · Palette: ' + paletteChoice;
+    const exactMaster=paletteChoice.startsWith('master:'), used = source.previewUsedColors || source.previewColors || [], matches = new Set((chosen?.colors || []).filter((color,index)=>index&&color[3]>0).map(color=>color.join(','))), missing = chosen&&exactMaster&&!keyedMaster ? used.filter(color=>color[3]>0&&!matches.has(color.join(','))).length : 0;
+    let paletteNote = '';
+    if (chosen && !exactMaster) paletteNote = 'Matching-index palette: exact source table must match before writing. ';
+    else if (chosen && keyedMaster) paletteNote = 'Source registration before color keying. Review conversion below for the keyed output and exact palette match. ';
+    else if (chosen) paletteNote = missing ? 'Cannot commit: '+missing+' source color(s) do not exactly match this palette. ' : 'Exact palette mapping preserves these source colors. ';
+    output.textContent = (cropMode==='before-axis'&&bounds.empty?'Cannot crop an empty image before computing its axis. ':'') + paletteNote + source.width + '×' + source.height + ' · ' + anchor + ' · '+(cropped?'saved cropped axis':'source axis')+' ' + x + ', ' + y + ' · Palette: ' + paletteChoice;
   };
   list.onchange = draw; draw();
 

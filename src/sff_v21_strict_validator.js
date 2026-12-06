@@ -114,6 +114,7 @@ function parseHeader(buffer, limits) {
   assertZeroes(buffer, 16, 24, 'SFF v2.1 reserved header bytes 0x10-0x17');
   if (!buffer.subarray(24, 28).equals(VERSION_21)) throw new Error(`Strict profile requires a v2.1.0.0 compatible-version field; bytes are ${buffer.subarray(24, 28).toString('hex')}.`);
   assertZeroes(buffer, 28, 36, 'SFF v2.1 reserved header bytes 0x1c-0x23');
+  assertZeroes(buffer, 68, 76, 'SFF v2.1 reserved header bytes 0x44-0x4b');
 
   const header = {
     version: '2.1.0.0',

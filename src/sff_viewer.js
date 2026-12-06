@@ -1602,6 +1602,7 @@ async function populateSffPanel(panel, filename, session = {}, transitionService
       if (!embeddedAddSpritesSession) throw new Error('Add Sprites is no longer active. Reopen the popup.');
       const response = await embeddedAddSpritesSession.handle(message);
       if (!response) return;
+      if (['quickIndexReview','quickIndexFrame','quickIndexThumbnails','quickIndexSequence','layeredIntakeReview','layeredIntakeFrame','conversionReview','conversionFrame','conversionPage','conversionAnimation'].includes(response.type)) { await panel.webview.postMessage(response); return; }
       if(response.type==='writer'){await panel.webview.postMessage({type:'sffAddSpritesWriter',mode:response.mode,label:response.label});return;}
       if(response.type==='masterState'){await panel.webview.postMessage({...response,type:'sffAddSpritesMaster'});return;}
       if(response.type==='airPending')return;
@@ -1732,7 +1733,7 @@ async function populateSffPanel(panel, filename, session = {}, transitionService
       else if (message.action === 'shaderPreview') {
         await vscode.commands.executeCommand('ikemen.shader.openWorkshop', shaderSffCommandOptions(filename, archive, message.selectedIndex, message.paletteOverride));
       }
-      else if (message.action === 'addSprites') { embeddedAddSpritesSession?.dispose?.(); embeddedAddSpritesSession = sffAddSpritesWorkspace.createEmbeddedSession(filename, vscode, { sheetPanel: () => panel, selectedPhysicalIndex: message.selectedIndex,assertCurrent:()=>{if(!ownsBinding())throw Error('The originating SFF viewer changed or closed before Quick Write.')} }); await panel.webview.postMessage({ type: 'sffAddSpritesOpen', model: embeddedAddSpritesSession.model }); }
+      else if (message.action === 'addSprites') { embeddedAddSpritesSession?.dispose?.(); embeddedAddSpritesSession = sffAddSpritesWorkspace.createEmbeddedSession(filename, vscode, { sheetPanel: () => panel, selectedPhysicalIndex: message.selectedIndex,ownerDefs: owner.ownerDefs,assertCurrent:()=>{if(!ownsBinding())throw Error('The originating SFF viewer changed or closed before Quick Write.')} }); await panel.webview.postMessage({ type: 'sffAddSpritesOpen', model: embeddedAddSpritesSession.model }); }
       else if (message.action === 'paletteSync') { try { await runCharacterPaletteSync(filename,owner.ownerDefs,archive,panel); } catch(error) { vscode.window.showErrorMessage(`Could not sync character palette colors: ${error.message}`); } }
       else if (message.action === 'advancedSffCreator') await vscode.commands.executeCommand('sff.openCreator', vscode.Uri.file(filename), { preferredWriter: writerPreference.snapshot().mode });
       else if (message.action === 'deleteSprite') {const expectedSprites=Array.isArray(message.selectedSprites)?message.selectedSprites:[],physicalIndices=expectedSprites.length?expectedSprites.map(item=>Number(item.physicalIndex)):(message.selectedIndices?.length?message.selectedIndices:[message.selectedIndex]);await deleteSffSprites(filename,physicalIndices,{expectedHash:owner.sourceFingerprint,expectedSprites,ownerDefs});}

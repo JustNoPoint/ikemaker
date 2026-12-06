@@ -44,26 +44,26 @@ const specification = (id, sprites, palettes = [palette]) => createSffBuildSpeci
   requirements: ['sff-v2.1', 'sprite-png8', 'embedded-palettes', 'preserve-authored-physical-order', 'immutable-source-snapshots', 'candidate-before-adoption'], decisions: [], options: { shared: { physicalGoldenMatrix: true }, backends: {} }
 });
 const cases = [
-  { id: 'physical-minimal', sprites: [sprite('sprite:minimal', 0, 0, 0, 0)], lines: ['0,0, source.png, 0,0'], expectedSprMake2Hash: 'd5dea6f9fd33030d3c4d1c0bbb969adc6819b87b59933005fdec90f3bd3000c2', expectedBuiltInHash: 'afee06a21ccfbc9de133ee7837517c9442cfe93bf4112ebc20e9f0dd5d3ffaf9' },
-  { id: 'physical-before-axis-snapshot', sprites: [sprite('sprite:prepared-crop', 0, 0, 0, 0, source, 'before-axis')], lines: ['0,0, source.png, 0,0'], expectedSprMake2Hash: 'd5dea6f9fd33030d3c4d1c0bbb969adc6819b87b59933005fdec90f3bd3000c2', expectedBuiltInHash: 'afee06a21ccfbc9de133ee7837517c9442cfe93bf4112ebc20e9f0dd5d3ffaf9' },
-  { id: 'physical-after-axis-snapshot', sprites: [{ ...sprite('sprite:prepared-after-crop', 0, 0, 1, 1, afterAxisSource, 'after-axis'), crop: { mode: 'after-axis', axisDeltaX: -1, axisDeltaY: -1 } }], lines: ['0,0, source.png, 0,0'], expectedSprMake2Hash: 'd5dea6f9fd33030d3c4d1c0bbb969adc6819b87b59933005fdec90f3bd3000c2', expectedBuiltInHash: 'afee06a21ccfbc9de133ee7837517c9442cfe93bf4112ebc20e9f0dd5d3ffaf9' },
-  { id: 'physical-boundaries', sprites: [sprite('sprite:max', 65535, 65535, -32768, 32767), sprite('sprite:sparse', 0, 65000, 32767, -32768, sourceB)], lines: ['65535,65535, source.png, -32768,32767', '0,65000, source-b.png, 32767,-32768'], expectedSprMake2Hash: 'b2edb39f273c882a4ac1b9276842c96d4c089c17defc6e7da2874e90dc3e0db4', expectedBuiltInHash: 'e1aaffdc2b74c44255359e611f1bb00e8f017efa92954194ab0d1e0ace8906ca' },
+  { id: 'physical-minimal', sprites: [sprite('sprite:minimal', 0, 0, 0, 0)], lines: ['0,0, source.png, 0,0'], expectedSprMake2Hash: 'd5dea6f9fd33030d3c4d1c0bbb969adc6819b87b59933005fdec90f3bd3000c2', expectedBuiltInHash: '94d279a1da2b3d3494f1ced794fe50235cef54b5bd6c2ee33b638aa32bbe0a83' },
+  { id: 'physical-before-axis-snapshot', sprites: [sprite('sprite:prepared-crop', 0, 0, 0, 0, source, 'before-axis')], lines: ['0,0, source.png, 0,0'], expectedSprMake2Hash: 'd5dea6f9fd33030d3c4d1c0bbb969adc6819b87b59933005fdec90f3bd3000c2', expectedBuiltInHash: '94d279a1da2b3d3494f1ced794fe50235cef54b5bd6c2ee33b638aa32bbe0a83' },
+  { id: 'physical-after-axis-snapshot', sprites: [{ ...sprite('sprite:prepared-after-crop', 0, 0, 1, 1, afterAxisSource, 'after-axis'), crop: { mode: 'after-axis', axisDeltaX: -1, axisDeltaY: -1 } }], lines: ['0,0, source.png, 0,0'], expectedSprMake2Hash: 'd5dea6f9fd33030d3c4d1c0bbb969adc6819b87b59933005fdec90f3bd3000c2', expectedBuiltInHash: '94d279a1da2b3d3494f1ced794fe50235cef54b5bd6c2ee33b638aa32bbe0a83' },
+  { id: 'physical-boundaries', sprites: [sprite('sprite:max', 65535, 65535, -32768, 32767), sprite('sprite:sparse', 0, 65000, 32767, -32768, sourceB)], lines: ['65535,65535, source.png, -32768,32767', '0,65000, source-b.png, 32767,-32768'], expectedSprMake2Hash: 'b2edb39f273c882a4ac1b9276842c96d4c089c17defc6e7da2874e90dc3e0db4', expectedBuiltInHash: '9f9d9589a26dc93d0ffe3d7428b384f1703160a88de18b70f63fa4d927737e61' },
   {
     id: 'physical-noncanonical-own-image-palette', sprites: [sprite('sprite:noncanonical', 40, 9, -15, 38, noncanonicalSource, 'none', { paletteId: 'palette:40,9' })], palettes: [noncanonicalPalette],
     bodyLines: ['', '[Option]', 'sprite.usepal = -1', '', '[Sprite]', '40,9, mixed-filters-split-idat.png, -15,38', ''],
-    expectedSprMake2Hash: '89c8292b44c8cf03f95300c727d8f796892c81f3113ea367e8b3051337b1aa47', expectedBuiltInHash: '7fecf9c498398a105dccf3361af3d481a302c1475d75346a4030bfa5303eb86d'
+    expectedSprMake2Hash: '89c8292b44c8cf03f95300c727d8f796892c81f3113ea367e8b3051337b1aa47', expectedBuiltInHash: '6289bef77d3dd1a21e72a89609336de7989d698978b32cbf86966281b56fef80'
   },
   {
     id: 'physical-stored-palette-overrides-png', sprites: [sprite('sprite:stored-palette', 12, 34, -27, 61, source, 'none', { paletteId: 'palette:9,9' })], palettes: [storedPalette],
     bodyLines: ['', '[Pal]', '9,9, stored.act, 0,255', '', '[Option]', 'sprite.usepal = 9,9', '', '[Sprite]', '12,34, source.png, -27,61', ''],
-    expectedSprMake2Hash: '10ab7c356b275a1e7fa70e6622938ed0ab837ece0afac798c79072fa8e717fe6', expectedBuiltInHash: '4fb57669a9fbfca36f238b6371640b4bec6fe7b98af1ca2a97552e07b4dc35ad'
+    expectedSprMake2Hash: '10ab7c356b275a1e7fa70e6622938ed0ab837ece0afac798c79072fa8e717fe6', expectedBuiltInHash: 'c6a2dc3e7f4d6612208af3497de1d03ee650a95b858fdcd0a3743a87248892fc'
   },
   {
     id: 'physical-shared-links-and-reordered-identities',
     sprites: [sprite('sprite:base', 90, 7, -14, 33), sprite('sprite:linked', 2, 500, 21, -8, source, 'none', { paletteId: 'palette:1,2', linkTargetEntryId: 'sprite:base' })], palettes: [palette, linkedPalette],
     spriteDetectDuplicates: true, paletteDetectDuplicates: true,
     bodyLines: ['', '[Pal]', '1,1, source.act, 0,255', '1,2, source.act, 0,255', '', '[Option]', 'sprite.usepal = 1,1', '', '[Sprite]', '90,7, source.png, -14,33', '', '[Option]', 'sprite.usepal = 1,2', '', '[Sprite]', '2,500, source.png, 21,-8', ''],
-    expectedSprMake2Hash: '9fee3feedd7975b906649a15dbbca3f3ad9662d1082bf422b6deeea190080a6a', expectedBuiltInHash: 'a5834516f4079d70452f04c324058df5db736e8879821033b38eb2fec244f19b'
+    expectedSprMake2Hash: '9fee3feedd7975b906649a15dbbca3f3ad9662d1082bf422b6deeea190080a6a', expectedBuiltInHash: '7315afd166ecae61f99c06f0cbd8f5572f45d21b97e71c896667acfc394c1f70'
   }
 ];
 
@@ -96,6 +96,9 @@ try {
       assert.strictEqual(comparison.semantic.builtIn.sprites[0].paletteAssignment.resolvedColorHash, expectedStoredColorHash, 'both backends must interpret the source indexes through the explicit stored palette');
     }
     assert.strictEqual(sha256(sprMake2), item.expectedSprMake2Hash, `${item.id} SprMake2 golden bytes changed`);
+    // Built-in pins repinned 2026-11-27 for the standard 512-byte SFF v2 header only: each current built-in
+    // archive projected back to the historical 64-byte layout reproduces its previous pin, and the
+    // external SprMake2 pins are unchanged (Tests/sff-writer-corrections-evidence-20261127/claude/projection-sprmake2-control.json).
     assert.strictEqual(comparison.candidates.builtIn.byteHash, item.expectedBuiltInHash, `${item.id} built-in golden bytes changed`);
   }
   console.log('Physical SprMake2 golden matrix covers minimal, prepared before/after-axis, signed-boundary, normalized noncanonical PNG8, stored-palette override, reordered, sprite-link, and palette-link archives');

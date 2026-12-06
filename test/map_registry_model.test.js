@@ -65,4 +65,31 @@ const stableDef=model.capabilityProjection(defEntries,{enabledCapabilities:[]}),
 const stableRuntime=model.capabilityProjection(entries,{enabledCapabilities:[]}),nightlyRuntime=model.capabilityProjection(entries,{enabledCapabilities:['zss.runtime-strings']});assert(!stableRuntime.find(item=>item.name==='MoveName').valueKinds.includes('string'));assert(nightlyRuntime.find(item=>item.name==='MoveName').valueKinds.includes('string'),'string-valued runtime maps remain absent for 1.0 and visible only under the verified string capability');
 assert.throws(() => model.snippet('total', 'set', '4', 'ikemen-cns'), /controller-specific/);
 
+const indexed = model.occurrences([
+  'map(curScale, 0) := 1; // map(comment, 2)',
+  'map(curScale, 2) := "variant"; map(curScale, var(1 + map(key, 3)))',
+  'map(curScale) = 1; # map(anotherComment, 1)'
+].join('\n'), 'indexed.zss');
+assert.deepStrictEqual(indexed.map(site => [site.name, site.access, site.indexed, site.slot, site.indexSource]), [
+  ['curScale', 'write', true, 0, '0'],
+  ['curScale', 'write', true, 2, '2'],
+  ['curScale', 'read', true, null, 'var(1 + map(key, 3))'],
+  ['key', 'read', true, 3, '3'],
+  ['curScale', 'read', false, 0, '']
+]);
+const indexedFamily = model.aggregate(indexed).find(entry => entry.name === 'curScale');
+assert.deepStrictEqual(indexedFamily.valueKinds, ['integer']);
+assert.strictEqual(indexedFamily.occurrences[1].valueKind, 'string');
+assert.strictEqual(model.capabilityProjection([indexedFamily], { enabledCapabilities: ['zss.runtime-strings'] })[0].stringWrites, 0);
+assert.deepStrictEqual(model.occurrences('trigger1 = map(x, 1) := 3 ; map(comment, 2)', 'indexed.cns', 'ikemen-cns')
+  .map(site => [site.name, site.access, site.slot]), [['x', 'write', 1]]);
+for (const prefix of ['map(', 'map(curs', 'if map(outer, map(inner']) assert(model.mapNamePosition(prefix), prefix);
+for (const prefix of ['map(curScale, ', 'map(curScale, var(1 + ', 'map(curScale, var(1))', '"map(', '# map(', '// map(']) {
+  assert(!model.mapNamePosition(prefix), prefix);
+}
+assert(!model.mapNamePosition('; map(', 'ikemen-cns'));
+const literal = model.occurrences('map("CurScale", 0) := 2; map(curscale); map(5, 1)', 'quoted.zss');
+assert.deepStrictEqual(literal.map(site => [site.name, site.character]), [['CurScale', 5], ['curscale', 29], ['5', 44]]);
+assert.strictEqual(model.aggregate(literal).find(entry => entry.name === 'CurScale').occurrences.length, 2);
+
 console.log('Map registry model tests passed');

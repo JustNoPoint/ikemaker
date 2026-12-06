@@ -58,7 +58,21 @@ const overlap = Buffer.from(mixed); overlap.writeUInt32LE(64, 36);
 assert.throws(() => assertSffV21Mixed(overlap), /contiguous|overlap/);
 const badStorage = Buffer.from(mixed); badStorage.writeUInt32LE(0, mixedReport.header.spriteTable + 16);
 assert.throws(() => assertSffV21Mixed(badStorage), /PNG|overlap/);
-assert.throws(() => assertSffV21Mixed(mixed, mixedSpec, { compatibilityProfile: 'sprmake2-v2.1' }), /canonical native/);
+// The SprMake2 preservation transport validates mixed files with the
+// 'sprmake2-v2.1' label (src/sff_sprmake2_preservation_transport.js). The label
+// is accepted, but it must not relax any layout, payload, palette or pixel check.
+const withoutProfileLabel = report => { const { compatibilityProfile, ...rest } = report; return rest; };
+const explicitCanonicalReport = assertSffV21Mixed(mixed, mixedSpec, { compatibilityProfile: 'canonical' });
+const sprMake2LabelReport = assertSffV21Mixed(mixed, mixedSpec, { compatibilityProfile: 'sprmake2-v2.1' });
+assert.strictEqual(explicitCanonicalReport.compatibilityProfile, 'canonical');
+assert.strictEqual(sprMake2LabelReport.compatibilityProfile, 'sprmake2-v2.1', 'the explicit SprMake2 mixed profile label is accepted and reported');
+assert.deepStrictEqual(withoutProfileLabel(sprMake2LabelReport), withoutProfileLabel(mixedReport), 'the SprMake2 label yields the same strict mixed report apart from its label');
+assert.deepStrictEqual(withoutProfileLabel(explicitCanonicalReport), withoutProfileLabel(mixedReport), 'the explicit canonical label yields the same strict mixed report');
+for (const compatibilityProfile of ['canonical', 'sprmake2-v2.1']) {
+  assert.throws(() => assertSffV21Mixed(overlap, mixedSpec, { compatibilityProfile }), /contiguous|overlap/, `${compatibilityProfile} still rejects an overlapping table`);
+  assert.throws(() => assertSffV21Mixed(badStorage, mixedSpec, { compatibilityProfile }), /PNG|overlap/, `${compatibilityProfile} still rejects corrupt sprite storage`);
+}
+assert.throws(() => assertSffV21Mixed(mixed, mixedSpec, { compatibilityProfile: 'external-unreviewed' }), /unknown mixed PNG compatibility profile/, 'an unknown mixed compatibility profile is rejected');
 
 // Exercise both public Creator test-build paths with immutable on-disk sources.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ikemaker-mixed-test-build-'));

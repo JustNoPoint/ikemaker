@@ -21,6 +21,7 @@ function allSymbols(text, filename = '') {
 }
 
 function symbolLength(symbol) {
+  if (symbol.kind === 'map' && Number.isInteger(symbol.length)) return symbol.length;
   return String(symbol.name || '').length + (symbol.kind === 'local' && symbol.sigil ? 1 : 0);
 }
 
@@ -52,7 +53,7 @@ function definitionsFor(entries, symbol) {
 }
 
 function canRename(symbol) {
-  return Boolean(symbol && (symbol.kind === 'function' || symbol.kind === 'map' || symbol.kind === 'local' || symbol.kind === 'constant'));
+  return Boolean(symbol && (symbol.kind === 'function' || (symbol.kind === 'map' && symbol.literal !== false) || symbol.kind === 'local' || symbol.kind === 'constant'));
 }
 
 function validRename(symbol, value) {

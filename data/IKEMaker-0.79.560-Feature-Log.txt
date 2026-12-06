@@ -1,0 +1,28 @@
+IKEMaker 0.79.560 (review candidate, not published)
+
+SFF intake
+- Quick index assignment and workshop for incoming images.
+- Layered and PSD composite intake, with conversion review and preview controls.
+- Truecolor transparency handling and imported palette names.
+- Optional AIR drafts created from intake (part of SFF intake, not the AIR editor update).
+- Quick Add treats image palette index 0 as transparent, reorders matching colors into the SFF palette,
+  states why Write SFF is unavailable, and offers nearest-color matching or Palette Workshop.
+- SFF v2.1 validation is stricter, including the reserved header bytes.
+
+Coding assistance
+- map(name, index) is accepted in assignments and reads, with map-name completion and indexed signature help.
+- New source-verified build target: IKEMEN GO develop f7f2b01e33c2.
+  - HitFallSet offers velocity there; xvel/yvel stay on 1.0 and older Nightlies.
+  - HitOverride offers allowpalfx there only.
+  - ModifyShadow/ModifyReflection x, y, z are hidden and flagged there.
+- ModifyShadow/ModifyReflection list the parameters the 1.0 compiler accepts.
+- DrawPal takes group or index; JugglePoints takes an ID; GroundLevel description corrected.
+- HitDefVar is offered on 1.0; AnimLoopCount is not.
+- No source is rewritten automatically.
+
+Not included
+- The unreleased AIR editor update.
+
+Not verified
+- Native VS Code behaviour of this combined build.
+- No engine compile or runtime check for develop f7f2b01e33c2 (source reading only).
