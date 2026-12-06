@@ -3,6 +3,24 @@
   "productId": "ikemaker",
   "releases": [
     {
+      "version": "0.79.560",
+      "channel": "beta",
+      "publishedAt": "2026-12-06T03:08:40Z",
+      "compatibleEditor": {
+        "min": "1.85.0",
+        "max": ""
+      },
+      "notes": [
+        "SFF intake: Quick Index, layered and PSD composite import, conversion reviews, and Quick Add index-0 transparency.",
+        "IntelliSense: indexed map(name, index) and updated parameter help, including IKEMEN GO develop f7f2b01e33c2 (source-checked)."
+      ],
+      "package": {
+        "url": "https://github.com/JustNoPoint/ikemaker/releases/download/v0.79.560/ikemen-zss-tools-0.79.560.vsix",
+        "sha256": "d102b344c94dc94bbb99ba4ea598caeaa5e3ad53eb6e248f62cd3386fddc51a3",
+        "bytes": 27008482
+      }
+    },
+    {
       "version": "0.79.552",
       "channel": "beta",
       "publishedAt": "2026-11-21T05:20:42Z",
