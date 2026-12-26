@@ -32,20 +32,15 @@ class IkemenHubProvider {
   getTreeItem(item) { return item; }
   getChildren(item) {
     if (item) return item.children || [];
-    return buildHubItems();
+    const home = new HubItem('IKeMaker Home', null, 'ikemen.openHome');
+    home.iconPath = path.join(__dirname, '..', 'media', 'ikemen.svg');
+    home.accessibilityInformation = { label: 'IKeMaker Home', role: 'button' };
+    return [home];
   }
 }
 
 const QUICK_START_ACTIONS = [
-  { label: 'Open Character…', command: 'ikemen.character.open' },
-  { label: 'Create New Character…', command: 'ikemen.character.createNew' },
-  { label: 'Open Stage…', command: 'ikemen.stage.openWorkspace', forcePicker: true },
-  { label: 'Create New Stage…', command: 'ikemen.stage.createNew' },
-  { label: 'Open Screenpack/Motif…', command: 'ikemen.ui.openWorkspace', forcePicker: true },
-  { label: 'Create New Screenpack/Motif…', command: 'ikemen.ui.createNew' },
-  { label: 'Open Storyboard…', command: 'ikemen.storyboard.open', forcePicker: true },
-  { label: 'Create New Storyboard…', command: 'ikemen.storyboard.create' },
-  { label: 'Open Roster Manager…', command: 'ikemen.selectDef.openWorkspace' }
+  { label: 'IKeMaker Home', command: 'ikemen.openHome' }
 ];
 
 const LAUNCH_ACTIONS = [
@@ -61,7 +56,6 @@ function buildShortcutGroups() {
   function group(label, actions, inCatalog = false) {
     return new HubItem(label, actions.map(action => {
       const item = new HubItem(action.label, null, action.command, action.description);
-      if (item.command && action.forcePicker) item.command.arguments = [undefined, { forcePicker: true }];
       if (inCatalog) item.actionId = `command.${action.command}`;
       item.contextValue = 'ikemenAction';
       return item;
@@ -625,7 +619,7 @@ function registerIkemenHub(context, options = {}) {
   status.name = 'IKEMaker Version'; status.text = `$(tools) IKEMaker ${installedVersion}`; status.tooltip = 'Installed IKEMaker version — click to confirm or open IKEMaker'; status.command = 'ikemen.showVersion'; status.show();
   context.subscriptions.push(
     status,
-    vscode.window.createTreeView('ikemen.tools', { treeDataProvider: provider, showCollapseAll: true }),
+    vscode.window.createTreeView('ikemen.tools', { treeDataProvider: provider }),
     vscode.commands.registerCommand('ikemen.openTools', () => vscode.commands.executeCommand('workbench.view.extension.ikemen')),
     vscode.commands.registerCommand('ikemen.chooseOpeningSidebar', async () => {
       const configuration = vscode.workspace.getConfiguration('ikemenZss');

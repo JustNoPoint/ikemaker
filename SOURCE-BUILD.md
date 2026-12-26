@@ -1,4 +1,4 @@
-# IKeMaker 1.0.84
+# IKeMaker 1.0.86
 
 This tag contains the extension source and runtime data used for the published VSIX. The Windows installer archives, checksums and standalone VSIX are on the release page. The beta feed is maintained on main.
 
