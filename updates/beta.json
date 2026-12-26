@@ -3,6 +3,24 @@
   "productId": "ikemaker",
   "releases": [
     {
+      "version": "1.0.84",
+      "channel": "beta",
+      "publishedAt": "2026-12-26T18:12:47Z",
+      "compatibleEditor": {
+        "min": "1.85.0",
+        "max": ""
+      },
+      "notes": [
+        "Palette Workshop, indexed templates, movable panes and independent thumbnail views.",
+        "PNG and WAV intake, shared viewer history, target-aware code assistance and Update Center."
+      ],
+      "package": {
+        "url": "https://github.com/JustNoPoint/ikemaker/releases/download/v1.0.84/ikemen-zss-tools-1.0.84.vsix",
+        "sha256": "1a8d62125fb9b00780bfe6cac9b87fb13932183811b486af3ac96f0448b93081",
+        "bytes": 30604044
+      }
+    },
+    {
       "version": "0.79.560",
       "channel": "beta",
       "publishedAt": "2026-12-06T03:08:40Z",
