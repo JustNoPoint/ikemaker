@@ -3,6 +3,23 @@
   "productId": "ikemaker",
   "releases": [
     {
+      "version": "1.0.86",
+      "channel": "beta",
+      "publishedAt": "2026-12-26T19:25:18Z",
+      "compatibleEditor": {
+        "min": "1.85.0",
+        "max": ""
+      },
+      "notes": [
+        "The IKeMaker Tools sidebar now opens IKeMaker Home from a single entry."
+      ],
+      "package": {
+        "url": "https://github.com/JustNoPoint/ikemaker/releases/download/v1.0.86/ikemen-zss-tools-1.0.86.vsix",
+        "sha256": "dc1f93db0977e3a4d9d6da5f52b8615a80d556b9eadc88c574d3d8474a520168",
+        "bytes": 30603981
+      }
+    },
+    {
       "version": "1.0.84",
       "channel": "beta",
       "publishedAt": "2026-12-26T18:12:47Z",
