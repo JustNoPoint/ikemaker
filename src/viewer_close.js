@@ -3,11 +3,12 @@ const tracked=new Set(),pending=new Map(),capabilities=new Map();let sequence=0;
 function track(panel){
  if(!panel?.webview?.onDidReceiveMessage||tracked.has(panel))return;
  tracked.add(panel);
- const listener=panel.webview.onDidReceiveMessage(message=>{if(message?.type!=='ikemenCloseState')return;const request=pending.get(message.id);if(request?.panel===panel)request.finish(message.verified===false?null:{clean:message.clean===true,busy:message.busy===true,canKeepDraft:message.canKeepDraft===true});});
+ const listener=panel.webview.onDidReceiveMessage(packet=>{const message=packet?.type==='viewerCodeClient'?packet.message:packet;if(message?.type==='ikemaker.header.landing'){require('./header_landing').receive(panel,message);return;}if(message?.type!=='ikemenCloseState')return;const request=pending.get(message.id);if(request?.panel===panel)request.finish(message.verified===false?null:{clean:message.clean===true,busy:message.busy===true,canKeepDraft:message.canKeepDraft===true,
+    ...(request.command?{generation:message.generation,reference:message.reference}:{})});});
  panel.onDidDispose(()=>{tracked.delete(panel);capabilities.delete(panel);listener?.dispose?.();for(const request of [...pending.values()])if(request.panel===panel)request.finish({clean:true});});
 }
 function support(panel,options){capabilities.set(panel,options);track(panel);}
-function inspect(panel){return new Promise(resolve=>{const id=++sequence,timeout=setTimeout(()=>finish(null),2500);function finish(value){clearTimeout(timeout);pending.delete(id);resolve(value);}pending.set(id,{panel,finish});Promise.resolve().then(()=>panel.webview.postMessage({type:'ikemenPrepareClose',id})).then(sent=>{if(sent===false)finish(null);}).catch(()=>finish(null));});}
+function inspect(panel,command=false){return new Promise(resolve=>{const id=++sequence,timeout=setTimeout(()=>finish(null),2500);function finish(value){clearTimeout(timeout);pending.delete(id);resolve(value);}pending.set(id,{panel,finish,command});Promise.resolve().then(()=>panel.webview.postMessage({type:'ikemenPrepareClose',id,...(command?{command:true}:{})})).then(sent=>{if(sent===false)finish(null);}).catch(()=>finish(null));});}
 async function prepare(panels,api=require('vscode')){
  for(const panel of panels){
   track(panel);const actions=capabilities.get(panel);let state;
@@ -48,7 +49,12 @@ function client(){
   if(message?.type!=='ikemenPrepareClose')return;
   let clean=false,busy=false,canKeepDraft=false,verified=true;
   try{busy=globalThis.ikemenIsBusy?.()===true;const formsDirty=dirty();canKeepDraft=globalThis.ikemenCanKeepDraft?.()===true&&(!formsDirty||typeof globalThis.ikemenHasUnappliedForms==='function');clean=!formsDirty&&!busy;if(typeof globalThis.ikemenCanLeaveAsset==='function')clean=globalThis.ikemenCanLeaveAsset()&&clean;else if(typeof globalThis.ikemenCanRestoreNavigation==='function'){const selection=globalThis.ikemenNavigationSelection?.();if(selection)clean=globalThis.ikemenCanRestoreNavigation(selection)&&clean;}}catch(_){clean=false;verified=false;}
-  vscode.postMessage({type:'ikemenCloseState',id:message.id,clean,busy,canKeepDraft,verified});
+  const result={type:'ikemenCloseState',id:message.id,clean,busy,canKeepDraft,verified};
+  if(message.command===true&&clean){
+   result.generation=globalThis.ikemenCommandGeneration;
+   result.reference=globalThis.ikemenNavigationSelection?.();
+  }
+  vscode.postMessage(result);
  });
 }
-module.exports={track,support,prepare,clientScript:()=>`(${client.toString()})();`};
+module.exports={track,support,inspect,prepare,clientScript:()=>`(${client.toString()})();`};

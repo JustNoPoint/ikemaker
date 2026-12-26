@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogRevision": 19,
-  "generatedAt": "2026-11-06T03:00:28.080Z",
+  "catalogRevision": 25,
+  "generatedAt": "2026-12-25T23:00:00.000Z",
   "sources": [
     {
       "id": "ikemen-go-github",
@@ -268,6 +268,210 @@
         "rollback": "unknown",
         "project": "unknown"
       }
+    },
+    {
+      "id": "ikemen-go-nightly-e07ab11c54df-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-2026-12-21",
+      "commit": "e07ab11c54df987d9e64c25a2735a862a0447289",
+      "platform": "windows-x64",
+      "publishedAt": "2026-12-21T13:15:26Z",
+      "artifactSha256": "501441b5e2d84e4d927e1d224f922ef199a389ba47bcd177485e27d01d483230",
+      "executableSha256": "cb99f511f8d63339f09d5bd5aa152f388ba25700ebdc3eef6d7a128f7ee9d9f8",
+      "releaseId": 491239407,
+      "releaseTag": "nightly",
+      "assetId": 915946936,
+      "artifactName": "Ikemen_GO-dev-windows.zip",
+      "artifactUrl": "https://github.com/ikemen-engine/Ikemen-GO/releases/download/nightly/Ikemen_GO-dev-windows.zip",
+      "artifactSize": 69943596,
+      "publishedArtifactSha256": "501441b5e2d84e4d927e1d224f922ef199a389ba47bcd177485e27d01d483230",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/e07ab11c54df987d9e64c25a2735a862a0447289",
+        "revision": "e07ab11c54df987d9e64c25a2735a862a0447289",
+        "observedAt": "2026-12-21T14:28:37.900Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "verified",
+        "parser": "limited",
+        "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
+    },
+    {
+      "id": "ikemen-go-nightly-caa5f22d583c-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-2026-12-21",
+      "commit": "caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+      "platform": "windows-x64",
+      "publishedAt": "2026-12-21T16:04:42Z",
+      "artifactSha256": "2a15b6257de884bbf717f0f729860d69a5188a50003fc09687f232de787874aa",
+      "executableSha256": "2f8654078663cb59791cd33348276fb17c5065ef3dbe945c947cc062ce9343a6",
+      "releaseId": 491474195,
+      "releaseTag": "nightly",
+      "assetId": 916672446,
+      "artifactName": "Ikemen_GO-dev-windows.zip",
+      "artifactUrl": "https://github.com/ikemen-engine/Ikemen-GO/releases/download/nightly/Ikemen_GO-dev-windows.zip",
+      "artifactSize": 69943627,
+      "publishedArtifactSha256": "2a15b6257de884bbf717f0f729860d69a5188a50003fc09687f232de787874aa",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+        "revision": "caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+        "observedAt": "2026-12-22T12:01:51.860Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "verified",
+        "parser": "limited",
+        "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
+    },
+    {
+      "id": "ikemen-go-nightly-db0a5645e60b-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-2026-12-23",
+      "commit": "db0a5645e60bd1badcb26ebb6e752da1a642070e",
+      "platform": "windows-x64",
+      "publishedAt": "2026-12-23T00:36:18Z",
+      "artifactSha256": "703efd8f88ce0591c965ea8062459b91a8d721120c7197b268787598597b920d",
+      "executableSha256": "d1b486f1f18d220f7ba592730b8f2ba05aa7525748aeaa00d538f0991d603b6b",
+      "releaseId": 493802779,
+      "releaseTag": "nightly",
+      "assetId": 924813338,
+      "artifactName": "Ikemen_GO-dev-windows.zip",
+      "artifactUrl": "https://github.com/ikemen-engine/Ikemen-GO/releases/download/nightly/Ikemen_GO-dev-windows.zip",
+      "artifactSize": 69945069,
+      "publishedArtifactSha256": "703efd8f88ce0591c965ea8062459b91a8d721120c7197b268787598597b920d",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/db0a5645e60bd1badcb26ebb6e752da1a642070e",
+        "revision": "db0a5645e60bd1badcb26ebb6e752da1a642070e",
+        "observedAt": "2026-12-23T09:21:52.167Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "verified",
+        "parser": "limited",
+        "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
+    },
+    {
+      "id": "ikemen-go-nightly-f0e4b7f98c71-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-2026-12-23",
+      "commit": "f0e4b7f98c719aab155ba845447fae6147fcc831",
+      "platform": "windows-x64",
+      "publishedAt": "2026-12-23T10:30:41Z",
+      "artifactSha256": "651d0a0723c1fce4b3eb423d946fd0f48520be94e990be2ea2e668a62d9c2e04",
+      "executableSha256": "2072494b490b33bcdd47113611e5d96084b449a56b8aeeab56f674502d96e88f",
+      "releaseId": 494401173,
+      "releaseTag": "nightly",
+      "assetId": 927341302,
+      "artifactName": "Ikemen_GO-dev-windows.zip",
+      "artifactUrl": "https://github.com/ikemen-engine/Ikemen-GO/releases/download/nightly/Ikemen_GO-dev-windows.zip",
+      "artifactSize": 69949445,
+      "publishedArtifactSha256": "651d0a0723c1fce4b3eb423d946fd0f48520be94e990be2ea2e668a62d9c2e04",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/f0e4b7f98c719aab155ba845447fae6147fcc831",
+        "revision": "f0e4b7f98c719aab155ba845447fae6147fcc831",
+        "observedAt": "2026-12-23T11:18:36.000Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "verified",
+        "parser": "limited",
+        "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
+    },
+    {
+      "id": "ikemen-go-nightly-691cddf58f17-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-2026-12-25",
+      "commit": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+      "platform": "windows-x64",
+      "publishedAt": "2026-12-25T10:34:16Z",
+      "artifactSha256": "49e0a86828ee0c36f75e52514811656a657401f100b5174045a0016d1fa5dc12",
+      "executableSha256": "0a79dd8f6a8e5c255a7c3c691f3b4e055538f42c70e5c88bc41350cd399e43a3",
+      "releaseId": 497210863,
+      "releaseTag": "nightly",
+      "assetId": 940023299,
+      "artifactName": "Ikemen_GO-dev-windows.zip",
+      "artifactUrl": "https://github.com/ikemen-engine/Ikemen-GO/releases/download/nightly/Ikemen_GO-dev-windows.zip",
+      "artifactSize": 69964251,
+      "publishedArtifactSha256": "49e0a86828ee0c36f75e52514811656a657401f100b5174045a0016d1fa5dc12",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+        "revision": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+        "observedAt": "2026-12-25T17:40:00.000Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "verified",
+        "parser": "limited",
+        "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
+    },
+    {
+      "id": "ikemen-go-nightly-9097056ff36d-windows-x64",
+      "engine": "IKEMEN GO",
+      "channel": "nightly",
+      "version": "nightly-2026-12-25",
+      "commit": "9097056ff36da9019ab7820e0e19892372ca1078",
+      "platform": "windows-x64",
+      "publishedAt": "2026-12-25T22:08:36Z",
+      "artifactSha256": "8848cd9e14d3cb2776c613dba525063c413b324cf13355579c9d0f10de95609b",
+      "executableSha256": "34de9f9654dd7e58c30971c56ea04e9771360f66cab9c9c244dd7a6b202f0de4",
+      "releaseId": 497771293,
+      "releaseTag": "nightly",
+      "assetId": 943009948,
+      "artifactName": "Ikemen_GO-dev-windows.zip",
+      "artifactUrl": "https://github.com/ikemen-engine/Ikemen-GO/releases/download/nightly/Ikemen_GO-dev-windows.zip",
+      "artifactSize": 69965068,
+      "publishedArtifactSha256": "8848cd9e14d3cb2776c613dba525063c413b324cf13355579c9d0f10de95609b",
+      "monitorOnly": false,
+      "source": {
+        "sourceId": "ikemen-go-github",
+        "url": "https://github.com/ikemen-engine/Ikemen-GO/commit/9097056ff36da9019ab7820e0e19892372ca1078",
+        "revision": "9097056ff36da9019ab7820e0e19892372ca1078",
+        "observedAt": "2026-12-25T23:00:00.000Z",
+        "futureAutomaticUpgradeAuthorized": false
+      },
+      "verification": {
+        "source": "verified",
+        "artifact": "verified",
+        "parser": "limited",
+        "runtime": "limited",
+        "rollback": "unknown",
+        "project": "unknown"
+      }
     }
   ],
   "capabilities": [
@@ -278,7 +482,13 @@
       "buildIds": [
         "ikemen-go-nightly-b464672651c8-windows-x64",
         "ikemen-go-nightly-97c77dbda2c5-windows-x64",
-        "ikemen-go-nightly-fb269c975745-windows-x64"
+        "ikemen-go-nightly-fb269c975745-windows-x64",
+        "ikemen-go-nightly-e07ab11c54df-windows-x64",
+        "ikemen-go-nightly-caa5f22d583c-windows-x64",
+        "ikemen-go-nightly-db0a5645e60b-windows-x64",
+        "ikemen-go-nightly-f0e4b7f98c71-windows-x64",
+        "ikemen-go-nightly-691cddf58f17-windows-x64",
+        "ikemen-go-nightly-9097056ff36d-windows-x64"
       ],
       "removedBuildIds": [],
       "fallbackBuildIds": [],
@@ -288,7 +498,7 @@
         "function-catalog",
         "runtime-loggers"
       ],
-      "migration": "Keep string authoring hidden unless the project selects a verified supporting Nightly build. Numeric map addition remains separate because string MapAdd is not supported.",
+      "migration": "Use string MapAdd only where the selected build supports it. Keep numeric and string operands separate.",
       "evidence": [
         {
           "sourceId": "ikemen-go-github",
@@ -406,6 +616,82 @@
           "buildIds": [
             "ikemen-go-nightly-fb269c975745-windows-x64"
           ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/e07ab11c54df987d9e64c25a2735a862a0447289/src/compiler.go",
+          "revision": "e07ab11c54df987d9e64c25a2735a862a0447289",
+          "observedAt": "2026-12-21T14:28:37.900Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Windows stock quick match e2a and e4-extended. Typed DEF defaults, dynamic expression and local keys, string argument and return, MapSet key and PrintToConsole expression verified. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-e07ab11c54df-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/caa5f22d583c094c55c57c766c6dd360ee9fa5e2/src/compiler.go",
+          "revision": "caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+          "observedAt": "2026-12-22T12:01:51.860Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E11: compiler.go, compiler_functions.go, bytecode.go and state.go byte-identical to e07ab11. Carry E2a and E4 evidence forward. Stock CNS/ZSS %s and dynamic PrintToConsole with DEF Map value verified.",
+          "buildIds": [
+            "ikemen-go-nightly-caa5f22d583c-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/db0a5645e60bd1badcb26ebb6e752da1a642070e/src/compiler.go",
+          "revision": "db0a5645e60bd1badcb26ebb6e752da1a642070e",
+          "observedAt": "2026-12-23T09:21:52.167Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Compiler, bytecode and controller source unchanged from caa5f22. Prior string and DEF evidence retained. Windows Lua KFM fixture verified typed and indexed Map reads and concatenation. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-db0a5645e60b-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f0e4b7f98c719aab155ba845447fae6147fcc831/src/compiler.go",
+          "revision": "f0e4b7f98c719aab155ba845447fae6147fcc831",
+          "observedAt": "2026-12-23T11:18:36.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E21: compared with db0a5645, no exported Lua, ZSS/CNS compiler or controller changes; script.go byte-identical. Stock f0e4b7f9 Windows checked 302 system exports and 269 match triggers; direct palette isolation and typed Map reads, concatenation and indexing passed. Earlier string and DEF evidence retained. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-f0e4b7f98c71-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/691cddf58f170934fa058f0ee5d9dc6b5fdc5789/src/compiler.go",
+          "revision": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-691cddf58f17-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/9097056ff36da9019ab7820e0e19892372ca1078/src/compiler.go",
+          "revision": "9097056ff36da9019ab7820e0e19892372ca1078",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-9097056ff36d-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
         }
       ],
       "ikemakerSupport": "browser-discovery"
@@ -416,7 +702,13 @@
       "changeKind": "introduced",
       "buildIds": [
         "ikemen-go-nightly-4d007d6e1b72-windows-x64",
-        "ikemen-go-nightly-fb269c975745-windows-x64"
+        "ikemen-go-nightly-fb269c975745-windows-x64",
+        "ikemen-go-nightly-e07ab11c54df-windows-x64",
+        "ikemen-go-nightly-caa5f22d583c-windows-x64",
+        "ikemen-go-nightly-db0a5645e60b-windows-x64",
+        "ikemen-go-nightly-f0e4b7f98c71-windows-x64",
+        "ikemen-go-nightly-691cddf58f17-windows-x64",
+        "ikemen-go-nightly-9097056ff36d-windows-x64"
       ],
       "removedBuildIds": [],
       "fallbackBuildIds": [],
@@ -510,6 +802,82 @@
           "buildIds": [
             "ikemen-go-nightly-fb269c975745-windows-x64"
           ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/e07ab11c54df987d9e64c25a2735a862a0447289/src/compiler.go",
+          "revision": "e07ab11c54df987d9e64c25a2735a862a0447289",
+          "observedAt": "2026-12-21T14:28:37.900Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Windows stock quick match e2a and e4-extended. Typed DEF defaults, dynamic expression and local keys, string argument and return, MapSet key and PrintToConsole expression verified. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-e07ab11c54df-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/caa5f22d583c094c55c57c766c6dd360ee9fa5e2/src/compiler.go",
+          "revision": "caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+          "observedAt": "2026-12-22T12:01:51.860Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E11: compiler.go, compiler_functions.go, bytecode.go and state.go byte-identical to e07ab11. Carry E2a and E4 evidence forward. Stock CNS/ZSS %s and dynamic PrintToConsole with DEF Map value verified.",
+          "buildIds": [
+            "ikemen-go-nightly-caa5f22d583c-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/db0a5645e60bd1badcb26ebb6e752da1a642070e/src/compiler.go",
+          "revision": "db0a5645e60bd1badcb26ebb6e752da1a642070e",
+          "observedAt": "2026-12-23T09:21:52.167Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Compiler, bytecode and controller source unchanged from caa5f22. Prior string and DEF evidence retained. Windows Lua KFM fixture verified typed and indexed Map reads and concatenation. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-db0a5645e60b-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f0e4b7f98c719aab155ba845447fae6147fcc831/src/compiler.go",
+          "revision": "f0e4b7f98c719aab155ba845447fae6147fcc831",
+          "observedAt": "2026-12-23T11:18:36.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E21: compared with db0a5645, no exported Lua, ZSS/CNS compiler or controller changes; script.go byte-identical. Stock f0e4b7f9 Windows checked 302 system exports and 269 match triggers; direct palette isolation and typed Map reads, concatenation and indexing passed. Earlier string and DEF evidence retained. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-f0e4b7f98c71-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/691cddf58f170934fa058f0ee5d9dc6b5fdc5789/src/compiler.go",
+          "revision": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-691cddf58f17-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/9097056ff36da9019ab7820e0e19892372ca1078/src/compiler.go",
+          "revision": "9097056ff36da9019ab7820e0e19892372ca1078",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-9097056ff36d-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
         }
       ],
       "ikemakerSupport": "catalog-discovery"
@@ -520,7 +888,13 @@
       "changeKind": "introduced",
       "buildIds": [
         "ikemen-go-nightly-ee4791bcd5e2-windows-x64",
-        "ikemen-go-nightly-fb269c975745-windows-x64"
+        "ikemen-go-nightly-fb269c975745-windows-x64",
+        "ikemen-go-nightly-e07ab11c54df-windows-x64",
+        "ikemen-go-nightly-caa5f22d583c-windows-x64",
+        "ikemen-go-nightly-db0a5645e60b-windows-x64",
+        "ikemen-go-nightly-f0e4b7f98c71-windows-x64",
+        "ikemen-go-nightly-691cddf58f17-windows-x64",
+        "ikemen-go-nightly-9097056ff36d-windows-x64"
       ],
       "removedBuildIds": [],
       "fallbackBuildIds": [],
@@ -558,6 +932,82 @@
           "buildIds": [
             "ikemen-go-nightly-fb269c975745-windows-x64"
           ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/e07ab11c54df987d9e64c25a2735a862a0447289/src/compiler.go",
+          "revision": "e07ab11c54df987d9e64c25a2735a862a0447289",
+          "observedAt": "2026-12-21T14:28:37.900Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Windows stock quick match e2a and e4-extended. Typed DEF defaults, dynamic expression and local keys, string argument and return, MapSet key and PrintToConsole expression verified. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-e07ab11c54df-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/caa5f22d583c094c55c57c766c6dd360ee9fa5e2/src/compiler.go",
+          "revision": "caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+          "observedAt": "2026-12-22T12:01:51.860Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E11: compiler.go, compiler_functions.go, bytecode.go and state.go byte-identical to e07ab11. Carry E2a and E4 evidence forward. Stock CNS/ZSS %s and dynamic PrintToConsole with DEF Map value verified.",
+          "buildIds": [
+            "ikemen-go-nightly-caa5f22d583c-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/db0a5645e60bd1badcb26ebb6e752da1a642070e/src/compiler.go",
+          "revision": "db0a5645e60bd1badcb26ebb6e752da1a642070e",
+          "observedAt": "2026-12-23T09:21:52.167Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Compiler, bytecode and controller source unchanged from caa5f22. Prior string and DEF evidence retained. Windows Lua KFM fixture verified typed and indexed Map reads and concatenation. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-db0a5645e60b-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f0e4b7f98c719aab155ba845447fae6147fcc831/src/compiler.go",
+          "revision": "f0e4b7f98c719aab155ba845447fae6147fcc831",
+          "observedAt": "2026-12-23T11:18:36.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E21: compared with db0a5645, no exported Lua, ZSS/CNS compiler or controller changes; script.go byte-identical. Stock f0e4b7f9 Windows checked 302 system exports and 269 match triggers; direct palette isolation and typed Map reads, concatenation and indexing passed. Earlier string and DEF evidence retained. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-f0e4b7f98c71-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/691cddf58f170934fa058f0ee5d9dc6b5fdc5789/src/compiler.go",
+          "revision": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-691cddf58f17-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/9097056ff36da9019ab7820e0e19892372ca1078/src/compiler.go",
+          "revision": "9097056ff36da9019ab7820e0e19892372ca1078",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-9097056ff36d-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
         }
       ],
       "ikemakerSupport": "diagnostics-and-navigation"
@@ -1440,7 +1890,13 @@
       "buildIds": [
         "ikemen-go-nightly-b464672651c8-windows-x64",
         "ikemen-go-nightly-97c77dbda2c5-windows-x64",
-        "ikemen-go-nightly-fb269c975745-windows-x64"
+        "ikemen-go-nightly-fb269c975745-windows-x64",
+        "ikemen-go-nightly-e07ab11c54df-windows-x64",
+        "ikemen-go-nightly-caa5f22d583c-windows-x64",
+        "ikemen-go-nightly-db0a5645e60b-windows-x64",
+        "ikemen-go-nightly-f0e4b7f98c71-windows-x64",
+        "ikemen-go-nightly-691cddf58f17-windows-x64",
+        "ikemen-go-nightly-9097056ff36d-windows-x64"
       ],
       "removedBuildIds": [],
       "fallbackBuildIds": [],
@@ -1478,6 +1934,82 @@
           "buildIds": [
             "ikemen-go-nightly-fb269c975745-windows-x64"
           ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/e07ab11c54df987d9e64c25a2735a862a0447289/src/compiler.go",
+          "revision": "e07ab11c54df987d9e64c25a2735a862a0447289",
+          "observedAt": "2026-12-21T14:28:37.900Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Windows stock quick match e2a and e4-extended. Typed DEF defaults, dynamic expression and local keys, string argument and return, MapSet key and PrintToConsole expression verified. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-e07ab11c54df-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/caa5f22d583c094c55c57c766c6dd360ee9fa5e2/src/compiler.go",
+          "revision": "caa5f22d583c094c55c57c766c6dd360ee9fa5e2",
+          "observedAt": "2026-12-22T12:01:51.860Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E11: compiler.go, compiler_functions.go, bytecode.go and state.go byte-identical to e07ab11. Carry E2a and E4 evidence forward. Stock CNS/ZSS %s and dynamic PrintToConsole with DEF Map value verified.",
+          "buildIds": [
+            "ikemen-go-nightly-caa5f22d583c-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/db0a5645e60bd1badcb26ebb6e752da1a642070e/src/compiler.go",
+          "revision": "db0a5645e60bd1badcb26ebb6e752da1a642070e",
+          "observedAt": "2026-12-23T09:21:52.167Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Compiler, bytecode and controller source unchanged from caa5f22. Prior string and DEF evidence retained. Windows Lua KFM fixture verified typed and indexed Map reads and concatenation. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-db0a5645e60b-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/f0e4b7f98c719aab155ba845447fae6147fcc831/src/compiler.go",
+          "revision": "f0e4b7f98c719aab155ba845447fae6147fcc831",
+          "observedAt": "2026-12-23T11:18:36.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "E21: compared with db0a5645, no exported Lua, ZSS/CNS compiler or controller changes; script.go byte-identical. Stock f0e4b7f9 Windows checked 302 system exports and 269 match triggers; direct palette isolation and typed Map reads, concatenation and indexing passed. Earlier string and DEF evidence retained. No blanket runtime certification.",
+          "buildIds": [
+            "ikemen-go-nightly-f0e4b7f98c71-windows-x64"
+          ]
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/691cddf58f170934fa058f0ee5d9dc6b5fdc5789/src/compiler.go",
+          "revision": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-691cddf58f17-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/9097056ff36da9019ab7820e0e19892372ca1078/src/compiler.go",
+          "revision": "9097056ff36da9019ab7820e0e19892372ca1078",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "The compiler changes since f0e4b7f98c71 add only DialogueVar, Dialogue speakerX and VictoryQuote text and team. Earlier string and map evidence is retained.",
+          "buildIds": [
+            "ikemen-go-nightly-9097056ff36d-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
         }
       ],
       "ikemakerSupport": "capability-authority"
@@ -1676,6 +2208,52 @@
         }
       ],
       "ikemakerSupport": "catalog-discovery"
+    },
+    {
+      "id": "text.speech-tokens",
+      "name": "Dialogue speakers, text cues, DialogueVar and direct victory quotes",
+      "changeKind": "introduced",
+      "buildIds": [
+        "ikemen-go-nightly-691cddf58f17-windows-x64",
+        "ikemen-go-nightly-9097056ff36d-windows-x64"
+      ],
+      "removedBuildIds": [],
+      "fallbackBuildIds": [],
+      "affectedConsumers": [
+        "authoring-browser",
+        "function-catalog"
+      ],
+      "migration": "Dialogue text tokens use <name:value> on this build and the 1.0 <name=value> tokens are dropped from the text. Problems lists each one with a suggested replacement. Nothing is rewritten.",
+      "evidence": [
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/691cddf58f170934fa058f0ee5d9dc6b5fdc5789/src/compiler_functions.go",
+          "revision": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Real compiler runs accept speakerX, VictoryQuote text and team, and reject a missing speaker, a misplaced speaker or side token and an unknown DialogueVar argument.",
+          "buildIds": [
+            "ikemen-go-nightly-691cddf58f17-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        },
+        {
+          "sourceId": "ikemen-go-github",
+          "url": "https://github.com/ikemen-engine/Ikemen-GO/blob/9097056ff36da9019ab7820e0e19892372ca1078/src/compiler_functions.go",
+          "revision": "9097056ff36da9019ab7820e0e19892372ca1078",
+          "observedAt": "2026-12-25T17:40:00.000Z",
+          "domain": "parser",
+          "status": "verified",
+          "note": "Real compiler runs accept speakerX, VictoryQuote text and team, and reject a missing speaker, a misplaced speaker or side token and an unknown DialogueVar argument.",
+          "buildIds": [
+            "ikemen-go-nightly-9097056ff36d-windows-x64"
+          ],
+          "fallbackBuildIds": [],
+          "projectIds": []
+        }
+      ]
     }
   ],
   "conflicts": [],

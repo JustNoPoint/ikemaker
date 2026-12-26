@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { parseDef, unquote } = require('./def_model');
+const { parseDef, unquote, value } = require('./def_model');
 
 const FILE_EXTENSIONS = new Set(['.def', '.sff', '.air', '.snd', '.zss', '.cns', '.st', '.inp', '.cmd', '.jnp', '.act', '.dat', '.txt', '.json', '.csv', '.lua']);
 const CODE_EXTENSIONS = new Set(['.zss', '.cns', '.st', '.inp', '.cmd', '.jnp']);
@@ -75,9 +75,40 @@ function readCharacterAssignments(defPath, io = fs) {
   return { root, assignments, files };
 }
 
-function buildCharacterDependencyModel(defPath, io = fs) {
+function parseInternalPaletteKey(raw) {
+  const match = /^([0-9]+)\s*,\s*([0-9]+)$/.exec(String(raw).trim());
+  if (!match) return null;
+  const group = Number(match[1]), index = Number(match[2]);
+  return group <= 65535 && index <= 65535 ? { group, index } : null;
+}
+
+// The one engine classification for selectable palette lookup. A registry may record a full commit or a 7+ digit
+// prefix of one of these two builds; anything else, including a different suffix, is unverified.
+const SELECTABLE_PALETTE_PINS = ['5b9adce5436392b9625d1c139f2473ed761fa928', 'f39d863d725229e803cf52daa84a8250d4ac3700'];
+
+function selectablePaletteEngine(target) {
+  if (target?.channel === 'stable') return { support: 'stable', pin: null };
+  const commit = String(target?.commit || '').toLowerCase();
+  const pin = (target?.channel === 'nightly' && /^[0-9a-f]{7,40}$/.test(commit) &&
+    SELECTABLE_PALETTE_PINS.find(full => full.startsWith(commit))) || require('./def_source_pin').extraDefSourcePin(target);
+  return pin ? { support: 'nightly', pin } : { support: 'unverified', pin: null };
+}
+
+function internalPaletteReference(ownerDef, section, entry, paletteTargetFor, io) {
+  const raw = unquote(entry.value).trim();
+  if (!/^pal\d+$/.test(entry.normalized) || !raw.includes(',') || /\.act$/i.test(raw)) return null;
+  const row = { ownerDef, key: entry.key, raw, sffPath: '' };
+  const pair = parseInternalPaletteKey(raw);
+  if (!pair) return { ...row, status: 'unrecognized' };
+  const { support } = selectablePaletteEngine(paletteTargetFor(ownerDef));
+  if (support !== 'nightly') return { ...row, ...pair, status: support === 'stable' ? 'unsupported' : 'unverified' };
+  const assignment = value(section, 'sprite', value(section, 'sff', ''));
+  return { ...row, ...pair, status: 'internal', sffPath: assignedPath(ownerDef, assignment, 'sprite', io) };
+}
+
+function buildCharacterDependencyModel(defPath, io = fs, { paletteTargetFor } = {}) {
   const { collectRecords } = require('./analyzer');
-  const root = path.resolve(defPath), nodes = new Map(), edges = [], edgeKeys = new Set(), visitedDefs = new Set();
+  const root = path.resolve(defPath), nodes = new Map(), edges = [], edgeKeys = new Set(), visitedDefs = new Set(), paletteReferences = [];
   const exists = (filename) => { try { return io.existsSync(filename); } catch (_) { return false; } };
   const addNode = (filename) => {
     const resolved = path.resolve(filename);
@@ -97,6 +128,13 @@ function buildCharacterDependencyModel(defPath, io = fs) {
     let document;
     try { document = parseDef(io.readFileSync(resolved, 'utf8'), resolved); } catch (_) { return; }
     for (const section of document.sections) for (const entry of section.entries || []) {
+      if (paletteTargetFor && section.normalized === 'files') {
+        const palette = internalPaletteReference(resolved, section, entry, paletteTargetFor, io);
+        if (palette) {
+          paletteReferences.push(palette);
+          continue;
+        }
+      }
       const target = assignedPath(resolved, entry.value, section.normalized === 'files' ? entry.key : '', io);
       if (!target) continue;
       const node = addNode(target);
@@ -136,6 +174,7 @@ function buildCharacterDependencyModel(defPath, io = fs) {
     character: path.basename(base),
     nodes: [...nodes.values()].map((node) => ({ ...node, relative: path.relative(base, node.filename) || path.basename(node.filename) })),
     edges,
+    ...(paletteTargetFor ? { paletteReferences } : {}),
     summary: {
       files: nodes.size,
       missing: [...nodes.values()].filter((node) => !node.exists).length,
@@ -145,4 +184,4 @@ function buildCharacterDependencyModel(defPath, io = fs) {
   };
 }
 
-module.exports = { FILE_EXTENSIONS, CODE_EXTENSIONS, kindFor, referencedPath, inferredGameRoot, assignedPath, readCharacterAssignments, buildCharacterDependencyModel };
+module.exports = { FILE_EXTENSIONS, CODE_EXTENSIONS, kindFor, referencedPath, inferredGameRoot, assignedPath, readCharacterAssignments, buildCharacterDependencyModel, parseInternalPaletteKey, selectablePaletteEngine, SELECTABLE_PALETTE_PINS };

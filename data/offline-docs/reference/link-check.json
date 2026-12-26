@@ -4,5 +4,11 @@
   "localLinksChecked": 430,
   "missingLocalTargets": [],
   "unavailableSources": [],
-  "repairedLinks": 62
+  "repairedLinks": 62,
+  "afterAdditions": {
+    "checkedAt": "2026-12-25",
+    "htmlPages": 44,
+    "localLinksChecked": 1712,
+    "missingLocalTargets": []
+  }
 }

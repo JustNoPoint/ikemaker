@@ -1,10 +1,29 @@
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {decodePng}=require('./palette_index_organizer_model');
-const {analyzeExactMaster,materializeExactMaster}=require('./sff_master_intake');
+const {readIndexedPng}=require('./palette_indexed_png');
+const {analyzeExactMasterImages,materializeExactMaster}=require('./sff_master_intake');
 const {transactionalWrite}=require('./mutation_safety');
 const {paletteRgba,rgbaPng,spriteIndexPlane,resolvedSprite}=require('./sff_reader');
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+
+function decodeQuickLayer(buffer, proof) {
+  if (buffer[25] !== 3) return decodePng(buffer);
+  const { width, height, indices, colors } = readIndexedPng(buffer);
+  // The exporter may use its first indexed PNG slot for visible PSD pixels.
+  // An authored indexed input still follows the source slot-zero convention.
+  const exportedPsd = proof.kind === 'guided-image-intake' && proof.role === 'separate-layer' &&
+    path.extname(proof.sourceFile || '').toLowerCase() === '.psd';
+  const rgba = Buffer.alloc(indices.length * 4);
+  for (let pixel = 0; pixel < indices.length; pixel++) {
+    const index = indices[pixel], [r, g, b, alpha] = colors[index], at = pixel * 4;
+    rgba[at] = r;
+    rgba[at + 1] = g;
+    rgba[at + 2] = b;
+    rgba[at + 3] = exportedPsd || index !== 0 ? alpha : 0;
+  }
+  return { width, height, rgba };
+}
 function retainReviewedLayerPalettes(rows, directory) {
  const palettes=new Map();
  for(const row of rows){
@@ -33,12 +52,13 @@ function prepareQuickLayerPalettes({buffers,provenance,archive,directory,baseGro
  }
  fs.mkdirSync(directory,{recursive:true});const output=[...buffers],rows=Array(buffers.length),palettes=[],review=[];
  for(const [slot,{choice,indices,transparencyKey}] of groups){
-  let colors,paletteId=null,reused=false,exact;
+  let colors,paletteId=null,reused=false,exact,ownImages;
   if(choice.palette.startsWith('master:')){
    paletteId=choice.palette.slice(7);const matches=archive.palettes.filter(p=>`${p.group},${p.number}`===paletteId);
    if(matches.length!==1)throw Error('Named layer master palette '+paletteId+' is missing or ambiguous.');colors=paletteRgba(archive,matches[0].index);
   }else if(choice.palette==='own'){
-   const visible=new Map();for(const index of indices){const image=decodePng(buffers[index]);for(let at=0;at<image.rgba.length;at+=4){const c=[...image.rgba.subarray(at,at+4)];if(c[3])visible.set(c.join(','),c);}}
+   ownImages=indices.map(index=>decodeQuickLayer(buffers[index],provenance[index]));
+   const visible=new Map();for(const image of ownImages)for(let at=0;at<image.rgba.length;at+=4){const c=[...image.rgba.subarray(at,at+4)];if(c[3])visible.set(c.join(','),c);}
    if(visible.size>255)throw Error('Layer '+slot+' needs '+visible.size+' visible colors. Choose True Color or reduce this layer before importing.');
    // The reserved group plus exclusive use by this exact sprite bank proves
    // compatibility. Only previously used indexes are eligible: a baked archive
@@ -52,13 +72,15 @@ function prepareQuickLayerPalettes({buffers,provenance,archive,directory,baseGro
      const table=paletteRgba(archive,candidate.index);
      if(transparencyKey&&table[0].slice(0,3).some((channel,index)=>channel!==transparencyKey[index]))continue;
      const eligible=table.map((color,index)=>index===0||used.has(index)?color:[0,0,0,0]);
-     try{const plan=analyzeExactMaster(indices.map(index=>buffers[index]),eligible);exact=materializeExactMaster(plan).map((buffer,i)=>{
+     try{const plan=analyzeExactMasterImages(ownImages,eligible);
+       if(plan.unmatched.length||plan.ambiguities.length)continue;
        // Materialize again with the complete retained table, using the proved
        // unique assignments, so every old palette index and reserved ink stays.
-       const full=analyzeExactMaster([buffers[indices[i]]],table),decisions={};
-       for(const row of plan.rows)if(row.candidates.length===1)decisions[row.id]=row.candidates[0];
-       return materializeExactMaster(full,decisions)[0];
-     });colors=table;paletteId=`${candidate.group},${candidate.number}`;reused=true;break;}catch(_){/* A missing or ambiguous exact color requires a fresh layer table. */}
+       const full=analyzeExactMasterImages(ownImages,table),decisions={};
+       for(const row of plan.rows)decisions[row.id]=row.candidates[0];
+       exact=materializeExactMaster(full,decisions);
+       colors=table;paletteId=`${candidate.group},${candidate.number}`;reused=true;break;
+     }catch(_){/* An unusable retained table requires a fresh layer table. */}
    }
    if(!reused){
    colors=[[...(transparencyKey||[0,0,0]),0],...visible.values()];while(colors.length<256)colors.push([0,0,0,0]);
@@ -68,7 +90,12 @@ function prepareQuickLayerPalettes({buffers,provenance,archive,directory,baseGro
    }
   }
   let changedPixels=0;
-  if(colors&&!exact){try{const plan=analyzeExactMaster(indices.map(index=>buffers[index]),colors);exact=materializeExactMaster(plan);}catch(error){throw Error('Layer '+slot+': '+error.message);}}
+  if(colors&&!exact){
+   try{
+    const images=ownImages || indices.map(index=>decodeQuickLayer(buffers[index],provenance[index]));
+    exact=materializeExactMaster(analyzeExactMasterImages(images,colors));
+   }catch(error){throw Error('Layer '+slot+': '+error.message);}
+  }
   for(const [ordinal,index] of indices.entries()){
    if(colors){output[index]=exact[ordinal];}
    else {const image=decodePng(buffers[index]);output[index]=rgbaPng(image.width,image.height,image.rgba);}

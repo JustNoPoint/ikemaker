@@ -11,10 +11,8 @@ function key(file) {
  return process.platform==='win32'?value.replace(/\\/g,'/').toLowerCase():value;
 }
 function configure(api){vscode=api;}
-function compact(){const mode=vscode?.workspace.getConfiguration('ikemenZss').get('interfaceMode');return mode?mode!=='workspace':!vscode||vscode.workspace.getConfiguration('ikemenZss').get('simpleAssetInterface',true);}
-function multiple(){const mode=vscode?.workspace.getConfiguration('ikemenZss').get('interfaceMode');return mode?mode==='workspace':!vscode||vscode.workspace.getConfiguration('ikemenZss').get('multipleAssetWorkspaces',false);}
-async function capture(panel,onSnapshot){
- if(!panels.has(panel)||panels.get(panel).suspended)return true;
+async function capture(panel,onSnapshot,purpose,sendWithOwner){
+ if(!panels.has(panel)||panels.get(panel).suspended)return !purpose;
  const entry=panels.get(panel);
  captureFailures.delete(panel);
  const id=++sequence;
@@ -26,25 +24,75 @@ async function capture(panel,onSnapshot){
   };
   function unavailable(){
    if(settled)return;
-   const snapshot=panels.get(panel)===entry && entry.captureWhenHidden?.();
+   const snapshot=!purpose && panels.get(panel)===entry && entry.captureWhenHidden?.();
    if(snapshot){remember(entry,snapshot);onSnapshot?.(snapshot);finish(true);return;}
    captureFailures.set(panel,'unresponsive');finish(false);
   }
   const timeout=setTimeout(unavailable,3000);
-  pending.set(id,{panel,entry,finish,onSnapshot});
-  Promise.resolve(panel.webview.postMessage({type:'assetWorkspaceCapture',id})).then(sent=>{if(sent===false)unavailable();}).catch(unavailable);
+  const generation=purpose==='palette-workshop-navigation'?entry.captureGeneration:undefined;
+  const challenge=sendWithOwner?require('node:crypto').randomUUID():undefined;
+  // A real webview can answer while its owner publication is still awaiting postMessage.
+  // Keep both halves under the same deadline and consume the response exactly once.
+  let deliveryAccepted=false, reply;
+  const complete=()=>{
+   if(settled||!deliveryAccepted||!reply)return;
+   if(panels.get(panel)!==entry||entry.suspended||pinnedTransfers.has(panel)){finish(false);return;}
+   onSnapshot?.(reply);
+   finish(true);
+  };
+  const receive=snapshot=>{
+   if(reply){finish(false);return;}
+   reply=snapshot;
+   complete();
+  };
+  const send=()=>{
+   if(settled)return;
+   if(panels.get(panel)!==entry||entry.suspended||pinnedTransfers.has(panel)&&generation){finish(false);return;}
+   const message={type:'assetWorkspaceCapture',id,...(purpose?{purpose}:{}),...(generation?{generation}:{}),
+    ...(challenge?{challenge}:{})};
+   const posted=sendWithOwner ? sendWithOwner(message) : panel.webview.postMessage(message);
+   Promise.resolve(posted).then(sent=>{
+    if(settled)return;
+    if(sent===false){unavailable();return;}
+    if(challenge){
+     if(sent!==true){finish(false);return;}
+     deliveryAccepted=true;
+     complete();
+    }
+   }).catch(unavailable);
+  };
+  // The toolbar and owner may be ready before the Workshop can receive a capture.
+  // Use the original deadline for both the receiver handshake and the response.
+  const waiting=generation&&!entry.receiverReady;
+  pending.set(id,{panel,entry,finish,onSnapshot,purpose,generation,challenge,receive,sendWhenReady:waiting?send:null});
+  if(!waiting)send();
  });
 
 }
 // Only host-owned unavailable views may skip the live edit capture handshake.
 function suspend(panel){const entry=panels.get(panel);if(!entry||pinnedTransfers.has(panel))return false;entry.suspended=true;return true;}
-async function beforeReplace(panel){if(pinnedTransfers.has(panel))return false;const clean=await capture(panel);if(!clean){vscode.window.showInformationMessage(captureFailures.get(panel)==='unresponsive'?'The current asset viewer did not respond. Wait for it to finish loading, then try switching again.':'Finish or revert the current sprite/animation edits before switching. You can also enable multiple asset workspaces in Settings.');panel.reveal(panel.viewColumn,false);}return clean;}
+// Return a ticket only for a clean, ordinary asset tab. Recheck the binding
+// after capture: a reload or a transfer can change it while we wait.
+async function captureForSwitch(panel,sendWithOwner){
+ const entry=panels.get(panel);
+ if(!entry||entry.suspended||pinnedTransfers.has(panel))return null;
+ let snapshot;
+ const purpose=entry.kind==='palette'?'palette-workshop-navigation':undefined;
+ if(sendWithOwner&&(!purpose||!entry.captureGeneration))return null;
+ if(!await capture(panel,value=>{snapshot=value;},purpose,sendWithOwner)||panels.get(panel)!==entry||!snapshot)return null;
+ if(purpose){
+  const route=snapshot.state?.paletteRoute;
+  if(route?.route!=='editing'||route.group!==''||key(route.owner)!==key(entry.file)||
+     snapshot.state?.bankBWorkingDraft?.dirty===true)return null;
+ }
+ return {file:entry.file,kind:entry.kind,reference:snapshot.reference,
+  current:()=>panels.get(panel)===entry&&!entry.suspended&&!pinnedTransfers.has(panel)};
+}
+async function beforeReplace(panel,onSnapshot){if(pinnedTransfers.has(panel))return false;const clean=await capture(panel,onSnapshot);if(!clean){vscode.window.showInformationMessage(captureFailures.get(panel)==='unresponsive'?'The current asset viewer did not respond. Wait for it to finish loading, then try switching again.':'Finish or revert the current sprite/animation edits before switching.');panel.reveal(panel.viewColumn,false);}return clean;}
 async function beforeOpen(file,options={}){
  if(options.transferSessionId!==undefined){assertTransferSession(options.transferSessionId);return true;}
  if(options.assetOpenMode==='new')return true;
  if(options.assetOpenMode==='current'){const old=options.assetReplacePanel;return !panels.has(old)||key(file)===key(panels.get(old).file)||await beforeReplace(old);}
- if(multiple())return true;
- for(const [panel,entry] of panels){if(pinnedTransfers.has(panel))continue;if(key(file)===key(entry.file))continue;if(!await beforeReplace(panel))return false;}
  return true;
 }
 function remember(entry,snapshot){
@@ -59,7 +107,14 @@ function decorate(panel,file,kind,page,explicitSelection=false,captureWhenHidden
   panels.set(panel,{file,kind});panel.onDidDispose(()=>{panels.delete(panel);pinnedTransfers.delete(panel);openDispositions.delete(panel);if(current===panel)current=undefined;for(const request of [...pending.values()])if(request.panel===panel)request.finish(false);});
   panel.onDidChangeViewState?.(event=>{if(event.webviewPanel.active)current=panel;});
  }
- panels.set(panel,{file,kind,suspended:false,captureWhenHidden});
+ const previous=panels.get(panel);
+ const entry={file,kind,suspended:false,captureWhenHidden};
+ if(kind==='palette'){
+  entry.captureGeneration=require('node:crypto').randomUUID();
+  page=page.replace('acquireVsCodeApi()',`(globalThis.ikemenPaletteCaptureGeneration=${JSON.stringify(entry.captureGeneration)},acquireVsCodeApi())`);
+  for(const request of [...pending.values()])if(request.entry===previous&&request.generation)request.finish(false);
+ }
+ panels.set(panel,entry);
  let cached=firstAttachment&&!pinnedTransfers.has(panel)?snapshots.get(key(file)):undefined;
  if(firstAttachment&&!pinnedTransfers.has(panel))snapshots.delete(key(file));
  if(cached&&(explicitSelection||panel.pendingReference))cached={...cached,reference:undefined};
@@ -73,22 +128,39 @@ function decorate(panel,file,kind,page,explicitSelection=false,captureWhenHidden
    page=page.replace('acquireVsCodeApi()',`(globalThis.ikemenVerifiedOwnerHeader=${header},acquireVsCodeApi())`);
   }
  }
- if(compact())page=page.replace(/(<details\b[^>]*?)\sopen(?=[\s>])/g,'$1').replace('<body>','<body data-simple-assets="true">');
  return page;
 }
 async function handle(message,panel){
  if(message?.type==='assetWorkspaceCaptured'){
   const request=pending.get(message.id);if(!request||request.panel!==panel)return true;
-  if(request.entry!==panels.get(panel)){request.finish(false);return true;}
+  if(request.entry!==panels.get(panel)||request.generation&&
+     (request.sendWhenReady||message.generation!==request.generation||
+      request.challenge&&message.challenge!==request.challenge)){request.finish(false);return true;}
+  if(request.purpose==='sff-copy-snapshot'){
+   if(message.clean===true)request.onSnapshot?.(message.sffCopy);
+   request.finish(message.clean===true);
+   return true;
+  }
   if(message.clean===true){
    const snapshot={state:message.state,reference:message.reference,scroll:message.scroll,fields:message.fields};
+   if(request.challenge){request.receive(snapshot);return true;}
    remember(request.entry,snapshot);
    request.onSnapshot?.(snapshot);
   }
   request.finish(message.clean===true);return true;
  }
- if(message?.type==='assetWorkspaceOptions'){await chooseMode();return true;}
  if(message?.type!=='assetWorkspaceReady')return false;
+ const entry=panels.get(panel);
+ if(entry?.captureGeneration){
+  if(message.generation!==entry.captureGeneration)return true;
+  entry.receiverReady=true;
+  for(const request of pending.values()){
+   if(request.entry!==entry||!request.sendWhenReady)continue;
+   const send=request.sendWhenReady;
+   request.sendWhenReady=null;
+   send();
+  }
+ }
  if(message.openNewTab===true&&!openDispositions.has(panel))setOpenDisposition(panel,{assetOpenMode:'new'});
  if(message.restoreTabs===true&&!openDispositions.has(panel))openDispositions.set(panel,{mode:'restore'});
  switching=switching.catch(()=>{}).then(()=>activate(panel));await switching;return true;
@@ -98,7 +170,7 @@ async function activate(panel){
  const disposition=openDispositions.get(panel);
  if(disposition?.mode==='new'){for(const old of panels.keys())if(!pinnedTransfers.has(old))old.webview.postMessage({type:'assetWorkspaceKeepOnRestore'});current=panel;return true;}
  if(disposition?.mode==='restore'){current=panel;return true;}
- const oldPanels=disposition?.mode==='current'?[disposition.replacePanel]:!multiple()?[...panels.keys()]:[];
+ const oldPanels=disposition?.mode==='current'?[disposition.replacePanel]:[];
  for(const old of oldPanels){
   if(!panels.has(old))continue;
   if(old===panel||pinnedTransfers.has(old))continue;
@@ -107,12 +179,11 @@ async function activate(panel){
  }
  current=panel;return true;
 }
-async function chooseMode(){return require('./interface_mode').choose();}
 async function openAsset(resource){
  const uri=resource?.fsPath?resource:(await vscode.window.showOpenDialog({title:'Open visual asset',canSelectFiles:true,canSelectFolders:false,canSelectMany:false,filters:{'IKEMaker visual assets':['sff','air','snd']}}))?.[0];if(!uri)return;
  const kind=/\.(sff|air|snd)$/i.exec(uri.fsPath||'')?.[1]?.toLowerCase();if(!kind)return;
- const choice=await vscode.window.showQuickPick([{label:'Open in current visual tab',mode:'current',description:'Replace the focused asset viewer only after unfinished edits are resolved'},{label:'Open in new visual tab',mode:'new',description:'Keep the existing asset viewers and their unfinished edits open'},{label:'Use interface mode default',mode:'default',description:'Follow the normal single or multiple asset workspace setting'}],{title:'Open '+kind.toUpperCase()+' asset',placeHolder:'Choose current tab or new tab with the arrow keys, then Enter'});if(!choice)return;
- const options=choice.mode==='default'?{}:{assetOpenMode:choice.mode,assetReplacePanel:current};
+ const choice=await vscode.window.showQuickPick([{label:'Open in current visual tab',mode:'current',description:'Replace the focused asset viewer only after unfinished edits are resolved'},{label:'Open in new visual tab',mode:'new',description:'Keep the existing asset viewers and their unfinished edits open'}],{title:'Open '+kind.toUpperCase()+' asset',placeHolder:'Choose current tab or new tab with the arrow keys, then Enter'});if(!choice)return;
+ const options={assetOpenMode:choice.mode,assetReplacePanel:current};
  if(kind==='air')return require('./air_viewer').openAirPreview(uri,{...options,preserveFocus:false});
  if(kind==='sff')return require('./sff_viewer').openSffViewer(uri,undefined,undefined,options);
  return require('./snd_viewer').openSndViewer(uri,undefined,undefined,undefined,options);
@@ -228,7 +299,7 @@ async function loadMediaSession() {
  if(issues.length)return void vscode.window.showWarningMessage(summary+' Could not open '+issues.join(', '));
  return void vscode.window.showInformationMessage(summary);
 }
-function register(context){context.subscriptions.push(vscode.commands.registerCommand('ikemen.media.saveSession',saveMediaSession),vscode.commands.registerCommand('ikemen.media.loadSession',loadMediaSession),vscode.commands.registerCommand('ikemen.configureAssetWorkspace',chooseMode),vscode.commands.registerCommand('ikemen.assets.open',openAsset));}
+function register(context){context.subscriptions.push(vscode.commands.registerCommand('ikemen.media.saveSession',saveMediaSession),vscode.commands.registerCommand('ikemen.media.loadSession',loadMediaSession),vscode.commands.registerCommand('ikemen.assets.open',openAsset));}
 function client(){
  let evidenceHeader;
  function renderVerifiedOwner(header){
@@ -253,18 +324,44 @@ function client(){
    if(tools.children.length>1)toolbar.append(tools);
   }
  }
- addEventListener('message',event=>{const m=event.data;if(m?.type==='verifiedOwnerNavigation'){renderVerifiedOwner(m.header);return;}if(m.type==='assetWorkspaceKeepOnRestore'){vscode.setState({...vscode.getState(),assetKeepTabsOnRestore:true});return;}if(m.type!=='assetWorkspaceCapture')return;
- const clean=typeof globalThis.ikemenCanLeaveAsset==='function'&&globalThis.ikemenCanLeaveAsset();
+ addEventListener('message',event=>{
+ const notice=event.data;
+ const prompt=notice?.type==='paletteWorkshopDestinationState'&&notice.navigationCapture;
+ const m=prompt||notice;
+ if(m?.type==='verifiedOwnerNavigation'){renderVerifiedOwner(m.header);return;}if(m.type==='assetWorkspaceKeepOnRestore'){vscode.setState({...vscode.getState(),assetKeepTabsOnRestore:true});return;}if(m.type!=='assetWorkspaceCapture')return;
+ if(m.purpose==='sff-copy-snapshot'){
+  const sffCopy=globalThis.ikemenSffCopySnapshot?.();
+  vscode.postMessage({type:'assetWorkspaceCaptured',id:m.id,clean:Boolean(sffCopy),sffCopy});
+  return;
+ }
+ const generation=m.purpose==='palette-workshop-navigation'?globalThis.ikemenPaletteCaptureGeneration:undefined;
+ if(generation&&generation!==m.generation)return;
+ const sameSelection=(left,right)=>left&&right&&left.physicalIndex===right.physicalIndex&&
+   left.group===right.group&&left.number===right.number;
+ const exactPrompt=!prompt||(
+   generation&&prompt.challenge&&m.purpose==='palette-workshop-navigation'&&notice.model?.binding===prompt.binding&&
+   typeof session!=='undefined'&&session.context?.kind==='existing-sff'&&session.sessionId===prompt.sessionId&&
+   session.revision===prompt.revision&&session.target?.byteHash===notice.model.archiveHash&&
+   sameSelection(session.selection?.sprite,prompt.selection?.sprite)&&sameSelection(session.selection?.palette,prompt.selection?.palette)
+ );
+ const sffBindingChange=m.purpose==='sff-binding-check'||m.purpose==='sff-binding-commit';
+ const clean=sffBindingChange ? globalThis.ikemenSffBindingCanChange?.(m.purpose==='sff-binding-commit')===true :
+   m.purpose==='palette-workshop-navigation' ? exactPrompt&&globalThis.ikemenPaletteTaskCanOpen?.()===true && !document.querySelector('dialog[open]') :
+   ['palette-workshop-task','palette-workshop-paint-focus'].includes(m.purpose) ? globalThis.ikemenPaletteTaskCanOpen?.(m.purpose==='palette-workshop-paint-focus')===true :
+   typeof globalThis.ikemenCanLeaveAsset==='function'&&globalThis.ikemenCanLeaveAsset();
  const fields=Object.fromEntries([...document.querySelectorAll('input[id]')].filter(e=>/search|filter/i.test(e.id)).map(e=>[e.id,e.value]));
  const scroll=[...document.querySelectorAll('[id]')].filter(e=>e.scrollTop||e.scrollLeft).map(e=>({id:e.id,top:e.scrollTop,left:e.scrollLeft}));
- vscode.postMessage({type:'assetWorkspaceCaptured',id:m.id,clean,state:vscode.getState(),reference:globalThis.ikemenNavigationSelection?.(),fields,scroll});
+ vscode.postMessage({type:'assetWorkspaceCaptured',id:m.id,clean,state:vscode.getState(),
+   reference:globalThis.ikemenNavigationSelection?.(),fields,scroll,...(generation?{generation}:{}),
+   ...(prompt&&exactPrompt?{challenge:prompt.challenge}:{})});
  });
  requestAnimationFrame(()=>{
  const saved=globalThis.ikemenResumeAsset;
- if(saved){if(saved.reference){const surface=document.querySelector('[data-toolbar-surface]')?.dataset.toolbarSurface;window.dispatchEvent(new MessageEvent('message',{data:surface==='air'?{type:'selectAction',action:saved.reference.group,frameIndex:saved.reference.frameIndex}:{type:'navigateReference',reference:saved.reference}}));}
+ if(saved){if(saved.reference){const surface=document.querySelector('[data-toolbar-surface]')?.dataset.toolbarSurface;window.dispatchEvent(new MessageEvent('message',{data:surface==='air'?{type:'selectAction',action:saved.reference.group,frameIndex:saved.reference.frameIndex}:{type:'navigateReference',reference:saved.reference,...(surface==='snd'?{origin:'assetWorkspaceResume'}:{})}}));}
  for(const [id,value] of Object.entries(saved.fields||{})){const e=document.getElementById(id);if(e){e.value=value;e.dispatchEvent(new Event('input'));}}
  requestAnimationFrame(()=>{for(const position of saved.scroll||[]){const e=document.getElementById(position.id);if(e){e.scrollTop=position.top;e.scrollLeft=position.left;}}});}
- vscode.postMessage({type:'assetWorkspaceReady',openNewTab:vscode.getState()?.assetOpenMode==='new',restoreTabs:vscode.getState()?.assetKeepTabsOnRestore===true});
+ const generation=globalThis.ikemenPaletteCaptureGeneration;
+ vscode.postMessage({type:'assetWorkspaceReady',...(generation?{generation}:{}),openNewTab:vscode.getState()?.assetOpenMode==='new',restoreTabs:vscode.getState()?.assetKeepTabsOnRestore===true});
  });
 }
-module.exports={trackStandalonePalette,configure,register,compact,multiple,beforeOpen,beforeReplace,capture,pinTransfer,suspend,setOpenDisposition,openAsset,decorate,handle,clientScript:()=>`(${client.toString()})();`};
+module.exports={captureForSwitch,trackStandalonePalette,configure,register,beforeOpen,beforeReplace,capture,pinTransfer,suspend,setOpenDisposition,openAsset,decorate,handle,clientScript:()=>`(${client.toString()})();`};

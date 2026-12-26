@@ -57,15 +57,13 @@ const LAUNCH_ACTIONS = [
 ];
 const LAUNCH_COMMANDS = new Set(LAUNCH_ACTIONS.map(action => action.command));
 
-function buildShortcutGroups(allowed = () => true) {
+function buildShortcutGroups() {
   function group(label, actions, inCatalog = false) {
     return new HubItem(label, actions.map(action => {
-      const enabled = allowed(action.command);
-      const item = new HubItem(action.label, null, enabled ? action.command : null,
-        enabled ? action.description : 'Unavailable in the current interface mode.');
+      const item = new HubItem(action.label, null, action.command, action.description);
       if (item.command && action.forcePicker) item.command.arguments = [undefined, { forcePicker: true }];
       if (inCatalog) item.actionId = `command.${action.command}`;
-      item.contextValue = enabled ? 'ikemenAction' : 'ikemenActionUnavailable';
+      item.contextValue = 'ikemenAction';
       return item;
     }));
   }
@@ -75,14 +73,11 @@ function buildShortcutGroups(allowed = () => true) {
 // Commands have a primary home, while common entry points are intentionally
 // repeated where a player or creator would reasonably look for them.
 function buildHubItems(){
-  const mode=require('./interface_mode').current(), setup=require('./workspace_setup').current();
-  const { allows } = require('./interface_capabilities');
-  const allowed = command => allows(command, mode, setup);
   const catalog = require('./viewer_action_registry').publicCommandCatalog();
   // These entry points can start work outside the current project's focus.
-  const shortcuts = buildShortcutGroups(command => allows(command, mode, {}));
+  const shortcuts = buildShortcutGroups();
   const viewEscapeOrder=['ikemen.textToolbar.restoreNativeLayout','ikemen.textToolbar.disableNativeLayout'];
-  const catalogGroups=catalog.menuOrder.map(group=>{const actions=catalog.actions.filter(action=>action.group===group&&!LAUNCH_COMMANDS.has(action.command));if(group==='View')actions.sort((left,right)=>{const a=viewEscapeOrder.indexOf(left.command),b=viewEscapeOrder.indexOf(right.command);return(a<0?viewEscapeOrder.length:a)-(b<0?viewEscapeOrder.length:b);});return new HubItem(group,actions.map(action=>{const enabled=allowed(action.command),item=new HubItem(action.label,null,enabled?action.command:null,enabled?[action.tooltip,action.shortcut].filter(Boolean).join(' · '):'Unavailable in the current interface mode.');item.actionId=action.actionId;item.contextValue=enabled?'ikemenAction':'ikemenActionUnavailable';return item;}));});
+  const catalogGroups=catalog.menuOrder.map(group=>{const actions=catalog.actions.filter(action=>action.group===group&&!LAUNCH_COMMANDS.has(action.command));if(group==='View')actions.sort((left,right)=>{const a=viewEscapeOrder.indexOf(left.command),b=viewEscapeOrder.indexOf(right.command);return(a<0?viewEscapeOrder.length:a)-(b<0?viewEscapeOrder.length:b);});return new HubItem(group,actions.map(action=>{const item=new HubItem(action.label,null,action.command,[action.tooltip,action.shortcut].filter(Boolean).join(' · '));item.actionId=action.actionId;item.contextValue='ikemenAction';return item;}));});
   return [...shortcuts,...catalogGroups];
 }
 function buildAllHubItems() {
@@ -360,9 +355,9 @@ function listFiles(root, folder, extension) {
   return found.sort((a, b) => a.localeCompare(b));
 }
 
-function currentCharacter(root) {
+function currentCharacter(root, seed) {
   const charsRoot = path.join(root, 'chars');
-  for (const current of openFilePaths()) {
+  for (const current of seed ? [seed] : openFilePaths()) {
     const relative = path.relative(charsRoot, current);
     if (relative.startsWith('..') || path.isAbsolute(relative)) continue;
     const folder = relative.split(path.sep)[0];
@@ -449,13 +444,15 @@ async function launchPreset(root, preset) {
   vscode.window.showInformationMessage(`IKEMEN ${validation.preset.mode === 'training' ? 'Training' : 'Quick VS'} launched: ${launchModel.summary(validation.preset)}`);
 }
 
-async function openQuickLaunchSetup(selectedMode = 'versus') {
+async function openQuickLaunchSetup(selectedMode = 'versus', seed, options = {}) {
   const capabilities = hostCapabilities(); if (!capabilities.ikemenLaunch) return vscode.window.showInformationMessage(missingCapabilityMessage('IKEMEN match setup', capabilities));
-  const root = currentGameRoot();
-  if (!root) return vscode.window.showErrorMessage('Could not locate an IKEMEN game root from the open character, tabs, or workspace.');
+  const filename = seed?.scheme === 'file' ? seed.fsPath : '';
+  const root = filename ? findGameRoot(filename) : currentGameRoot();
+  // The screen also holds the saved installations, so it opens without a game.
   return require('./quick_launch_workspace').open({
-    mode: selectedMode === 'training' ? 'training' : 'versus', root,
-    currentCharacter: currentCharacter(root) || config().get('defaultTrainingCharacter', ''),
+    mode: selectedMode === 'training' ? 'training' : 'versus', root: root || '', notice: options?.notice || '', installations: selectedMode === 'installations',
+    configuredEngine: config().get('ikemenPath', ''), runInstallation,
+    currentCharacter: root && currentCharacter(root, filename) || config().get('defaultTrainingCharacter', ''),
     defaultStage: config().get('defaultTrainingStage', 'stages/stage0.def'),
     run: preset => launchPreset(root, preset)
   });
@@ -488,7 +485,7 @@ async function chooseTeamCount(mode, title) {
 async function currentMirror() {
   const capabilities = hostCapabilities(); if (!capabilities.ikemenLaunch) return vscode.window.showInformationMessage(missingCapabilityMessage('IKEMEN training launch', capabilities));
   const root = currentGameRoot();
-  if (!root) return vscode.window.showErrorMessage('Could not locate an IKEMEN game root from the open character, tabs, or workspace.');
+  if (!root) return openQuickLaunchSetup('training', undefined, { notice: 'Open a file of a game first; this match uses its character.' });
   const character = currentCharacter(root) || config().get('defaultTrainingCharacter', '');
   const stage = await chooseLaunchStage(root, config().get('defaultTrainingStage', 'stages/stage0.def'), (items, options) => vscode.window.showQuickPick(items, options));
   if (!stage) return;
@@ -500,7 +497,7 @@ async function currentMirror() {
 async function currentMirrorVersus() {
   const capabilities = hostCapabilities(); if (!capabilities.ikemenLaunch) return vscode.window.showInformationMessage(missingCapabilityMessage('IKEMEN versus launch', capabilities));
   const root = currentGameRoot();
-  if (!root) return vscode.window.showErrorMessage('Could not locate an IKEMEN game root from the open character, tabs, or workspace.');
+  if (!root) return openQuickLaunchSetup('versus', undefined, { notice: 'Open a file of a game first; this match uses its character.' });
   const character = currentCharacter(root) || config().get('defaultTrainingCharacter', '');
   const stage = await chooseLaunchStage(root, config().get('defaultTrainingStage', 'stages/stage0.def'), (items, options) => vscode.window.showQuickPick(items, options));
   if (!stage) return;
@@ -511,12 +508,21 @@ async function currentMirrorVersus() {
 
 async function launchGame() {
   const capabilities = hostCapabilities(); if (!capabilities.ikemenLaunch) return vscode.window.showInformationMessage(missingCapabilityMessage('IKEMEN launch', capabilities));
-  const root = currentGameRoot();
-  if (!root) return vscode.window.showErrorMessage('Could not locate an IKEMEN game root from the open tabs or workspace.');
-  const executable = enginePath(root);
-  if (!fs.existsSync(executable)) return vscode.window.showErrorMessage(`IKEMEN executable was not found: ${executable}`);
-  await runtimeSession.launch({ executable, args: [], cwd: root, mode: 'normal' });
-  vscode.window.showInformationMessage('IKEMEN launched.');
+  // Run starts the one installation that was chosen for it. Without a valid choice the setup opens; no other folder is tried.
+  const target = require('./run_installations').chosen(true);
+  if (!target.ok) return openQuickLaunchSetup('installations', undefined, { notice: target.reason });
+  try { await runInstallation(target.item); }
+  catch (error) { return openQuickLaunchSetup('installations', undefined, { notice: error.message }); }
+}
+
+async function runInstallation(item) {
+  const capabilities = hostCapabilities(); if (!capabilities.ikemenLaunch) throw new Error(missingCapabilityMessage('IKEMEN launch', capabilities));
+  if (vscode.workspace.isTrusted === false) throw new Error('Trust this workspace before starting IKEMEN.');
+  const checked = require('./run_installations').check(item, true);
+  if (!checked.ok) throw new Error(checked.reason);
+  const root = path.dirname(item.executable), open = currentGameRoot();
+  await runtimeSession.launch({ executable: item.executable, args: [], cwd: root, mode: 'normal' });
+  vscode.window.showInformationMessage(`IKEMEN launched: ${item.name}.` + (open && path.resolve(open).toLowerCase() !== root.toLowerCase() ? ` The open files belong to another game folder: ${open}` : ''));
 }
 
 async function launchExactStoryboard(request) {
@@ -538,31 +544,35 @@ async function restartRunning() {
   } catch (error) { vscode.window.showErrorMessage(error.message); }
 }
 
-async function configuredTraining() {
-  return openQuickLaunchSetup('training');
+async function configuredTraining(seed) {
+  return openQuickLaunchSetup('training', seed);
 }
 
-async function setDefaultCharacter() {
-  const root = findGameRoot(activePath()); if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
+function viewerOrActiveGameRoot(seed) {
+  return findGameRoot(seed?.scheme === 'file' ? seed.fsPath : activePath());
+}
+
+async function setDefaultCharacter(seed) {
+  const root = viewerOrActiveGameRoot(seed); if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
   const value = await chooseCharacter(root, 'Default training character', config().get('defaultTrainingCharacter', ''));
   if (value) await config().update('defaultTrainingCharacter', value, vscode.ConfigurationTarget.Workspace);
 }
 
-async function setDefaultStage() {
-  const root = findGameRoot(activePath()); if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
+async function setDefaultStage(seed) {
+  const root = viewerOrActiveGameRoot(seed); if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
   const value = await chooseStage(root, 'Default training stage', config().get('defaultTrainingStage', ''));
   if (value) await config().update('defaultTrainingStage', value, vscode.ConfigurationTarget.Workspace);
 }
 
-async function openControls() {
-  const root = findGameRoot(activePath()); if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
+async function openControls(seed) {
+  const root = viewerOrActiveGameRoot(seed); if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
   const filename = path.join(root, 'save', 'config.ini');
   if (!fs.existsSync(filename)) return vscode.window.showErrorMessage(`Controls file not found: ${filename}`);
   await vscode.window.showTextDocument(vscode.Uri.file(filename));
 }
 
-async function reviewRetryLoadOnError() {
-  const root = findGameRoot(activePath());
+async function reviewRetryLoadOnError(seed) {
+  const root = viewerOrActiveGameRoot(seed);
   if (!root) return vscode.window.showErrorMessage('IKEMEN game root not found.');
   const capability = engineCapabilities(root)?.capabilities?.['launch.retry-load-on-error'];
   if (!capability?.enabled) {
@@ -606,9 +616,10 @@ async function openPaletteFolder() {
 function registerIkemenHub(context, options = {}) {
   engineCapabilities = typeof options.getCapabilities === 'function' ? options.getCapabilities : engineCapabilities;
   require('./quick_launch_workspace').initialize(context);
+  require('./run_installations').initialize(context);
   const provider = new IkemenHubProvider();
   const changes=new vscode.EventEmitter();provider.onDidChangeTreeData=changes.event;
-  context.subscriptions.push(changes,require('./workspace_setup').onDidChange(()=>changes.fire()),vscode.workspace.onDidChangeConfiguration(event=>{if(event.affectsConfiguration('ikemenZss.interfaceMode'))changes.fire();}));
+  context.subscriptions.push(changes,require('./workspace_setup').onDidChange(()=>changes.fire()));
   const installedVersion = context.extension?.packageJSON?.version || PACKAGE_VERSION;
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   status.name = 'IKEMaker Version'; status.text = `$(tools) IKEMaker ${installedVersion}`; status.tooltip = 'Installed IKEMaker version — click to confirm or open IKEMaker'; status.command = 'ikemen.showVersion'; status.show();

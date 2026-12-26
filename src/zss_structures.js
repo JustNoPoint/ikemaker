@@ -28,6 +28,7 @@ const STRUCTURES = [
 
   { id: 'for', group: 'loops', label: 'for range', detail: 'Repeat using ZSS start, end and step values.', wrap: true, snippet: 'for ${1:i} = ${2:0}; ${3:end}; ${4:1} {\n\t${5}\n}\n${0}' },
   { id: 'forBreak', group: 'loops', label: 'for with conditional break', detail: 'Repeat until a condition ends the loop early.', wrap: true, snippet: 'for ${1:i} = ${2:0}; ${3:end}; ${4:1} {\n\t${5}\n\tif ${6:stopCondition} {\n\t\tbreak;\n\t}\n}\n${0}' },
+  { id: 'while', group: 'loops', label: 'while', detail: 'Repeat while a condition stays true. Something inside must end it, or the engine stops responding.', wrap: true, snippet: 'while ${1:condition} {\n\t${2}\n}\n${0}' },
 
   { id: 'functionNoParameters', group: 'functions', label: 'Function — no parameters', detail: 'Declare a side-effect function. Its body continues until the next Function or StateDef.', snippet: '[Function ${1:FunctionName}()]\n${2}\n${0}' },
   { id: 'functionParameters', group: 'functions', label: 'Function — parameters', detail: 'Declare a function that receives named parameters.', snippet: '[Function ${1:FunctionName}(${2:parameter})]\n${3}\n${0}' },
@@ -77,6 +78,7 @@ function wrapSnippet(structure, selectedText, options = {}) {
     case 'nestedIf': return `if \${1:outerCondition} {${eol}${indentUnit}if \${2:innerCondition} {${eol}${indentUnit}${selected}${eol}${indentUnit}}${eol}}${eol}\${0}`;
     case 'for': return `for \${1:i} = \${2:0}; \${3:end}; \${4:1} {${eol}${selected}${eol}}${eol}\${0}`;
     case 'forBreak': return `for \${1:i} = \${2:0}; \${3:end}; \${4:1} {${eol}${selected}${eol}${indentUnit}if \${5:stopCondition} {${eol}${indentUnit}${indentUnit}break;${eol}${indentUnit}}${eol}}${eol}\${0}`;
+    case 'while': return `while \${1:condition} {${eol}${selected}${eol}}${eol}\${0}`;
     case 'targetGuard': return `if numTarget {${eol}${selected}${eol}}${eol}\${0}`;
     case 'helperGuard': return `if numHelper(\${1:helperID}) {${eol}${selected}${eol}}${eol}\${0}`;
     case 'playerGuard': return `if playerNoExist(\${1:playerNumber}) {${eol}${selected}${eol}}${eol}\${0}`;

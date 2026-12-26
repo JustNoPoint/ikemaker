@@ -3,6 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const model = require('./map_registry_model');
+const crypto = require('crypto');
 const { textGrammar, supportedNative } = require('./map_registry_grammar');
 
 let singleton;
@@ -25,6 +26,26 @@ function descendantBoundaries(root, configuredRoots = []) {
     const candidate = item.toLowerCase();
     return candidate !== base && candidate.startsWith(prefix);
   }))];
+}
+
+// What one file says about maps depends only on its name, grammar and text, so it is remembered by exactly those. The
+// caller still reads every file each time; changed text is a different key, whichever character or draft it came from.
+const parsedFiles = new Map(), PARSED_FILES = 320, PARSED_BYTES = 16 * 1024 * 1024;
+let parsedBytes = 0;
+function occurrencesFor(text, filename, language) {
+  const key = `${filename}\0${language}\0${crypto.createHash('sha256').update(text).digest('hex')}`;
+  let found = parsedFiles.get(key);
+  if (found) parsedFiles.delete(key);
+  else {
+    found = { items: model.occurrences(text, filename, language), bytes: text.length };
+    parsedBytes += found.bytes;
+  }
+  parsedFiles.set(key, found);
+  while (parsedFiles.size > PARSED_FILES || parsedBytes > PARSED_BYTES) {
+    const oldest = parsedFiles.keys().next().value;
+    parsedBytes -= parsedFiles.get(oldest).bytes; parsedFiles.delete(oldest);
+  }
+  return found.items.map(item => ({ ...item }));
 }
 
 class MapRegistryService {
@@ -172,7 +193,7 @@ class MapRegistryService {
         const document = open.get(path.resolve(uri.fsPath).toLowerCase()) || await this.vscode.workspace.openTextDocument(uri);
         const language = textGrammar(document, this.context);
         if (!language) { readFailures.push({ path: uri.fsPath, reason: 'unsupported text grammar' }); continue; }
-        occurrences.push(...model.occurrences(document.getText(), uri.fsPath, language)); indexedFiles.push(path.resolve(uri.fsPath));
+        occurrences.push(...occurrencesFor(document.getText(), uri.fsPath, language)); indexedFiles.push(path.resolve(uri.fsPath));
       } catch (error) { readFailures.push({ path: uri.fsPath, reason: error.message }); }
     }
     const aggregatedEntries = model.aggregate(occurrences, { applicability: scope.resolved ? `Resolved project: ${scope.label}` : 'Unresolved workspace fallback' });

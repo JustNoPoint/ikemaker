@@ -146,7 +146,7 @@ async function openPaletteWorkshopAfterFreshCheck(postReviewState, verifyFresh, 
 
 function defaultDraft() {
   return {
-    version: 1, sources: [], deletedSpriteIdentities: [], replaceSpriteIdentities: [], existingIdentities: [], target: null, addedSpritePaletteId: '', reviewConflictsOnly: false, integrityIssues: [], replacementRuleAcceptances: [], workshopReturns: [], paletteAdaptationAcceptances: [], replacementRuleDraftFingerprint: '',
+    version: 1, sources: [], deletedSpriteIdentities: [], replaceSpriteIdentities: [], existingIdentities: [], target: null, addedSpritePaletteId: '', storedSpritePaletteId: '', reviewConflictsOnly: false, integrityIssues: [], replacementRuleAcceptances: [], workshopReturns: [], paletteAdaptationAcceptances: [], replacementRuleDraftFingerprint: '',
     configuration: {
       numberingMode: 'consecutive', group: 0, startIndex: 0, step: 10,
       collisionPolicy: 'stop', reservedRanges: [], filenameRules: [], overrides: {},
@@ -171,9 +171,10 @@ function targetFromFile(filename, expectedFingerprint = '') {
   const paletteRows = archive.palettes.map(palette => { const colors = paletteRgba(archive, palette.index), partialAlphaIndexes = colors.map((color, index) => color[3] !== 0 && color[3] !== 255 ? index : -1).filter(index => index >= 0); return { id: `${palette.group},${palette.number}`, group: palette.group, number: palette.number, physicalIndex: palette.index, colorHash: crypto.createHash('sha256').update(JSON.stringify(colors)).digest('hex'), partialAlphaCount: partialAlphaIndexes.length, partialAlphaIndexes }; });
   const paletteCounts = new Map(); for (const palette of paletteRows) paletteCounts.set(palette.id, (paletteCounts.get(palette.id) || 0) + 1);
   const identities = archive.sprites.map(sprite => `${sprite.group},${sprite.number}`), spriteCounts = new Map(); for (const identity of identities) spriteCounts.set(identity, (spriteCounts.get(identity) || 0) + 1);
+  const versionProfile = require('./sff_version_profile').classifySffVersion(archive);
   const target = {
     path: absolute, name: path.basename(absolute), fingerprint,
-    sffVersion: Array.isArray(archive.header?.version) ? `${Number(archive.header.version[0]) || 0}.${Number(archive.header.version[2]) || 0}` : '?',
+    sffVersion: versionProfile.version, sffVersionAmbiguous: versionProfile.ambiguous, sffVersionEvidence: versionProfile.evidence, sffVersionReason: versionProfile.reason,
     stale: Boolean(expectedFingerprint && String(expectedFingerprint).toLowerCase() !== fingerprint),
     expectedFingerprint: expectedFingerprint ? String(expectedFingerprint).toLowerCase() : fingerprint,
     spriteCount: archive.sprites.length, paletteCount: archive.palettes.length,
@@ -386,7 +387,7 @@ function pngInfo(filename, admittedBuffer = null) {
   if (!width || !height) throw new Error(`${path.basename(filename)} has invalid dimensions.`);
   const bitDepth = buffer[24], colorType = buffer[25], colors = colorType === 3 ? pngPaletteRgba(buffer) : null;
   let cropInspection = null, decodedHash = null, croppedDecodedHash = null;
-  if (colorType === 3 && bitDepth === 8) {
+  if (colorType === 3 && [1, 2, 4, 8].includes(bitDepth)) {
     try {
       cropInspection = inspectIndexedCrop(buffer);
       const decoded = readIndexedPng8(buffer);
@@ -706,6 +707,31 @@ function scanPngFolder(root, options = {}) {
   return { root: selectedRoot, realRoot, recursive, files, skippedSymlinks, skippedSubfolders, visitedEntries, order: 'natural-relative-path' };
 }
 
+function admitDroppedPngs(files) {
+  return require('./explorer_file_drop').admitDroppedFiles('sff', files, (bytes, name) => { inspectPreparedPng(bytes, name); pngInfo(name, bytes); });
+}
+
+// Explorer gives a webview file contents without a location. After the user agrees,
+// keep them in the same private source storage as reviewed sheet cuts.
+function retainDroppedPngs(items) {
+  const unique = [...new Map(items.map(item => [`${item.hash}:${item.name}`, item])).values()];
+  const root = path.join(require('./sff_private_storage').directory('sources'), 'explorer-drop');
+  const writes = [], targets = unique.map(item => path.join(root, item.hash, item.name));
+  for (const [index, target] of targets.entries()) {
+    if (!fs.existsSync(target)) { writes.push([target, unique[index].bytes]); continue; }
+    const stat = fs.lstatSync(target);
+    if (stat.isSymbolicLink() || !stat.isFile() || crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex') !== unique[index].hash)
+      throw new Error(`The private copy of ${unique[index].name} was changed outside Creator. It was not replaced.`);
+  }
+  if (writes.length) transactionalWriteSet(fs, writes, { label: 'sff-creator-explorer-drop', allowExisting: false, backup: false, journal: false });
+  return unique.map((item, index) => {
+    const bytes = readStableBoundedFile(targets[index], item.bytes.length, 'Dropped PNG');
+    if (crypto.createHash('sha256').update(bytes).digest('hex') !== item.hash) throw new Error('The private copy of the dropped PNG changed. Drop it again.');
+    const sourceIdentity = `explorer-drop:${item.hash}:${item.name.toLowerCase()}`;
+    return sourceFromFile(targets[index], { sourceIdentity, label: item.name, provenance: { kind: 'explorer-drop', sourceIdentity, creatorSourceIdentity: sourceIdentity, originalName: item.name, sourceByteHash: item.hash.toUpperCase() } }, bytes);
+  });
+}
+
 function mergeCreatorSources(draft, additions) {
   const byId = new Map((draft.sources || []).map(item => [item.id, item]));
   for (const item of additions || []) byId.set(item.id, item);
@@ -962,7 +988,7 @@ function safeDraft(value, admittedSourceBuffers = null) {
     version: 1, sources, deletedSpriteIdentities, replaceSpriteIdentities, target, integrityIssues,
     addedSpritePaletteId: paletteMode === 'temporary' ? temporaryPaletteId : (paletteMode === 'target' && target ? (targetPaletteIds.has(requestedPalette) ? requestedPalette : (target?.palettes?.[0]?.id || '')) : ''),
     existingIdentities: target ? target.identities : (Array.isArray(input.existingIdentities) ? input.existingIdentities.map(String).filter(value => /^-?\d+,-?\d+$/.test(value)).slice(0, 100000) : []),
-    reviewConflictsOnly: Boolean(input.reviewConflictsOnly),
+    storedSpritePaletteId: paletteMode === 'target' && target && targetPaletteIds.has(String(input.storedSpritePaletteId || '').replace(/\s+/g, '')) ? String(input.storedSpritePaletteId).replace(/\s+/g, '') : '', reviewConflictsOnly: Boolean(input.reviewConflictsOnly),
     configuration: {
       ...base.configuration, ...raw, png8Optimization: require('./sff_png8_optimization').normalizePng8Optimization(raw.png8Optimization), keepRecoveryBackup: raw.keepRecoveryBackup === true, directAir: raw.directAir === true, gifAirAfterBuild: raw.gifAirAfterBuild === true && raw.directAir !== true, gifAirAction: Number.isInteger(raw.gifAirAction) ? raw.gifAirAction : null, overrides, paletteMode, cropMode, newArchiveVersion, placeholder, masterPaletteId, temporaryPaletteId, temporaryPaletteLifecycleId, temporaryPaletteTableOrder, imagePaletteTableOrder: normalizeOrder(raw.imagePaletteTableOrder), tilingMethod: ['single-palette','automatic-tiles','reviewed-tiles'].includes(raw.tilingMethod) ? raw.tilingMethod : 'single-palette', importedPalettes,
       temporaryPalettePath: temporaryPalette?.path || '', temporaryPaletteByteHash: temporaryPalette?.expectedByteHash || '', temporaryPaletteColorHash: temporaryPalette?.colorHash || '', temporaryPalettePartialAlphaCount: Number(temporaryPalette?.partialAlphaCount || 0), temporaryPalettePartialAlphaIndexes: temporaryPalette?.partialAlphaIndexes || [], temporaryPaletteStale: Boolean(temporaryPalette?.stale), temporaryPaletteUnavailable: Boolean(temporaryPalette?.unavailable),
@@ -1326,7 +1352,8 @@ function applyState(draft) {
   if (plan.ready.some(row => row.group < 0 || row.group > 65535 || row.number < 0 || row.number > 65535)) return { enabled: false, reason: 'Every SFF group and index must be within 0–65535.' };
   if (plan.ready.some(row => row.axisX < -32768 || row.axisX > 32767 || row.axisY < -32768 || row.axisY > 32767)) return { enabled: false, reason: 'Every SFF axis coordinate must fit the signed 16-bit range.' };
   if (!trueColorMode && plan.ready.some(row => !['own-png-palette','true-color'].includes(row.paletteChoice))) return { enabled: false, reason: 'This slice can only preserve each PNG palette. Shared palette selection is not implemented yet.' };
-  return { enabled: true, reason: plan.sprMake2Limitations.join(' '), plan };
+  const storedPalette = draft.target && draft.configuration.paletteMode === 'target' && draft.addedSpritePaletteId ? { indexedAgainst: draft.addedSpritePaletteId, stored: draft.storedSpritePaletteId || draft.addedSpritePaletteId, previewOnly: false, review: draft.storedSpritePaletteId && draft.storedSpritePaletteId !== draft.addedSpritePaletteId ? `Sprites are indexed against ${draft.addedSpritePaletteId} and store ${draft.storedSpritePaletteId} as their default palette pointer.` : `Sprites are indexed against and store ${draft.addedSpritePaletteId}. No game-side remap is added.` } : null;
+  return { enabled: true, reason: plan.sprMake2Limitations.join(' '), plan, ...(storedPalette ? { storedPalette } : {}) };
 }
 
 function creatorPaletteReview(draft, row, source, context = {}) {
@@ -1615,10 +1642,15 @@ async function stageCompactIntake(targetPath, sourcePaths, settings = {}) {
     paths = persistCreatorFrames(require('./sff_private_storage').directory('sources'), paths.map(filename => ({ filename })), batchHash, 'guided-intake').map(item => item.filename);
   }
   const { compactSourceMetadata, resolveQuickIndexRows } = require('./sff_quick_index_admission');
-  const additions = paths.map((filename, index) => sourceFromFile(filename, compactSourceMetadata(quickIndex && !provenance[index]?.sourceFile && !provenance[index]?.quickIndex ? sourcePaths[index] : filename, provenance[index]), Buffer.isBuffer(admittedBuffers[index]) ? admittedBuffers[index] : null));
+  const baseOwners = settings[require('./sff_quick_add_predecessor_base').PREDECESSOR_BASE_OWNERS];
+  const additions = paths.map((filename,index) => {
+    const input = quickIndex && !provenance[index]?.sourceFile && !provenance[index]?.quickIndex ? sourcePaths[index] : filename;
+    const metadata = compactSourceMetadata(input, provenance[index]);
+    return sourceFromFile(filename, { ...metadata, ownerId:baseOwners?.[index] }, admittedBuffers[index]);
+  });
   if (quickIndex) additions.forEach((source, index) => { source.path = paths[index]; });
   const colorSources = quickIndex ? settings.quickIndexFinalRows.map(row => additions[row.ordinal]) : additions;
-  const hasTrueColor = colorSources.some(source => source.colorType !== 3 || source.bitDepth !== 8);
+  const hasTrueColor = colorSources.some(source => source.colorType !== 3 || ![1, 2, 4, 8].includes(source.bitDepth));
   const compact = compactIntakeConfiguration(settings), paletteChoice = compact.paletteChoice;
   if (hasTrueColor && !layerPalettes && paletteChoice !== 'true-color' && paletteChoice !== 'needs-palette') throw new Error('Choose True Color to retain these pixels in SFF 2.1, or Needs Palette to prepare indexed artwork.');
   if (paletteChoice === 'true-color' && target.sffVersion !== '2.1') throw new Error(`SFF ${target.sffVersion} cannot store true-color sprites. Choose Needs Palette for this target.`);
@@ -1644,6 +1676,29 @@ async function stageCompactIntake(targetPath, sourcePaths, settings = {}) {
     });
     draft.configuration.collisionPolicy='stop';draft.configuration.quickLayerPaletteReview=layerPalettes.review;
   }else require('./sff_guided_grouping').applyGuidedGrouping(draft.configuration, additions, settings);
+  const runAxes = settings[require('./sff_quick_add_predecessor_axes').COMPACT_RUN_AXES];
+  let verifyRuns;
+  if (runAxes) {
+    const expected = new Map(additions.map((source, index) => [source.id, runAxes[index]]));
+    if (runAxes.length !== additions.length || expected.size !== additions.length) throw Error('The detected run sources changed before staging.');
+    const signed = value => Number.isInteger(value) && value >= -32768 && value <= 32767;
+    for (const [id, row] of expected) {
+      if (!row) continue;
+      if (!signed(row.offsetX) || !signed(row.offsetY)) throw Error('The detected run has an invalid axis offset.');
+      const { axisX, axisY, axisEvidence, ...prior } = draft.configuration.overrides[id] || {};
+      draft.configuration.overrides[id] = { ...prior, anchor:compact.anchor, cropMode:compact.cropMode,
+        offsetX:row.offsetX, offsetY:row.offsetY, ...(row.paletteId ? { paletteId:row.paletteId, indexingPaletteId:row.paletteId } : {}) };
+    }
+    verifyRuns = plan => {
+      const ready = new Map((plan?.ready || []).filter(row => expected.has(row.sourceId)).map(row => [row.sourceId,row]));
+      for (const [id, row] of expected) {
+        const proposed = ready.get(id);
+        if (proposed?.identity !== row?.identity || row?.paletteId && (proposed?.paletteId !== row.paletteId || proposed?.indexingPaletteId !== row.paletteId)) {
+          throw Error('The Creator plan changes a detected run. Review the current source assignments before staging or writing.');
+        }
+      }
+    };
+  }
   const reviewedSheetIdentities = applyReviewedSheetIdentities(draft.configuration, additions);
   if (quickIndex) {
     const final = resolveQuickIndexRows(draft, additions.map(source => source.id)).finalRows;
@@ -1653,13 +1708,16 @@ async function stageCompactIntake(targetPath, sourcePaths, settings = {}) {
   if (draft.configuration.paletteMode === 'target') {
     const paletteId = String(settings.paletteId || '').replace(/\s+/g, '');
     if (!target.palettes.some(item => item.id === paletteId)) throw new Error('Choose one exact embedded target palette.');
-    draft.addedSpritePaletteId = paletteId;
+    const requestedStored = String(settings.storedPaletteId || '').replace(/\s+/g, '');
+    if (requestedStored && !target.palettes.some(item => item.id === requestedStored)) throw new Error('The stored palette pointer is not an embedded palette of this SFF.');
+    draft.addedSpritePaletteId = paletteId; draft.storedSpritePaletteId = requestedStored;
   } else draft.addedSpritePaletteId = '';
   const admittedSourceBuffers = new Map(paths.map((filename, index) => [path.resolve(filename), Buffer.isBuffer(admittedBuffers[index]) ? admittedBuffers[index] : null]));
   if(!layerPalettes&&settings.separatePsdGroups===true)require('./sff_guided_grouping').assertGuidedPairing(draftToPlan(draft),draft.configuration);
   let staged, skippedSourceRows = [];
   if (settings.quickWrite === true) {
     let safe = safeDraft(draft, admittedSourceBuffers), state = applyState(safe);
+    verifyRuns?.(state.plan);
     if (state.enabled && safe.configuration.collisionPolicy === 'skip' && state.plan.skipped.length) {
       skippedSourceRows = state.plan.skipped.map(({ sourceId, identity, reason }) => ({ sourceId, identity, reason }));
       const expected = state.plan.ready.map(({ sourceId, identity, axisX, axisY, paletteId }) => [sourceId, identity, axisX, axisY, paletteId]);
@@ -1675,7 +1733,19 @@ async function stageCompactIntake(targetPath, sourcePaths, settings = {}) {
       if (!state.enabled || JSON.stringify(expected) !== JSON.stringify(final)) throw Error('Skipped sprite filtering changed the reviewed write mapping. Review the current batch.');
     }
     staged = { draft: safe, state };
-  } else staged = await stageDraft(root, draft, admittedSourceBuffers);
+  } else {
+    if (draft.storedSpritePaletteId && target.sffVersion === '2.1') {
+      const safe = safeDraft(draft, admittedSourceBuffers);
+      const opacity = require('./sff_stored_applied_opacity').inspect(safe, applyState(safe).plan?.ready || []);
+      if (opacity?.changes.length) {
+        const error = Error('Stored Applied changes pixel opacity. Use Write SFF to review and approve the exact changes, or turn Store off before staging.');
+        error.storedOpacityStage = true;
+        throw error;
+      }
+    }
+    if (verifyRuns) verifyRuns(draftToPlan(safeDraft(draft, admittedSourceBuffers)));
+    staged = await stageDraft(root, draft, admittedSourceBuffers);
+  }
   if(layerPalettes){for(const source of additions){const override=draft.configuration.overrides[source.id],row=staged.state.plan?.ready?.find(item=>item.sourceId===source.id);if(!row||row.group!==override.group||row.number!==override.number)throw Error('A named PSD layer changed its reviewed group/index. Choose unused destinations and retry.');}}
   for (const reviewed of reviewedSheetIdentities) {
     const row = staged.state.plan?.ready?.find(item => item.sourceId === reviewed.sourceId);
@@ -1772,7 +1842,7 @@ function prepareReviewedCropSources(packageRoot, plan) {
   return { plan: { ...plan, ready, rows: plan.rows.map(row => ready.find(item => item.sourceId === row.sourceId && item.identity === row.identity) || row) }, writes };
 }
 
-async function createReviewedPackage(root, draft, chooseFolder = true, newArchivePath = '', packageParent = '') {
+async function createReviewedPackage(root, draft, chooseFolder = true, newArchivePath = '', packageParent = '', { scopedV20 = false } = {}) {
   const safe = safeDraft(draft);
   const retainedColorDecisions = safe.replacementRuleAcceptances.length || safe.workshopReturns.length || safe.paletteAdaptationAcceptances.length ? revalidateRetainedReplacementRuleAcceptance(root, safe) : null;
   draft = safe;
@@ -1788,7 +1858,9 @@ async function createReviewedPackage(root, draft, chooseFolder = true, newArchiv
   if (reviewedNewArchive && !/\.sff$/i.test(reviewedNewArchive)) throw new Error('A new archive destination must use the .sff extension.');
   if (reviewedNewArchive && fs.existsSync(reviewedNewArchive)) throw new Error('Create New Archive will not replace an existing file. Choose a new SFF filename or attach that archive as the reviewed target.');
   const colorDecisionEvidence = { replacementRuleAcceptances: draft.replacementRuleAcceptances.map(item => item.acceptanceHash), workshopReturns: draft.workshopReturns.map(item => item.returnHash), paletteAdaptationAcceptances: draft.paletteAdaptationAcceptances.map(item => item.acceptanceHash) };
-  const semantic = crypto.createHash('sha256').update(JSON.stringify({ recipeVersion: 8, sources: draft.sources.map(item => [item.path, item.byteHash]), deletedSpriteIdentities: draft.deletedSpriteIdentities || [], replaceSpriteIdentities: draft.replaceSpriteIdentities || [], configuration: draft.configuration, existingIdentities: draft.existingIdentities, target: draft.target ? [draft.target.path, draft.target.expectedFingerprint] : null, newArchive: reviewedNewArchive || null, addedSpritePaletteId: draft.addedSpritePaletteId, colorDecisionEvidence })).digest('hex').slice(0, 16);
+  // The sealed manifest includes source owner IDs, which may change on a fresh scoped attempt.
+  const scopedSourceOwners = scopedV20 ? { scopedSourceOwnerIds: draft.sources.map(source => source.ownerId) } : {};
+  const semantic = crypto.createHash('sha256').update(JSON.stringify({ recipeVersion: 8, sources: draft.sources.map(item => [item.path, item.byteHash]), deletedSpriteIdentities: draft.deletedSpriteIdentities || [], replaceSpriteIdentities: draft.replaceSpriteIdentities || [], configuration: draft.configuration, existingIdentities: draft.existingIdentities, target: draft.target ? [draft.target.path, draft.target.expectedFingerprint] : null, newArchive: reviewedNewArchive || null, addedSpritePaletteId: draft.addedSpritePaletteId, storedSpritePaletteId: draft.storedSpritePaletteId || '', colorDecisionEvidence, ...scopedSourceOwners })).digest('hex').slice(0, 16);
   const packageRoot = path.join(parent, `sff-creator-plan-${semantic}`), outputDirectory = path.join(packageRoot, 'build');
   fs.mkdirSync(packageRoot, { recursive: true });
   const palettePrepared = prepareReviewedPaletteDecisionSources(packageRoot, state.plan, retainedColorDecisions), prepared = prepareReviewedCropSources(packageRoot, palettePrepared.plan), executionPlan = prepared.plan;
@@ -1817,7 +1889,7 @@ async function createReviewedPackage(root, draft, chooseFolder = true, newArchiv
     sourceRoot: packageRoot, manifestPath, outputDirectory, outputSff, candidateOutputSff,
     targetSnapshot: draft.target ? { filename: draft.target.path, exists: true, hash: draft.target.expectedFingerprint } : (reviewedNewArchive ? captureTarget(fs, reviewedNewArchive) : undefined),
     paletteSourceSff: draft.target?.path, preserveArchiveSprites: Boolean(draft.target),
-    addedSpritePaletteId: (draft.target && draft.configuration.paletteMode === 'target') || draft.configuration.paletteMode === 'temporary' ? draft.addedSpritePaletteId : null,
+    addedSpritePaletteId: (draft.target && draft.configuration.paletteMode === 'target') || draft.configuration.paletteMode === 'temporary' ? (draft.configuration.paletteMode === 'target' && draft.storedSpritePaletteId ? draft.storedSpritePaletteId : draft.addedSpritePaletteId) : null,
     imagePaletteIntake: draft.target && draft.configuration.paletteMode === 'image' ? { group: draft.configuration.imagePaletteGroup, tableOrder: draft.configuration.imagePaletteTableOrder } : null,
     portablePaletteIntake: draft.configuration.importedPalettes || [],
     deletedSpriteIdentities: draft.deletedSpriteIdentities || [],
@@ -1842,15 +1914,28 @@ async function buildCompactIntakeNow(reviewedDraft, options = {}) {
   const selectedWriter = require('./sff_writer_preference').normalize(options.writerMode || draft.configuration.preferredWriter);
   const paletteNames = require('./sff_imported_palette_names');
   const namedPalettes = options.namedPalettes || paletteNames.prepareImportedPaletteNames(api,targetPath,draft,state.plan.ready);
-  const packaged=await createReviewedPackage(workspaceKey(),draft,false,'',require('./sff_private_storage').directory('builds'));
+  const scopedV20 = draft.target.sffVersion === '2.0' && selectedWriter === 'ikemaker';
+  const packaged=await createReviewedPackage(workspaceKey(),draft,false,'',require('./sff_private_storage').directory('builds'),{ scopedV20 });
+  options.checkReviewedBases?.(packaged.build.specification);
   const authority=require('./sff_quick_write_intent'),intent=authority.createQuickWriteIntent({build:packaged.build,draft,plan:packaged.plan,writerMode:selectedWriter});
-  const assertCurrent=()=>{options.assertCurrent?.();authority.assertQuickWriteIntent(intent,{build:packaged.build,draft,plan:packaged.plan,writerMode:selectedWriter});if(writerPreference.snapshot().mode!==selectedWriter)throw new Error('The shared writer changed during Quick Write. Review the current writer before retrying.');const verifiedOriginals=new Set();for(const source of draft.sources)require('./sff_guided_intake').assertGuidedProvenance(source.provenance,verifiedOriginals);};
+  const assertCurrent=async()=>{
+    await options.assertCurrent?.();
+    authority.assertQuickWriteIntent(intent,{build:packaged.build,draft,plan:packaged.plan,writerMode:selectedWriter});
+    if(writerPreference.snapshot().mode!==selectedWriter)throw new Error('The shared writer changed during Quick Write. Review the current writer before retrying.');
+    const verifiedOriginals=new Set();for(const source of draft.sources)require('./sff_guided_intake').assertGuidedProvenance(source.provenance,verifiedOriginals);
+    if (draft.storedSpritePaletteId && draft.target.sffVersion === '2.1') {
+      const opacity = require('./sff_stored_applied_opacity').inspect(draft, packaged.plan.ready, { prepared: true });
+      if (opacity?.changes.length && options.checkStoredApplied?.(opacity) !== true) {
+        throw Error('Review and approve the current Stored Applied opacity changes before writing.');
+      }
+    }
+  };
   const companions = paletteNames.combineIntakeArtifacts(namedPalettes, options.companionArtifacts);
   const companionArtifacts = companions ? evidence => companions({...evidence,finalReady:packaged.plan.ready}) : undefined;
-  assertCurrent();let execution;
-  if(selectedWriter==='ikemaker')execution=await require('./sff_quick_native_write').executeQuickNativeWrite({build:packaged.build,draft,plan:packaged.plan,intent,assertCurrent,companionArtifacts,capabilityRequest:options.capabilityRequest||require('./sff_bundled_certification').resolveBundledSffCertification('sff-v2.1','ikemaker-builtin-sff-v21-png8-prerelease').capabilityRequest});
+  await assertCurrent();let execution;
+  if(selectedWriter==='ikemaker')execution=await require('./sff_quick_native_write').executeQuickNativeWrite({build:packaged.build,packageRoot:packaged.packageRoot,draft,plan:packaged.plan,intent,assertCurrent,companionArtifacts,userWrite:options.userWrite,capabilityRequest:options.capabilityRequest||require('./sff_bundled_certification').resolveBundledSffCertification('sff-v2.1','ikemaker-builtin-sff-v21-png8-prerelease').capabilityRequest});
   else{
-    const confirmAdoption=async()=>{assertCurrent();return true};
+    const confirmAdoption=async()=>{await assertCurrent();return true};
     execution=selectedWriter==='both'?await executeComparedSprMake2Build(packaged.build,{confirmAdoption,companionArtifacts}):await executeGeneratedBuild(packaged.build,{confirmAdoption,companionArtifacts});
   }
   if(execution.cancelled)throw new Error('Quick Write did not adopt an archive. The selected batch remains available.');
@@ -1991,7 +2076,7 @@ function html(model) { return `<!doctype html><html><head><meta charset="utf-8">
 <details class="step" open><summary>6 · Palette, Placeholder & Sharing</summary><div class="body"><div class="grid"><label class="field">Palette use<select id="paletteMode"><option value="target">Use matching embedded palette (exact indexes)</option><option value="image">Use each image palette</option><option id="trueColorOption" value="true-color">True Color (SFF 2.1 only)</option><option value="needs-palette">Needs Palette</option><option value="temporary">Temporary placeholder palette</option></select></label><label class="field">Image palette handling<select id="paletteChoice"><option value="own-png-palette">Preserve reviewed indexed colors</option></select></label><label class="field">Append image palettes to group<input id="imagePaletteGroup" type="number" min="0" max="65535" value="1"></label><label class="field">Image palette order<select id="imagePaletteTableOrder"><option value="index">Index order (0 → 255)</option><option value="reversed">Reversed (Photoshop order)</option></select></label><label class="field">Needs Palette method<select id="tilingMethod"><option value="single-palette">Reduce deliberately to one 256-color palette</option><option value="automatic-tiles">Tile automatically to preserve colors</option><option value="reviewed-tiles">Choose and review tile boundaries</option></select></label><label class="field">Temporary palette source order<select id="temporaryPaletteTableOrder"><option value="index">Index order (0 → 255)</option><option value="reversed">Reversed (Photoshop order)</option></select></label><label class="field">Identical sprite data<select id="duplicatePolicy"><option value="preserve-separate">Keep independent</option><option value="share-identical">Share identical data</option></select></label><label class="field"><span><input id="placeholder" type="checkbox"> Mark this incoming batch as placeholders</span><input id="placeholderNote" placeholder="Replacement note, owner, or purpose"></label><label class="field">Temporary palette group,index<input id="temporaryPaletteId" placeholder="9,1"></label><label class="field">Lifecycle identity<input id="temporaryPaletteLifecycleId" readonly></label></div><div class="row"><button id="chooseTemporaryPalette">Choose Temporary ACT / PNG…</button><button id="remapSelected">Apply Selected Palette to Marked Sources…</button><span id="creatorRemapTransparency" hidden>Preserve transparency · Existing alpha</span><button id="openNeedsPalette">Continue Needs Palette in Palette Workshop…</button><span id="temporaryPaletteStatus" class="muted" role="status" aria-live="polite"></span></div><label><input id="creatorEnableQuickIndex" type="checkbox"> Quick Index images with a shared palette</label><p id="creatorQuickIndexWorkshopExisting" class="muted" hidden>Attach an existing SFF to arrange this shared palette in Palette Workshop.</p>${require('./sff_quick_index_controls').html('creator')}${require('./sff_conversion_preview_controls').html('creatorRemap')}<button id="creatorApplyQuickIndex" type="button" hidden disabled>Stage reviewed Quick Index</button><p id="paletteModeStatus" class="muted" role="status" aria-live="polite"></p><p class="muted">Matching embedded palette mode requires the source indexes to already match the reviewed target palette; it does not silently remap colors. Image mode preserves each indexed PNG palette and its explicit table order. True Color is available for sealed 8-bit RGB and RGBA PNG sources in SFF 2.1. Indexed PNG8 builds continue to use the established writer path. Needs Palette carries the exact staged sources and selected reduction or tiling method into Palette Workshop.</p><p class="muted">Temporary ACT/PNG table order is explicit and becomes part of the reviewed palette interpretation. Changing it rechecks every source; apply the selected palette to marked rows when their indexed colors no longer match. Exact conversion is automatic after review; lossy remapping reports changed pixels and color distance before acceptance. A temporary palette is never reused merely because its colors match another table.</p><p class="muted">The selected writer is shared with SFF and Stage viewers. Explicit specialist build buttons remain available and always state which backend they use.</p></div></details>
 <details class="step" open><summary>7 · Conflict / Final Review</summary><label><input type="checkbox" id="creatorDirectAir"> Also add sprites to AIR…</label><p class="muted">Review an assigned AIR action and frame mapping when updating the active SFF. Package-only and test builds leave AIR unchanged.</p><div class="body"><div class="row"><label><input id="conflictsOnly" type="checkbox"> Show conflicts only</label><button id="clearDeletions">Clear Reviewed Deletions</button></div><details id="savedColorRules" class="saved-rules"><summary>Saved color rules <span id="savedRuleBadge" class="badge">not reviewed</span></summary><div class="saved-rules-body"><p class="muted">Review exact saved replacements against this intake, its current source bytes, and the selected master palette. Nothing is applied automatically.</p><div class="row"><button id="reviewSavedRules">Review</button><button id="acceptAllSavedRules" class="primary" disabled>Accept all exact</button></div><div id="savedRuleStatus" class="muted" role="status" aria-live="polite">Open Review to check reusable exact-color rules.</div><div id="savedRuleRows" class="saved-rule-list"></div><div id="savedRuleStale" class="saved-rule-list" aria-label="Saved rules needing review"></div></div></details><details id="nearestColorSuggestions" class="saved-rules"><summary>Nearest color suggestions <span id="nearestColorBadge" class="badge">not reviewed</span></summary><div class="saved-rules-body"><p class="muted">Optional review aid for colors that have no exact saved rule. Suggestions require exact alpha, never use protected index 0, and never apply automatically.</p><div class="row"><button id="reviewNearestColors">Review suggestions</button><button id="applySelectedNearest" class="primary" disabled>Review &amp; Apply Selected</button></div><div id="nearestColorStatus" class="muted" role="status" aria-live="polite">Open Review suggestions after selecting the exact master palette.</div><div id="nearestColorRows" class="saved-rule-list"></div></div></details><div id="review" class="summary"></div><p class="muted">Final review identifies the exact Master / Stored-FX palette from target and preserves mixed per-group sharing choices: each row can remain independent or share only exact duplicate sprite data. Creating the package writes snapshots, a manifest, a canonical specification, and backend adapter files. It does not build, adopt, overwrite, or open an SFF.</p></div></details>
 </main><dialog id="writerComparisonDialog" aria-labelledby="writerComparisonTitle"><div class="row"><b id="writerComparisonTitle">Writer Comparison</b><span class="spacer"></span><button id="writerComparisonClose">Close</button></div><div id="writerComparisonBody"></div><div class="row"><button id="writerComparisonRun" class="primary" aria-describedby="writerComparisonRunStatus">Run Test · P1 IKEMaker vs P2 SprMake2</button><button id="writerComparisonJson">Open JSON as Text</button><button id="writerComparisonBuiltIn">Open IKEMaker SFF</button><button id="writerComparisonSprMake2">Open SprMake2 SFF</button><button id="writerComparisonFolder">Reveal Folder</button></div><p id="writerComparisonRunStatus" class="muted" role="status" aria-live="polite"></p></dialog><dialog id="spritePreviewDialog" aria-labelledby="spritePreviewTitle"><div class="row"><b id="spritePreviewTitle">Axis & Crop Preview</b><span class="spacer"></span><button id="spritePreviewApprove" class="primary" hidden>Approve This Suggested Axis</button><button id="spritePreviewClose">Close Without Approval</button></div><canvas id="spritePreviewCanvas" aria-label="Proposed sprite axis and crop preview"></canvas><p id="spritePreviewCaption" class="muted" role="status" aria-live="polite"></p></dialog><script>
-const vscode=acquireVsCodeApi(),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let draft=${json(model.draft)},selected=new Set(),timer=0,busy=false,plan=${json(model.plan)},applyInfo=${json(model.applyState)},savedRuleReview=null,nearestColorReview=null,sourcePage=0,sourceViewMode='list',thumbnailRequestId=0,sourceDrag=null,writerMode=${json(model.writerPreference?.mode || 'ikemaker')};const SOURCE_LIST_PAGE_SIZE=100,SOURCE_GRID_PAGE_SIZE=48,thumbnailCache=new Map();writerPreference.value=writerMode;
+const status=document.getElementById('status'),vscode=acquireVsCodeApi(),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let draft=${json(model.draft)},selected=new Set(),timer=0,busy=false,plan=${json(model.plan)},applyInfo=${json(model.applyState)},savedRuleReview=null,nearestColorReview=null,sourcePage=0,sourceViewMode='list',thumbnailRequestId=0,sourceDrag=null,writerMode=${json(model.writerPreference?.mode || 'ikemaker')};const SOURCE_LIST_PAGE_SIZE=100,SOURCE_GRID_PAGE_SIZE=48,thumbnailCache=new Map();writerPreference.value=writerMode;
 ${creatorSourceActionAvailability.toString()}
 ${creatorNeedsPaletteHandoffAvailability.toString()}
 ${creatorOperationSummary.toString()}
@@ -2069,8 +2154,9 @@ function clearSourceDropMarkers(){for(const card of sources.querySelectorAll('.s
 function moveSourceBlockClient(draggedId,targetId,placement){const present=new Set(draft.sources.map(source=>source.id)),marked=selected.has(draggedId)?new Set([...selected].filter(id=>present.has(id))):new Set([draggedId]);if(!marked.size||marked.has(targetId)||!present.has(targetId))return false;const moved=draft.sources.filter(source=>marked.has(source.id)),remaining=draft.sources.filter(source=>!marked.has(source.id)),targetIndex=remaining.findIndex(source=>source.id===targetId);if(targetIndex<0)return false;remaining.splice(targetIndex+(placement==='after'?1:0),0,...moved);if(remaining.every((source,index)=>source===draft.sources[index]))return false;draft.sources=remaining;selected=new Set(moved.map(source=>source.id));return true}
 function setupSourceDrag(){for(const card of sources.querySelectorAll('.source-card')){if(card.dataset.dragReady==='true')continue;card.dataset.dragReady='true';card.draggable=true;card.addEventListener('dragstart',event=>{if(event.target.closest('input,button,select,textarea')){event.preventDefault();return}const draggedId=card.dataset.source;if(!draggedId)return;sourceDrag={draggedId,placement:'before',targetId:''};card.classList.add('dragging');event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',draggedId)});card.addEventListener('dragover',event=>{if(!sourceDrag)return;event.preventDefault();event.dataTransfer.dropEffect='move';clearSourceDropMarkers();card.classList.add('dragging');const rect=card.getBoundingClientRect(),placement=event.clientY<rect.top+rect.height/2?'before':'after';sourceDrag.targetId=card.dataset.source;sourceDrag.placement=placement;card.classList.add(placement==='before'?'drop-before':'drop-after');const bounds=sources.getBoundingClientRect(),edge=40;if(event.clientY<bounds.top+edge)sources.scrollTop-=14;else if(event.clientY>bounds.bottom-edge)sources.scrollTop+=14});card.addEventListener('drop',event=>{if(!sourceDrag)return;event.preventDefault();const movedCount=selected.has(sourceDrag.draggedId)?selected.size:1,targetName=draft.sources.find(source=>source.id===card.dataset.source)?.name||'target',placement=sourceDrag.placement;const changed=moveSourceBlockClient(sourceDrag.draggedId,card.dataset.source,placement);sourceDrag=null;clearSourceDropMarkers();if(changed){render();sourceSelectionStatus.textContent='Moved '+movedCount+' marked source'+(movedCount===1?'':'s')+' '+placement+' '+targetName;save()}});card.addEventListener('dragend',()=>{sourceDrag=null;clearSourceDropMarkers()})}}
 function localDropPaths(transfer){const paths=[...transfer.files].map(file=>file.path).filter(Boolean),uris=String(transfer.getData('text/uri-list')||'').split(/[\\r\\n]+/).map(value=>value.trim()).filter(value=>value.startsWith('file:///')).map(value=>{try{const decoded=decodeURIComponent(value.slice(8));return /^[A-Za-z]:\\//.test(decoded)?decoded.replace(/\\//g,'\\\\'):''}catch{return''}}).filter(Boolean);return [...new Set([...paths,...uris])]}
-function installDesktopDrop(){const zone=document.createElement('div');zone.id='desktopDropZone';zone.tabIndex=0;zone.setAttribute('role','button');zone.setAttribute('aria-label','Drop supported sprite images or choose any equivalent reviewed source intake');zone.style.cssText='margin:7px 0;padding:12px;border:1px dashed var(--vscode-focusBorder);text-align:center';zone.textContent='Drop PNG/GIF/BMP/PCX/PSD sources or one PNG folder here · Enter opens every equivalent source option';const choose=()=>vscode.postMessage({type:'chooseDesktopIntake'});zone.onclick=choose;zone.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose()}};zone.ondragover=event=>{event.preventDefault();event.dataTransfer.dropEffect='copy';zone.style.background='var(--vscode-list-hoverBackground)'};zone.ondragleave=()=>zone.style.background='';zone.ondrop=event=>{event.preventDefault();zone.style.background='';const paths=localDropPaths(event.dataTransfer);if(!paths.length){status.textContent='Explorer did not expose local paths for this drop. Use the Add source buttons instead.';status.className='error';return}vscode.postMessage({type:'desktopDropPaths',paths})};sourceViewHint.insertAdjacentElement('afterend',zone)}
-addEventListener('message',event=>{const message=event.data||{};if(message.type==='forwardedDesktopDrop'&&Array.isArray(message.paths))vscode.postMessage({type:'desktopDropPaths',paths:message.paths});if(message.type==='forwardedSheetThumbnails'){pull();vscode.postMessage({type:'sheetThumbnails',draft})}});
+const readExplorerFiles=${require('./explorer_file_drop').clientScript('sff')};
+function installDesktopDrop(){const zone=document.createElement('div');zone.id='desktopDropZone';zone.tabIndex=0;zone.setAttribute('role','button');zone.setAttribute('aria-label','Drop supported sprite images or choose any equivalent reviewed source intake');zone.style.cssText='margin:7px 0;padding:12px;border:1px dashed var(--vscode-focusBorder);text-align:center';zone.textContent='Drop PNG files here · Enter opens every source option, including GIF, BMP, PCX, PSD and PNG folders';zone.title='If the drag crosses VS Code tabs or side bars, hold Shift until the pointer is over this page.';const choose=()=>vscode.postMessage({type:'chooseDesktopIntake'});zone.onclick=choose;zone.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose()}};zone.ondragover=event=>{event.preventDefault();event.dataTransfer.dropEffect='copy';zone.style.background='var(--vscode-list-hoverBackground)'};zone.ondragleave=()=>zone.style.background='';zone.ondrop=async event=>{event.preventDefault();zone.style.background='';const paths=localDropPaths(event.dataTransfer);if(!paths.length){const targetPath=draft.target?.path||'';try{vscode.postMessage({type:'desktopDropFiles',targetPath,files:await readExplorerFiles(event.dataTransfer)})}catch(error){status.textContent=error.message;status.className='error'}return}vscode.postMessage({type:'desktopDropPaths',paths})};sourceViewHint.insertAdjacentElement('afterend',zone)}
+addEventListener('message',event=>{const message=event.data||{};if(message.type==='forwardedSheetThumbnails'){pull();vscode.postMessage({type:'sheetThumbnails',draft})}});
 function installLogicalGroupAssignment(){const button=document.createElement('button');button.id='assignLogicalGroup';button.textContent='Review Group Assignment…';button.title='Review exact group,index destinations, collisions, reserved ranges, duplicates, palettes, and AIR references before changing draft overrides';const lane=document.createElement('div');lane.id='logicalGroupDropLane';lane.style.cssText='display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:7px 0;padding:9px;border:1px dashed var(--vscode-focusBorder)';lane.innerHTML='<b>Logical group target</b><label>Group <input id="logicalGroupTarget" type="number" min="0" max="65535" style="width:85px"></label><label>Start index <input id="logicalIndexTarget" type="number" min="0" max="65535" style="width:85px"></label><span class="muted">Drag a source card or marked block here, or use Review Group Assignment.</span>';sourceViewHint.insertAdjacentElement('beforebegin',lane);const groupInput=document.getElementById('logicalGroupTarget'),indexInput=document.getElementById('logicalIndexTarget');groupInput.value=String(draft.configuration.group||0);indexInput.value=String(draft.configuration.startIndex||0);const submit=ids=>{pull();if(!ids.length){status.textContent='Mark one or more sources before assigning a logical group.';status.className='error';return}vscode.postMessage({type:'assignLogicalGroup',draft,sourceIds:ids,targetGroup:Number(groupInput.value),targetIndex:Number(indexInput.value)})};button.onclick=()=>submit([...selected]);copyAxis.insertAdjacentElement('afterend',button);lane.ondragover=event=>{if(!sourceDrag)return;event.preventDefault();event.dataTransfer.dropEffect='move';lane.style.background='var(--vscode-list-hoverBackground)'};lane.ondragleave=()=>lane.style.background='';lane.ondrop=event=>{event.preventDefault();lane.style.background='';if(!sourceDrag)return;const dragged=sourceDrag.draggedId,ids=selected.has(dragged)?[...selected]:[dragged];sourceDrag=null;clearSourceDropMarkers();submit(ids)}}
 let sourceAuditionFrames=[],sourceAuditionIndex=0,sourceAuditionTimer=0;function drawSourceAudition(){const canvas=document.getElementById('sourceAuditionCanvas'),context=canvas.getContext('2d'),frame=sourceAuditionFrames[sourceAuditionIndex];context.clearRect(0,0,canvas.width,canvas.height);context.strokeStyle='#4aa3ff55';context.beginPath();context.moveTo(canvas.width/2,0);context.lineTo(canvas.width/2,canvas.height);context.moveTo(0,canvas.height/2);context.lineTo(canvas.width,canvas.height/2);context.stroke();if(!frame)return;const draw=(item,alpha)=>{if(!item?.image?.complete)return;const scaleX=item.previewWidth/Math.max(1,item.width),scaleY=item.previewHeight/Math.max(1,item.height);context.globalAlpha=alpha;context.imageSmoothingEnabled=false;context.drawImage(item.image,Math.round(canvas.width/2-item.axisX*scaleX),Math.round(canvas.height/2-item.axisY*scaleY),item.previewWidth,item.previewHeight);context.globalAlpha=1};if(document.getElementById('sourceAuditionOnion').checked&&sourceAuditionFrames.length>1)draw(sourceAuditionFrames[(sourceAuditionIndex-1+sourceAuditionFrames.length)%sourceAuditionFrames.length],.28);draw(frame,1);document.getElementById('sourceAuditionStatus').textContent=(sourceAuditionIndex+1)+' / '+sourceAuditionFrames.length+' · '+frame.name+' → '+frame.identity+' · axis '+frame.axisX+','+frame.axisY+' · '+frame.paletteLabel+(frame.issues.length?' · REVIEW: '+frame.issues.join(' '):'')}
 function stopSourceAudition(){clearTimeout(sourceAuditionTimer);sourceAuditionTimer=0;const play=document.getElementById('sourceAuditionPlay');if(play)play.textContent='Play'}function scheduleSourceAudition(){stopSourceAudition();document.getElementById('sourceAuditionPlay').textContent='Pause';const step=()=>{if(!sourceAuditionTimer)return;if(sourceAuditionIndex>=sourceAuditionFrames.length-1&&!document.getElementById('sourceAuditionLoop').checked){stopSourceAudition();return}sourceAuditionIndex=(sourceAuditionIndex+1)%sourceAuditionFrames.length;drawSourceAudition();sourceAuditionTimer=setTimeout(step,Math.max(16,Number(sourceAuditionFrames[sourceAuditionIndex]?.ticks||6)*1000/60))};sourceAuditionTimer=setTimeout(step,Math.max(16,Number(sourceAuditionFrames[sourceAuditionIndex]?.ticks||6)*1000/60))}
@@ -2109,8 +2195,70 @@ globalThis.ikemenIsBusy=()=>busy;globalThis.ikemenCanKeepDraft=()=>true;
 ${launchControlsClientScript()}${require('./viewer_close').clientScript()}
 function syncArchiveVersionControls(){const version=draft.target?.sffVersion||newArchiveVersion.value||'2.1';const trueColorReason=version!=='2.1'?'True Color requires SFF 2.1; SFF 2.0 uses indexed PNG sources.':writerMode==='both'?'Both writers comparison cannot yet validate True Color. Choose IKEMaker or SprMake2 in the shared Writer control.':'Imports complete RGB24 / RGBA32 PNGs and selects True Color for this batch.';addTrueColorFiles.disabled=version!=='2.1'||writerMode==='both';addTrueColorFiles.title=trueColorReason;trueColorIntakeStatus.textContent=trueColorReason;newArchiveVersionField.hidden=!!draft.target;buildV21.hidden=version!=='2.1';buildV20.hidden=version!=='2.0'}newArchiveVersion.addEventListener('change',syncArchiveVersionControls);addEventListener('message',()=>setTimeout(syncArchiveVersionControls,0));syncArchiveVersionControls();</script></body></html>`; }
 
+
+const WORKSHOP_PIXEL_REVIEW=Symbol('reviewed Workshop sprite pixels');
+const workshopReplacementOpenings=new Map();
+
+function workshopReplacementBaseline(){
+  if(!drafts)throw Error('Advanced Creator is unavailable. Keep the paint draft and open Creator when it is ready.');
+  const key=draftKey(workspaceKey()),stored=drafts.read(key),draft=safeDraft(stored||defaultDraft());
+  if(sessions.has(key))throw Error('Close Advanced Creator or finish its current draft before opening a Workshop replacement. Your paint draft stays available.');
+  const neutral=safeDraft(draft.target?bindInvocationTarget(defaultDraft(),draft.target).draft:defaultDraft());
+  if(draft.sources.length||draft.deletedSpriteIdentities.length||draft.replaceSpriteIdentities.length||draft.integrityIssues.length||
+      draft.replacementRuleAcceptances.length||draft.workshopReturns.length||draft.paletteAdaptationAcceptances.length||
+      draft.addedSpritePaletteId!==neutral.addedSpritePaletteId||draft.storedSpritePaletteId!==neutral.storedSpritePaletteId||
+      draft.reviewConflictsOnly!==neutral.reviewConflictsOnly||JSON.stringify(draft.configuration)!==JSON.stringify(neutral.configuration)) {
+    throw Error('Finish or discard the retained Advanced Creator draft before opening a Workshop replacement. Your paint draft stays available.');
+  }
+  return {key,stamp:JSON.stringify(stored??null)};
+}
+
+function assertWorkshopReplacementBaseline(expected) {
+  const actual=workshopReplacementBaseline();
+  if(expected.key!==actual.key||expected.stamp!==actual.stamp)throw Error('Advanced Creator changed while reviewing the painted sprite. Review again.');
+}
+
+async function openWorkshopSpriteReplacement(uri,review) {
+  const key=review.baseline.key;
+  if(workshopReplacementOpenings.has(key))throw Error('Finish the open Workshop sprite replacement first.');
+  workshopReplacementOpenings.set(key,review);
+  try {
+    return await openCreator(uri,{replacePhysicalIndex:review.physicalIndex,replacementSourcePath:review.working,[WORKSHOP_PIXEL_REVIEW]:review});
+  } finally { workshopReplacementOpenings.delete(key); }
+}
+
+// Counts, for this session, the times a command staged changes into a workspace's Creator draft.
+const draftEpochs = new Map();
+const countStaging = (key, draft) => { if (draft.sources.length || draft.deletedSpriteIdentities?.length || draft.replaceSpriteIdentities?.length) draftEpochs.set(key, (draftEpochs.get(key) || 0) + 1); };
+
+// Read-only view of the workspace's one Creator draft and its tab, for the viewer history handoff.
+function creatorHandoffState() {
+  const key = draftKey(workspaceKey()), draft = safeDraft(drafts?.read(key) || defaultDraft()), panel = sessions.get(key) || null;
+  const context = panel?.intakeAirOwnerContext, live = context && draft.target?.path && path.resolve(context.target).toLowerCase() === path.resolve(draft.target.path).toLowerCase();
+  return { panel, target: draft.target?.path || '', ownerDefs: live ? context.owners : [], epoch: draftEpochs.get(key) || 0,
+    stamp: JSON.stringify([draft.sources.map(source => [source.id, source.path]), draft.deletedSpriteIdentities || [], draft.replaceSpriteIdentities || []]),
+    pending: Boolean(draft.sources.length || draft.deletedSpriteIdentities?.length || draft.replaceSpriteIdentities?.length || draft.integrityIssues?.length) };
+}
+
 async function openCreator(uri, request = {}) {
   const root = workspaceKey(), key = draftKey(root);
+  const airDestination = request.airDestination;
+  const workshopReview=request[WORKSHOP_PIXEL_REVIEW];
+  const checkWorkshopReview=()=>{
+    const pending=workshopReplacementOpenings.get(key);
+    if(pending&&pending!==workshopReview)throw Error('Finish the Workshop sprite replacement before opening Advanced Creator.');
+    if(!workshopReview)return;
+    assertWorkshopReplacementBaseline(workshopReview.baseline);
+    workshopReview.assertCurrent();
+    const sourceBytes=readStableBoundedFile(workshopReview.working,16*1024*1024,'Reviewed sprite PNG');
+    const sourceHash=crypto.createHash('sha256').update(sourceBytes).digest('hex');
+    if(sourceHash!==workshopReview.digest)throw Error('The reviewed paint working PNG changed. Review it in Workshop again.');
+  };
+  checkWorkshopReview();
+  const checkAirDestination = () => {
+    if (airDestination && !airDestination.current()) throw new Error('The originating AIR or assigned SFF changed before Creator opened.');
+  };
+  checkAirDestination();
   if (request.creatorQuickIndexReturn) {
     const owner = sessions.get(key);
     if (!owner?.resolveQuickIndexWorkshopReturn) throw Error('The originating Creator window closed. Open the draft and review Quick Index again.');
@@ -2119,9 +2267,11 @@ async function openCreator(uri, request = {}) {
     return owner;
   }
   let recovered = safeDraft(drafts.read(key) || defaultDraft()), invocation = { draft: recovered, changed: false, blocked: false, message: '' }, cancelledReplacement = false;
+  const priorTarget = recovered.target?.path;
   const requestedPath = uri?.fsPath && /\.sff$/i.test(uri.fsPath) ? uri.fsPath : '';
   if (requestedPath) {
     const target = targetFromFile(requestedPath);
+    if(workshopReview&&target.fingerprint.toLowerCase()!==workshopReview.archiveHash)throw Error('The SFF changed before Creator attached the reviewed paint.');
     invocation = request?.adaptPhysicalIndices ? bindPaletteAdaptationInvocation(root, recovered, target, request.adaptPhysicalIndices, request.targetPaletteIndex, null, request.preservePhysicalIndices, request.adaptationBinding)
       : request?.deletePhysicalIndices ? bindDeletionInvocation(recovered, target, request.deletePhysicalIndices)
       : Number.isSafeInteger(Number(request?.duplicatePhysicalIndex)) ? bindDuplicateInvocation(root, recovered, target, Number(request.duplicatePhysicalIndex))
@@ -2140,10 +2290,34 @@ async function openCreator(uri, request = {}) {
           return bound;
         })() : bindInvocationTarget(recovered, target);
   }
+  checkWorkshopReview();
+  if(workshopReview){
+    if(invocation.blocked||!invocation.changed)throw Error(invocation.message||'The reviewed sprite replacement could not be attached.');
+  }
+  if(request.desktopDrop && invocation.blocked){
+    vscode.window.showWarningMessage(invocation.message);
+    return null;
+  }
   recovered = invocation.draft;
   const intakeAirOwnerContext = requestedPath && Array.isArray(request?.intakeAirOwnerDefs) && request.intakeAirOwnerDefs.length
     ? { target: path.resolve(requestedPath), owners: request.intakeAirOwnerDefs.filter(value => typeof value === 'string' && path.isAbsolute(value)) } : null;
   const existing = sessions.get(key);
+  if (airDestination) {
+    if (invocation.blocked) throw new Error(invocation.message);
+    if (existing) {
+      const bound = existing.intakeAirOwnerContext;
+      if (!bound || !sameResolvedPath(priorTarget, requestedPath) ||
+          !sameResolvedPath(bound.target, requestedPath) || bound.owners.length !== 1 ||
+          !sameResolvedPath(bound.owners[0], airDestination.ownerDef)) {
+        throw new Error('Advanced Creator already has a different or unverified target. Finish or close its current draft first.');
+      }
+      checkAirDestination();
+      existing.reveal(undefined, false);
+      return existing;
+    }
+    if (!invocation.changed) throw new Error('Resume the retained Creator draft from Advanced Creator before attaching another AIR owner.');
+    checkAirDestination();
+  }
   if (existing && request?.unmatchedResolution) {
     const active = replacementRuleSessions.get(key); if (!active?.resolveWorkshopReturn) throw new Error('The originating SFF Creator Palette Workshop handoff is no longer active. Reopen the saved-color review.');
     await active.resolveWorkshopReturn(request.unmatchedResolution); existing.reveal(undefined, false); return existing;
@@ -2152,6 +2326,7 @@ async function openCreator(uri, request = {}) {
   if (existing) {
     if (requestedPath) existing.intakeAirOwnerContext = intakeAirOwnerContext;
     if (request?.returnToViewerOnComplete) existing.returnToViewerOnComplete = true;
+    if (request?.refreshDraft || invocation.changed) countStaging(key, recovered);
     if (request?.refreshDraft) {
       replacementRuleSessions.get(key)?.invalidate();
       const staged = await stageDraft(root, recovered);
@@ -2169,10 +2344,17 @@ async function openCreator(uri, request = {}) {
     }
     existing.reveal(undefined, false); return existing;
   }
-  if (invocation.changed) await drafts.stage(key, recovered);
+  if (invocation.changed) {
+    checkWorkshopReview();
+    workshopReview?.retain();
+    await drafts.stage(key,recovered);
+    countStaging(key, recovered);
+  }
   if (invocation.blocked) vscode.window.showWarningMessage(invocation.message);
   const state = applyState(recovered);
   if (recovered.sources.length || recovered.deletedSpriteIdentities.length) await pendingChanges.current().upsert(pendingSeed(root, recovered));
+  checkAirDestination();
+  if (airDestination && sessions.has(key)) throw new Error('Another Advanced Creator opened while attaching this archive. Its draft was left in place.');
   const panel = trackViewerPanel(vscode.window.createWebviewPanel('ikemenSffCreator', 'SFF Creator', preferredViewerColumn(vscode.ViewColumn.Active), { enableScripts: true, retainContextWhenHidden: true }));
   sessions.set(key, panel); panel.intakeAirOwnerContext = intakeAirOwnerContext; panel.returnToViewerOnComplete = request?.returnToViewerOnComplete === true; panel.forwardedSheetSourcePath = request?.sheetSourcePath || ''; panel.pendingSheetThumbnails = request?.openSheetThumbnails === true;
   const initialCreatorHtml = require('./webview_policy').protect(html({ draft: recovered, plan: state.plan || { rows: [], ready: [], conflicts: [], skipped: [], summary: {} }, applyState: { enabled: state.enabled, reason: state.reason }, writerPreference: writerPreference.snapshot() }), panel.webview.cspSource);
@@ -2290,11 +2472,13 @@ async function openCreator(uri, request = {}) {
     if (recoveryStatus) message = [message,recoveryStatus].filter(Boolean).join(' ');
     await panel.webview.postMessage({ type: 'productionLifecycleState', available: Boolean(continuation && continuation.status !== 'no-continuation' && !drift), disabled: ambiguous, drift, action: drift ? 'Review Drift / Detach Lock' : productionLifecycleAction(startupStatus), message: message || (drift ? 'The draft changed after this operation was retained. Continuing is locked. Detach releases only this draft lock; the lifecycle recovery record and project files remain unchanged.' : continuation?.operationId ? `Retained IKEMaker operation ${continuation.operationId.slice(0, 12)}… · ${startupStatus}.` : ''), error: drift || ambiguous });
   };
-  panel.webview.onDidReceiveMessage(message => Promise.resolve().then(async () => {
+  const receiveCreator = (message, assertDrop) => Promise.resolve().then(async () => {
     if (message?.type === 'sffWriterPreferenceReady') {
       panel.creatorReady = true;
       const handled = await writerPreference.handle(message, vscode);
-      if (panel.pendingDesktopDrop?.length) { const paths = panel.pendingDesktopDrop; panel.pendingDesktopDrop = null; await panel.webview.postMessage({ type: 'forwardedDesktopDrop', paths }); }
+      const queued = panel.pendingDesktopDrop;
+      panel.pendingDesktopDrop = null;
+      if (queued) await queued();
       if (panel.pendingSheetThumbnails) { panel.pendingSheetThumbnails = false; await panel.webview.postMessage({ type: 'forwardedSheetThumbnails' }); }
       if (activeLifecyclePresentation) await lifecyclePresentation(activeLifecyclePresentation);
       if (handled) { if (autoBuildSelectedPending) { autoBuildSelectedPending = false; await panel.webview.postMessage({ type: 'autoBuildSelected' }); } return; }
@@ -2748,13 +2932,35 @@ async function openCreator(uri, request = {}) {
       if (!choice) return;
       message.type = choice.type;
     }
+    if (message.type === 'desktopDropFiles') {
+      assertDrop?.();
+      const targetOf = value => value?.target?.path ? path.resolve(value.target.path) : '', before = targetOf(safeDraft(drafts.read(key) || recovered));
+      if (!assertDrop && !(message.targetPath ? before && sameResolvedPath(String(message.targetPath), before) : !before)) throw new Error('The Creator target changed. Drop the files again.');
+      const items = admitDroppedPngs(message.files);
+      const names = items.slice(0, 12).map(item => item.name), many = items.length === 1 ? '' : 's';
+      const answer = assertDrop?.reviewed ? 'Add to Creator' : await vscode.window.showInformationMessage(`Add ${items.length} dropped PNG${many} to SFF Creator?`, { modal: true, detail: [
+        ...names, ...(items.length > names.length ? [`…and ${items.length - names.length} more`] : []), '',
+        `Target: ${before || 'New archive'}`,
+        `VS Code did not share where ${items.length === 1 ? 'this file is' : 'these files are'} stored, so Creator will keep a private copy. Later edits to the original${many} will not be noticed.`,
+        'The SFF is not changed.'
+      ].join('\n') }, 'Add to Creator');
+      assertDrop?.();
+      if (answer !== 'Add to Creator') { await postState(safeDraft(drafts.read(key) || recovered), 'Drop cancelled. Nothing was added.'); return; }
+      const current = safeDraft(drafts.read(key) || recovered);
+      if (panelDisposed || targetOf(current) !== before) throw new Error('The Creator target changed. Drop the files again.');
+      const additions = retainDroppedPngs(items);
+      mergeCreatorSources(current, additions);
+      await postState(current, `Added ${additions.length} dropped PNG source(s) to the retained Creator draft from private copies. No SFF was changed.`); return;
+    }
     if (message.type === 'desktopDropPaths') {
+      assertDrop?.();
       const paths = Array.isArray(message.paths) ? message.paths.filter(value => typeof value === 'string').slice(0, 513) : [];
       if (!paths.length) throw new Error('No local Explorer paths were available from this drop. Use Add PNG Files or Add PNG Folder instead.');
       const prepared = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Reviewing ${paths.length} dropped image source${paths.length === 1 ? '' : 's'}`, cancellable: true }, async (progress, token) => {
         let prior = 0;
         return prepareDesktopDropAsync({ surface: DROP_SURFACES.SFF, generation: ++desktopDropGeneration, sessionNonce: crypto.randomUUID(), paths, inspectImage: inspectImageDimensions, isCancelled: () => token.isCancellationRequested, onProgress: state => { const percent = state.total ? Math.floor(state.completed / state.total * 100) : 0; progress.report({ increment: Math.max(0, percent - prior), message: state.path ? path.basename(state.path) : 'Validated' }); prior = percent; } });
       });
+      assertDrop?.();
       if (prepared.admission.status === 'cancelled') { await postState(safeDraft(drafts.read(key) || recovered), 'Desktop drop intake cancelled; no Creator draft rows or files were changed.'); return; }
       if (prepared.admission.rejected.length) {
         const reasons = [...new Set(prepared.admission.rejected.flatMap(row => row.reasons))].join(', ');
@@ -2768,6 +2974,7 @@ async function openCreator(uri, request = {}) {
           { label: 'Selected folder only', description: 'Import PNG files directly inside this folder; subfolders remain untouched.', recursive: false },
           { label: 'Include subfolders', description: 'Import contained PNG files recursively in deterministic natural path order.', recursive: true }
         ], { title: 'Dropped PNG folder scope', placeHolder: 'Symbolic links and junctions inside the folder are never followed.' });
+        assertDrop?.();
         if (!scope) { await postState(safeDraft(drafts.read(key) || recovered), 'Dropped folder intake cancelled; the Creator draft was unchanged.'); return; }
         const scan = scanPngFolder(records[0].canonicalPath, { recursive: scope.recursive });
         if (!scan.files.length) { await postState(safeDraft(drafts.read(key) || recovered), 'The dropped folder contains no PNG sources in the reviewed scope.'); return; }
@@ -2776,7 +2983,14 @@ async function openCreator(uri, request = {}) {
       }
       const formats = new Set(records.map(record => record.format));
       if (formats.size === 1 && formats.has('png')) {
-        const current = safeDraft(drafts.read(key) || recovered), additions = records.map(record => sourceFromFile(record.canonicalPath)); mergeCreatorSources(current, additions);
+        const additions = records.map(record => {
+          const bytes=readStableBoundedFile(record.canonicalPath,record.byteLength,'Dropped PNG');
+          if(crypto.createHash('sha256').update(bytes).digest('hex')!==record.byteHash)
+            throw Error('The dropped PNG changed during admission. Drop it again.');
+          return sourceFromFile(record.canonicalPath,{},bytes);
+        });
+        const current = safeDraft(drafts.read(key) || recovered);
+        mergeCreatorSources(current, additions);
         await postState(current, `Added ${additions.length} dropped PNG source(s) to the retained Creator draft. No SFF was changed.`); return;
       }
       if (formats.size === 1 && formats.has('gif') && records.length === 1) { message.type = 'addGif'; message.droppedPath = records[0].canonicalPath; }
@@ -3439,7 +3653,19 @@ async function openCreator(uri, request = {}) {
       vscode.window.showInformationMessage(`SFF safely updated after candidate validation: ${result.build.outputSff}` + (direct.message || '')); return;
     }
     if (message.type === 'apply') { const staged = await stageDraft(root, message.draft); const result = await pendingChanges.current().execute(staged.entry.id, 'apply'); if (result?.resolved) { invalidateSavedRules(defaultDraft()); await panel.webview.postMessage({ type: 'state', draft: defaultDraft(), plan: { rows: [], ready: [], conflicts: [], skipped: [] }, applyState: { enabled: false, reason: 'Choose at least one PNG source.' }, savedRuleReview: null, nearestColorReview: null, message: `Reviewed package ready: ${result.packageRoot}` }); } }
-  }).catch(error => { vscode.window.showErrorMessage(error.message); return panel.webview.postMessage({ type: 'error', message: error.message }); }));
+  }).catch(error => { vscode.window.showErrorMessage(error.message); return panel.webview.postMessage({ type: 'error', message: error.message }); });
+  panel.webview.onDidReceiveMessage(message => receiveCreator(message));
+  // Keep archive identity and the pending desktop request on the host.
+  panel.queueSpriteDrop = (binding, paths, current, files = [], reviewed = false) => {
+    if(panel.pendingDesktopDrop)throw Error('Wait for the previous drop to open in Creator.');
+    const check = require('./sff_drop_binding').guard(binding,()=>drafts.read(key),
+      ()=>!panelDisposed && sessions.get(key)===panel && current());
+    // The Browser already asked about this exact file list and archive.
+    check.reviewed = reviewed;
+    const run = ()=>receiveCreator(paths.length ? { type:'desktopDropPaths', paths } : { type:'desktopDropFiles', files },check);
+    if(panel.creatorReady)return run();
+    panel.pendingDesktopDrop=run;
+  };
   // Install host message handlers before loading scripts that announce client readiness.
   panel.webview.html = initialCreatorHtml;
   panel.onDidDispose(() => { panelDisposed = true; writerAttachment.dispose(); ruleAuthority.revoke(); paletteAdaptationAuthority.revoke(); if (sessions.get(key) === panel) sessions.delete(key); if (replacementRuleSessions.get(key)?.invalidate === invalidateSavedRules) replacementRuleSessions.delete(key); });
@@ -3454,13 +3680,15 @@ async function openCreator(uri, request = {}) {
   return panel;
 }
 
-async function forwardDesktopDrop(uri, paths) {
+async function forwardDesktopDrop(uri, paths, {sourceFingerprint,isCurrent=()=>true,files=[],reviewed=false}={}) {
   const safePaths = Array.isArray(paths) ? paths.filter(value => typeof value === 'string').slice(0, 513) : [];
-  if (!safePaths.length) return null;
-  const panel = await openCreator(uri);
-  if (!panel) return null;
-  if (panel.creatorReady) await panel.webview.postMessage({ type: 'forwardedDesktopDrop', paths: safePaths });
-  else panel.pendingDesktopDrop = [...(panel.pendingDesktopDrop || []), ...safePaths].slice(0, 513);
+  if (!safePaths.length && !files.length) return null;
+  const binding=require('./sff_drop_binding').capture(uri?.fsPath);
+  if(!isCurrent() || (sourceFingerprint && sourceFingerprint!==binding.fingerprint))
+    throw Error('The source Browser changed. Refresh it before dropping files.');
+  const panel=await openCreator(uri,{desktopDrop:true});
+  if(!panel)return null;
+  await panel.queueSpriteDrop(binding,safePaths,isCurrent,files,reviewed);
   return panel;
 }
 
@@ -3513,4 +3741,4 @@ function register(context) {
   context.subscriptions.push(owner, vscode.commands.registerCommand('sff.openCreator', openCreator));
 }
 
-module.exports = { configureTrueColorIntake, COMMAND, OWNER, DRAFT_STORE, defaultDraft, safeDraft, creatorSourceActionAvailability, creatorNeedsPaletteHandoffAvailability, readStableBoundedFile, readWriterComparisonReport, writerRunBindingMatches, openPaletteWorkshopAfterFreshCheck, serializeCreatorPlan, parseCreatorPlan, importSprMake2Manifest, importSprMake2Definition, importSprMake2Recipe, scanPngFolder, persistFolderSources, mergeCreatorSources, relinkCreatorSource, draftToPlan, duplicateGroupAnalysis, imagePaletteAllocation, applyState, spriteAxisPreviewPayload, sourceThumbnailPayload, sourceAuditionPayload, targetAxisReference, targetAxisReferenceIssue, manifestRows, creatorAxisEvidenceArtifact, prepareReviewedPaletteDecisionSources, createReviewedPackage, buildCompactIntakeNow, publishDualTestBuild, cleanupTemporaryTestPackage, compactIntakeBaseDraft, compactIntakeConfiguration, applyReviewedSheetIdentities, writtenSheetEntries, recordWrittenSheetEntries, retainGuidedSources, stageReviewedSheetBatch, stageCompactIntake, html, register, openCreator, forwardDesktopDrop, sourceFromFile, targetFromFile, bindInvocationTarget, bindDeletionInvocation, bindDuplicateInvocation, bindReplacementInvocation, saveVerifiedCreatorCopy, createReviewedTruecolorCopy, paletteAdaptationInvocationBinding, bindPaletteAdaptationInvocation, prepareMarkedPaletteRemap, describeMarkedPaletteRemap };
+module.exports = { creatorHandoffState, admitDroppedPngs, retainDroppedPngs, workshopReplacementBaseline, assertWorkshopReplacementBaseline, openWorkshopSpriteReplacement, configureTrueColorIntake, COMMAND, OWNER, DRAFT_STORE, defaultDraft, safeDraft, creatorSourceActionAvailability, creatorNeedsPaletteHandoffAvailability, readStableBoundedFile, readWriterComparisonReport, writerRunBindingMatches, openPaletteWorkshopAfterFreshCheck, serializeCreatorPlan, parseCreatorPlan, importSprMake2Manifest, importSprMake2Definition, importSprMake2Recipe, scanPngFolder, persistFolderSources, mergeCreatorSources, relinkCreatorSource, draftToPlan, duplicateGroupAnalysis, imagePaletteAllocation, applyState, spriteAxisPreviewPayload, sourceThumbnailPayload, sourceAuditionPayload, targetAxisReference, targetAxisReferenceIssue, manifestRows, creatorAxisEvidenceArtifact, prepareReviewedPaletteDecisionSources, createReviewedPackage, buildCompactIntakeNow, publishDualTestBuild, cleanupTemporaryTestPackage, compactIntakeBaseDraft, compactIntakeConfiguration, applyReviewedSheetIdentities, writtenSheetEntries, recordWrittenSheetEntries, retainGuidedSources, stageReviewedSheetBatch, stageCompactIntake, html, register, openCreator, forwardDesktopDrop, sourceFromFile, targetFromFile, bindInvocationTarget, bindDeletionInvocation, bindDuplicateInvocation, bindReplacementInvocation, saveVerifiedCreatorCopy, createReviewedTruecolorCopy, paletteAdaptationInvocationBinding, bindPaletteAdaptationInvocation, prepareMarkedPaletteRemap, describeMarkedPaletteRemap };

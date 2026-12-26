@@ -8,8 +8,9 @@
     { "scope": "screenpack", "prefixes": ["ikemen.ui.", "ikemen.menuModes."] }
   ],
   "sharedCommands": [
+    "ikemen.video.openConversion",
     "ikemen.switchSuite", "ikemen.openIKeMeter", "ikemen.configureIKeMeter", "ikemen.closeIKeMeter",
-    "ikemen.openHome", "ikemen.changeMode", "ikemen.help.open", "ikemen.docs.openOffline", "ikemen.docs.updateOffline",
+    "ikemen.openHome", "ikemen.engineTarget.choose", "ikemen.help.open", "ikemen.docs.openOffline", "ikemen.docs.updateOffline",
     "ikemen.showVersion", "ikemen.showPlatformCapabilities", "ikemen.openExtensionSettings", "ikemen.openTools",
     "ikemen.launchGame", "ikemen.launchMirrorCurrent", "ikemen.launchTrainingCurrent", "ikemen.launchTrainingConfigured",
     "ikemen.productionWorkflow.open", "ikemen.projectManager.open", "ikemen.testSessions.open", "ikemen.mutations.openHistory",

@@ -131,7 +131,8 @@ function bufferWithPaletteReplacement(archive, paletteIndex, candidate) {
 }
 
 function bufferWithPaletteRgbaReplacement(archive, paletteIndex, candidate) {
-  if (require('./sff_reader').friendlyVersion(archive.header.version) !== '2.1') throw new Error('Saving palette alpha requires SFF 2.1. SFF 2.0 stores a reserved fourth byte; use RGB edits there.');
+  const alphaVersionProfile = require('./sff_version_profile').classifySffVersion(archive);
+  if (alphaVersionProfile.ambiguous || alphaVersionProfile.version !== '2.1') throw new Error('Saving palette alpha requires an unambiguous SFF 2.1 archive. SFF 2.0 stores a reserved fourth byte; use RGB edits there.');
   const plan = paletteReplacementPlan(archive, paletteIndex, candidate), before = paletteRgba(archive, paletteIndex);
   plan.changedIndices = plan.colors.map((color, index) => color.some((value, channel) => value !== before[index][channel]) ? index : -1).filter(index => index >= 0);
   if (plan.changedIndices.some(index => index >= plan.palette.colors)) throw new Error('An RGBA change falls outside the stored palette.');

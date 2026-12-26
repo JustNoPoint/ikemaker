@@ -137,15 +137,51 @@ async function runSprMaker(build, outputDirectory, outputSff, root) {
   guard.complete(); await vscode.window.showInformationMessage(`Assembled SFF created: ${outputSff}`);
 }
 
+const hashArchiveBytes = archive => crypto.createHash('sha256').update(archive.buffer).digest('hex');
+
+function samePhysicalArchive(base, source) {
+  const identity = require('./viewer_character_owner_choice').identity;
+  if (identity(base) === identity(source)) return true;
+  const left = fs.statSync(base, { bigint: true }), right = fs.statSync(source, { bigint: true });
+  return left.ino !== 0n && left.dev === right.dev && left.ino === right.ino;
+}
+
 async function openSffAssembly(uri, options = {}) {
+  const bound = options?.boundBase;
+  if (bound && (options.preset || options.transferSeed || typeof uri?.fsPath !== 'string' ||
+      !path.isAbsolute(uri.fsPath) || !validDigest(bound.sourceFingerprint) ||
+      typeof bound.assertCurrent !== 'function' || typeof bound.checkDraft !== 'function'))
+    throw new Error('Two-SFF assembly needs an exact ordinary Sprite Browser destination.');
+  if (bound) bound.assertCurrent();
   let reference = options?.preset ? validReference(options.reference) : null;
   if (options?.preset && !reference) return;
-  let baseFile = reference?.baseFile || (/\.sff$/i.test(uri?.fsPath || '') && fs.existsSync(uri.fsPath) ? uri.fsPath : await chooseSff('Choose the destination or template SFF'));
+  const baseFile = bound ? path.resolve(uri.fsPath) : reference?.baseFile ||
+    (/\.sff$/i.test(uri?.fsPath || '') && fs.existsSync(uri.fsPath) ? uri.fsPath : await chooseSff('Choose the destination or template SFF'));
   if (!baseFile) return;
-  let sourceFile = reference?.sourceFile || await chooseSff('Choose the source SFF'); if (!sourceFile) return;
-  reference ||= assemblyReference(baseFile, sourceFile); if (!reference) return;
+  const sourceFile = reference?.sourceFile || await chooseSff('Choose the source SFF');
+  if (!sourceFile) return;
+  if (bound) {
+    bound.assertCurrent();
+    const { fileStamp } = require('./sff_workspace_destinations');
+    const sourceStamp = fileStamp(sourceFile);
+    if (!sourceStamp) throw new Error('The selected source SFF is unavailable. Choose it again.');
+    if (samePhysicalArchive(baseFile, sourceFile)) throw new Error('Choose a second SFF archive distinct from the destination.');
+    reference = assemblyReference(baseFile, sourceFile);
+    if (reference?.baseHash !== bound.sourceFingerprint)
+      throw new Error('The bound destination or selected source SFF is no longer available. Refresh and choose the pair again.');
+    await bound.checkDraft();
+    if (fileStamp(sourceFile) !== sourceStamp || !validReference(reference))
+      throw new Error('An SFF in the selected assembly pair changed. Choose the pair again.');
+  } else {
+    reference ||= assemblyReference(baseFile, sourceFile);
+    if (!reference) return;
+  }
   const base = readSff(baseFile), source = readSff(sourceFile), transferSeed = options?.transferSeed ? validateSffTransferAssemblySeed({ seed: options.transferSeed, reference, sourceArchive: source, destinationArchive: base }) : null, transferAnalysis = transferSeed ? analyzeSffTransferConflicts({ seed: transferSeed, sourceArchive: source, destinationArchive: base }) : null;
-  if (sessions.has(reference.identity)) { const existing = sessions.get(reference.identity); if (!validReference(reference)) return; if (transferSeed) { existing.transferGeneration++; existing.transferSeed = transferSeed; existing.transferAnalysis = transferAnalysis; existing.transferDecisions = null; existing.transferResolution = null; existing.panel.webview.postMessage({ type: 'assemblyTransferSeedOffered', seed: transferSeed, analysis: transferAnalysis }); } existing.panel.reveal(undefined, false); return existing.panel; }
+  if (bound && (hashArchiveBytes(base) !== reference.baseHash || hashArchiveBytes(source) !== reference.sourceHash))
+    throw new Error('An SFF in the selected assembly pair changed while loading. Choose the pair again.');
+  if (sessions.has(reference.identity)) { const existing = sessions.get(reference.identity); if (!validReference(reference)) return;
+    if (bound && existing.transferSeed) throw new Error('Finish the reviewed Transfer for this exact pair before opening ordinary Two-SFF assembly.');
+    if (transferSeed) { existing.transferGeneration++; existing.transferSeed = transferSeed; existing.transferAnalysis = transferAnalysis; existing.transferDecisions = null; existing.transferResolution = null; existing.panel.webview.postMessage({ type: 'assemblyTransferSeedOffered', seed: transferSeed, analysis: transferAnalysis }); } existing.panel.reveal(undefined, false); return existing.panel; }
   const recoveredDraft = safeAssemblyDraft(formDrafts.read(`sff-assembly:${reference.identity}`), base, source), model = { base: compact(base), source: compact(source), reference, recoveredDraft, transferSeed, transferAnalysis }, seed = baseFile;
   const owner = { panel: null, base, source, reference, transferSeed, transferAnalysis, transferDecisions: null, transferResolution: null, busy: 0, disposed: false, exclusive: false, generation: 1, transferGeneration: transferSeed ? 1 : 0, storedRevision: 0, pendingDrafts: 0, draftQueue: Promise.resolve(), thumbCache: new Map() };
   const panel = owner.panel = trackViewerPanel(vscode.window.createWebviewPanel('ikemenSffAssembly', `SFF Assembly · ${path.basename(baseFile)}`, preferredViewerColumn(vscode.ViewColumn.Active), { enableScripts: true, retainContextWhenHidden: true }));
@@ -197,6 +233,8 @@ async function openSffAssembly(uri, options = {}) {
       if (message.type === 'applyAssemblyTransfer') {
         await runExclusive('Prepare and apply the reviewed Transfer', async () => {
           if (!owner.transferSeed || !owner.transferDecisions || !owner.transferResolution?.readyForApply) throw new Error('Review and resolve every Transfer decision before preparing Apply.');
+          const allowed = () => require('./sff_transfer_version_gate').assertTransferFiles(sourceFile, baseFile, owner.transferResolution.items);
+          allowed();
           const identity = transferIdentity(owner.transferSeed), transferGeneration = owner.transferGeneration, generation = owner.generation;
           if (identity !== message.transferIdentity) throw new Error('The reviewed Transfer selection changed.');
           const current = () => !owner.disposed && owner.generation === generation && owner.transferGeneration === transferGeneration && transferIdentity(owner.transferSeed) === identity && Boolean(validReference(reference));
@@ -214,7 +252,7 @@ async function openSffAssembly(uri, options = {}) {
           const execution = await vscode.commands.executeCommand('sff.transfer.beginAssemblyExecution', projected.resolution.requestIdentity);
           if (!execution?.token) throw new Error('The current Transfer review could not be bound before execution. No candidate was built or adopted.');
           try {
-          const result = await require('./sff_commands').executeGeneratedBuild(prepared.generated, { confirmAdoption: async ({ impact, validation, candidateHash }) => { if (!current()) return false; const answer = await vscode.window.showWarningMessage(`Adopt the verified SFF Transfer candidate?`, { modal: true, detail: `Target: ${baseFile}\nCandidate: ${candidateHash}\nValidation: ${validation?.strict?.status || validation?.status || 'passed'}\nImpact: ${JSON.stringify(impact)}\nPrivate temporary recovery is retained on failure or interruption and removed after verified completion. No permanent backup is kept automatically; use Make Backup separately if wanted. Binary adoption is not native text Undo.` }, 'Adopt verified candidate'); return answer === 'Adopt verified candidate' && current(); } });
+          const result = await require('./sff_commands').executeGeneratedBuild(prepared.generated, { confirmAdoption: async ({ impact, validation, candidateHash }) => { if (!current()) return false; allowed(); const answer = await vscode.window.showWarningMessage(`Adopt the verified SFF Transfer candidate?`, { modal: true, detail: `Target: ${baseFile}\nCandidate: ${candidateHash}\nValidation: ${validation?.strict?.status || validation?.status || 'passed'}\nImpact: ${JSON.stringify(impact)}\nPrivate temporary recovery is retained on failure or interruption and removed after verified completion. No permanent backup is kept automatically; use Make Backup separately if wanted. Binary adoption is not native text Undo.` }, 'Adopt verified candidate'); if (answer !== 'Adopt verified candidate' || !current()) return false; allowed(); return true; } });
           if (result.cancelled) { if (!owner.disposed) vscode.window.showInformationMessage('Verified Transfer candidate retained without changing the active SFF.'); return 'Verified candidate retained without adoption.'; }
           const resolution = projected.resolution, validated = projected.validated, details = resolution.items.map(item => item.action === 'skip' ? { id: item.id, status: 'skipped', message: item.reason || 'Skipped by reviewed decision.' } : { id: item.id, status: item.identityAction === 'replace-existing' ? 'replaced' : 'added', destinationId: item.destinationIdentity, message: `Verified ${item.identityAction}.` }), finalArchive = readSff(baseFile), finalRows = require('./sff_view_organization').snapshot(finalArchive).rows, mappings = resolveAppliedPhysicalMappings({ resolution, validated, specification: prepared.generated.specification, finalRows });
           const recorded = await vscode.commands.executeCommand('sff.transfer.recordAssemblyResult', resolution.requestIdentity, details, mappings, execution.token); if (!recorded) throw new Error('The verified Transfer result could not be attached to its active session. The SFF was adopted safely; reopen Transfer to continue from the execution receipt.');

@@ -19,7 +19,7 @@ function adapt(surfaceId, capabilities = {}, options = {}) {
   const slots = SLOTS.map((slot) => {
     const capability = slot.id === 'actions-search' && !capabilities[slot.actionId] && !capabilities[slot.id]
       ? {enabled:true, dispatch:'command:ikemen.viewer.actionsSearch'}
-      : slot.id === 'restart'
+      : slot.id === 'restart' && options.explicitRestart !== true
       ? { enabled: true, dispatch: 'command:ikemen.restartRunning' }
       : slot.id === 'updates'
       ? { enabled: true, dispatch: 'command:ikemen.updates.checkAll' }

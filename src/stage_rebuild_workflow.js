@@ -19,7 +19,7 @@ async function reviewStageRebuild(owner,pose,env){
  const cancelled=()=>{if(request.cancelled)throw Error('Rebuild cancelled.');};
  const unchangedState=reason=>{if(owner.rebuildRig===previousRig&&previousRig?.directory){const status={...(previousState||{}),...(previousRig.status?.()||{state:previousRig.state||previousState?.state||'closed'})};return {...status,reason:'Existing owned preview was not replaced. '+reason};}return {state:'closed',reason};};
  try{
-  if(!env.trusted())throw Error('Rebuild preview requires a trusted local Windows workspace.');if(env.player())throw Error('Switch to an authoring mode to rebuild a Stage preview.');
+  if(!env.trusted())throw Error('Rebuild preview requires a trusted local Windows workspace.');
   const authority=env.capture();if(!authority)throw Error('Activate the current Stage before rebuilding.');const documents=env.documents(),snapshot=snapshotApi.snapshotStage({root:env.root(),filename:owner.filename,sourceText:env.read(),documents}),model=owner.payload.model,rigApi=env.rigApi||require('./stage_rebuild');
   const content=runtimeContent(snapshot);
   let requested=pose;try{rigApi.retainedPose(model,requested);}catch(error){if(error.code!=='FRACTIONAL_CAMERA')throw error;const answer=await env.confirm('Use integer camera coordinates for this disposable preview?',`Canvas camera ${pose.x}, ${pose.y}. The pinned engine starts only at integer coordinates. Proposed preview ${error.proposal.x}, ${error.proposal.y}; Canvas stays unchanged.`,'Use rounded camera');cancelled();env.assertCurrent(authority);if(answer!=='Use rounded camera')return false;requested=error.proposal;}

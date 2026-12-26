@@ -1,0 +1,120 @@
+{
+  "method": "Independent sequential RAW8 file/header/palette decoding; engine order enumeration was not attempted",
+  "archivePath": "kit-r2/repeated-identities.sff",
+  "archiveSha256": "2dfd3183be8db4d19d6c916b367b6a60bb083ad370697c5d87de7af31092fe06",
+  "spriteCount": 2,
+  "paletteCount": 2,
+  "rows": [
+    {
+      "physicalIndex": 0,
+      "headerOffset": 544,
+      "identity": [
+        3,
+        7
+      ],
+      "dimensions": [
+        1,
+        1
+      ],
+      "axes": [
+        -4,
+        9
+      ],
+      "format": 0,
+      "depth": 8,
+      "indices": [
+        0
+      ],
+      "decodedIndexSha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+      "paletteIndex": 0,
+      "paletteIdentity": [
+        1,
+        1
+      ],
+      "paletteSha256": "ae6a15e21b1bebf345f8998aeb5510ea9a9208d847d8c2da835450ed502e59e8",
+      "rgba": [
+        [
+          0,
+          255,
+          0,
+          0
+        ]
+      ],
+      "expectedPng": "expected/repeated-identities-p00000-g00003-i00007.png",
+      "expectedPngSha256": "198f0ec9b66d71c379cdce51dc351ede9dd3470617324b9cccb6a33ef3180dea"
+    },
+    {
+      "physicalIndex": 1,
+      "headerOffset": 572,
+      "identity": [
+        3,
+        7
+      ],
+      "dimensions": [
+        3,
+        2
+      ],
+      "axes": [
+        12,
+        -6
+      ],
+      "format": 0,
+      "depth": 8,
+      "indices": [
+        0,
+        1,
+        254,
+        255,
+        33,
+        77
+      ],
+      "decodedIndexSha256": "9861d5a58b6c5064d5c8e35191f717b37f8bc59de0a711df4e6eeeb02ce2f3c8",
+      "paletteIndex": 1,
+      "paletteIdentity": [
+        1,
+        2
+      ],
+      "paletteSha256": "9c328e33856621ab5055b3a980fad89d5e496c3eeb7434081a7a7a6675e57ad6",
+      "rgba": [
+        [
+          31,
+          30,
+          31,
+          0
+        ],
+        [
+          38,
+          29,
+          44,
+          255
+        ],
+        [
+          17,
+          32,
+          5,
+          255
+        ],
+        [
+          24,
+          31,
+          18,
+          255
+        ],
+        [
+          6,
+          253,
+          204,
+          255
+        ],
+        [
+          58,
+          209,
+          8,
+          255
+        ]
+      ],
+      "expectedPng": "expected/repeated-identities-p00001-g00003-i00007.png",
+      "expectedPngSha256": "db071e29768fc126f2c3ee4707c64cca2ee84e05f4537923e692cd8004fbef7a"
+    }
+  ]
+}

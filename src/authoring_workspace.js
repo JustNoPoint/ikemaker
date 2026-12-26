@@ -3,7 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
-const { preferredViewerColumn, trackViewerPanel } = require('./viewer_group');
+const { preferredViewerColumn, companionColumn, trackViewerPanel } = require('./viewer_group');
 const contextRegistry = require('./authoring_context_registry');
 const { AuthoringPresentationPreference, NATIVE, INTEGRATED, ASK } = require('./authoring_presentation_preference');
 const { AuthoringViewState } = require('./authoring_view_state');
@@ -1061,13 +1061,17 @@ async function browserContextForSource(uri, hostApi=api) {
   return {...descriptor,root:descriptor.root||path.dirname(document.fileName),files,sourceUri:document.uri.toString(),sourceBinding:descriptor.ownerDef?'assigned-resource':'standalone-source',selection:{uri:document.uri.toString(),filename:document.fileName,line}};
 }
 
-async function openAuthoringBrowser(context = {}, restoredPanel = null, companionColumn = undefined, targetColumn = undefined) {
-  browserRefreshEpoch+=1;browserRefreshProviders.clear();if(browserRefreshTimer){clearTimeout(browserRefreshTimer);browserRefreshTimer=null;}
+async function openAuthoringBrowser(context = {}, restoredPanel = null, companionColumn = undefined, targetColumn = undefined, verifyOpening) {
+  function resetRefresh() {
+    browserRefreshEpoch+=1;browserRefreshProviders.clear();if(browserRefreshTimer){clearTimeout(browserRefreshTimer);browserRefreshTimer=null;}
+  }
+  if (!verifyOpening) resetRefresh();
   const capability=await browserCapability(context);
   const exactCompanionColumn=await settledCodeNavigationColumn(companionColumn);
+  if (verifyOpening) { verifyOpening();resetRefresh(); }
   // Coding Assistance is a separate browser. The Code Navigation group is a
   // fixed header and must never accept auxiliary browser tabs.
-  const assistanceColumn=Number.isInteger(targetColumn)&&targetColumn>0?targetColumn:preferredViewerColumn(api.ViewColumn.Beside,exactCompanionColumn);
+  const assistanceColumn=Number.isInteger(targetColumn)&&targetColumn>0?targetColumn:companionColumn(api.ViewColumn.Beside,exactCompanionColumn);
   if (browserPanel) {
     if(restoredPanel&&restoredPanel!==browserPanel)restoredPanel.dispose();
     browserBoundContext=context;
@@ -1147,7 +1151,17 @@ function registerAuthoringWorkspace(vscode, context, browserProviders = {}) {
     vscode.commands.registerCommand('ikemen.authoringWorkspace.open', (uri) => openPublicCodingViewer(uri)),
     vscode.commands.registerCommand('ikemen.authoringWorkspace.resolvePresentation',(request)=>preference.resolve({requestedPresentation:NATIVE,taskId:'stage-code',sessionId:String(request?.sessionId||'')})),
     vscode.commands.registerCommand('ikemen.authoringWorkspace.choosePresentation', choosePresentation),
-    vscode.commands.registerCommand('ikemen.authoringBrowser.open', async (uri) => {
+    vscode.commands.registerCommand('ikemen.authoringBrowser.open', async (uri, options = {}) => {
+      if (options?.viewerCodeReceipt) {
+        const verify = () => require('./viewer_code_host').resolveCodeNavigation(options.viewerCodeReceipt,uri?.fsPath);
+        const descriptor = verify();
+        const document = await api.workspace.openTextDocument(uri);
+        const exact = require('./viewer_code_host').resolveCodeNavigation(options.viewerCodeReceipt,document.fileName);
+        if (document.isClosed || exact !== descriptor || document.uri.toString() !== uri.toString()) throw Error('The exact connected code file changed.');
+        const sourceUri = document.uri.toString(), line = Math.max(0,Math.min(document.lineCount-1,Number(options.line)||0));
+        return openAuthoringBrowser({ ...descriptor, sourceUri, sourceBinding:'assigned-resource',
+          selection:{ uri:sourceUri, filename:document.fileName, line } }, null, undefined, undefined, verify);
+      }
       const current = contextRegistry.currentContext(), model = contextRegistry.getContextModel(current);
       const source=uri||(!model?api.window.activeTextEditor?.document?.uri:null);
       const exact=source?await browserContextForSource(source):null;
@@ -1193,4 +1207,4 @@ function registerAuthoringWorkspace(vscode, context, browserProviders = {}) {
   );
 }
 
-module.exports = { attachedCodeColumns, browserContextForSource, openBrowserCodingSource, liveBrowserDocuments, VIEW_TYPE, SERIALIZED_STATE_SCHEMA, SERIALIZED_STATE_VERSION, ASSISTANCE_RESTORE_SCHEMA, ASSISTANCE_RESTORE_VERSION, registerAuthoringWorkspace, openCodingViewer, openCharacterCodingSet, openAuthoringBrowser, choosePresentation, toolbarModel, navigationFor, canonicalRegularFiles, normalizedCodingContext, validateCharacterCodingDescriptor, serializedPanelState, parseSerializedPanelState, serializedAssistanceState, parseAssistanceState, recoveryEntries, boundedPersonalDiscoveryPin, attachedLayoutShape, browserSnapshot:()=>browserPanel?{panel:browserPanel}:null };
+module.exports = { browserPersonalExamples, attachedCodeColumns, browserContextForSource, openBrowserCodingSource, liveBrowserDocuments, VIEW_TYPE, SERIALIZED_STATE_SCHEMA, SERIALIZED_STATE_VERSION, ASSISTANCE_RESTORE_SCHEMA, ASSISTANCE_RESTORE_VERSION, registerAuthoringWorkspace, openCodingViewer, openCharacterCodingSet, openAuthoringBrowser, choosePresentation, toolbarModel, navigationFor, canonicalRegularFiles, normalizedCodingContext, validateCharacterCodingDescriptor, serializedPanelState, parseSerializedPanelState, serializedAssistanceState, parseAssistanceState, recoveryEntries, boundedPersonalDiscoveryPin, attachedLayoutShape, browserSnapshot:()=>browserPanel?{panel:browserPanel}:null };

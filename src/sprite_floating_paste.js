@@ -19,24 +19,33 @@ function selectionClipboard(width, height, pixels, channels, selection, colors =
   return {width:bounds.w,height:bounds.h,rgba,indices,mask,colors:colors?colors.map(color=>color.slice()):null};
 }
 
+function exactIndexedPixels(rgba, preferred, colors, mask = null, sourceLabel = 'pasted') {
+  const pixels = new Int16Array(rgba.length / 4).fill(-1), lookup = new Map();
+  for (let index=1;index<colors.length;index++) {
+    const key=colors[index].join(',');
+    if(!lookup.has(key))lookup.set(key,[]);
+    lookup.get(key).push(index);
+  }
+  const missing=new Set(),ambiguous=new Set();
+  for (let pixel=0;pixel<pixels.length;pixel++) if(mask?mask[pixel]:rgba[pixel*4+3]) {
+    const key=Array.from(rgba.subarray(pixel*4,pixel*4+4)).join(','),original=preferred?.[pixel];
+    // Preserve index separation whenever this exact destination slot still matches.
+    if(Number.isInteger(original)&&original>0&&colors[original]?.join(',')===key){pixels[pixel]=original;continue;}
+    const matches=lookup.get(key);
+    if(!matches)missing.add(key);else if(matches.length>1)ambiguous.add(key);else pixels[pixel]=matches[0];
+  }
+  if(ambiguous.size)throw new Error(ambiguous.size+' color(s) match multiple destination palette indexes. Use SFF Creator to review an explicit index mapping; no pixels changed.');
+  if(missing.size)throw new Error(missing.size+' '+sourceLabel+' color(s) are absent from this palette. Use SFF Creator to review palette mapping; no pixels changed.');
+  return pixels;
+}
+
 function convertClipboard(clipboard, kind, colors = null) {
   if (!clipboard || !Number.isInteger(clipboard.width) || !Number.isInteger(clipboard.height) || clipboard.width<1 || clipboard.height<1 || clipboard.width*clipboard.height>1000000 || clipboard.rgba?.length!==clipboard.width*clipboard.height*4) throw new Error('Paste needs an image of at most one million pixels.');
   const count=clipboard.width*clipboard.height;
   if(clipboard.mask&&clipboard.mask.length!==count||clipboard.indices&&clipboard.indices.length!==count)throw new Error('The copied selection does not match its image dimensions.');
   const mask=Uint8Array.from(clipboard.mask||Array.from({length:count},(_,pixel)=>clipboard.rgba[pixel*4+3]?1:0));
   if(kind==='indexed') {
-    const pixels=new Int16Array(count).fill(-1);
-    const lookup=new Map();for(let index=1;index<colors.length;index++){const key=colors[index].join(',');if(!lookup.has(key))lookup.set(key,[]);lookup.get(key).push(index);}
-    const missing=new Set(),ambiguous=new Set();
-    for(let pixel=0;pixel<count;pixel++)if(mask[pixel]) {
-      const key=Array.from(clipboard.rgba.subarray(pixel*4,pixel*4+4)).join(','),original=clipboard.indices?.[pixel];
-      // Preserve index separation whenever this exact destination slot still matches.
-      if(Number.isInteger(original)&&original>0&&colors[original]?.join(',')===key){pixels[pixel]=original;continue;}
-      const matches=lookup.get(key);
-      if(!matches)missing.add(key);else if(matches.length>1)ambiguous.add(key);else pixels[pixel]=matches[0];
-    }
-    if(ambiguous.size)throw new Error(ambiguous.size+' color(s) match multiple destination palette indexes. Use SFF Creator to review an explicit index mapping; no pixels changed.');
-    if(missing.size)throw new Error(missing.size+' pasted color(s) are absent from this palette. Import through SFF Creator to review palette mapping; no pixels changed.');
+    const pixels=exactIndexedPixels(clipboard.rgba,clipboard.indices,colors,mask);
     return {width:clipboard.width,height:clipboard.height,pixels,mask,rgba:Uint8ClampedArray.from(clipboard.rgba),channels:1};
   }
   if(kind==='rgb24'&&Array.from(mask).some((selected,pixel)=>selected&&clipboard.rgba[pixel*4+3]!==255))throw new Error('RGB24 cannot preserve partial pasted alpha. Convert explicitly to RGBA in SFF Creator first.');
@@ -66,7 +75,10 @@ function installFloatingPaste(options) {
   let floating=null,drag=null,epoch=0;
   function colors(){return options.colors?.()||null;}
   function update(){place.disabled=cancel.disabled=!floating;options.redraw();}
+  const colorsOnly=()=>globalThis.document?.body?.dataset?.paletteRoute==='editing';
+  paste.dataset.pixelWrite=place.dataset.pixelWrite=cancel.dataset.pixelWrite='true';
   function start(clipboard){
+    if(colorsOnly()){status.textContent='Pixel paste is available in Color Separation.';return;}
     if(floating){status.textContent='Place or cancel the current paste first.';return;}
     try{floating={...convertClipboard(clipboard,kind,colors()),x:0,y:0};
       const offscreen=document.createElement('canvas');offscreen.width=floating.width;offscreen.height=floating.height;
@@ -76,7 +88,7 @@ function installFloatingPaste(options) {
       status.textContent='Floating paste: drag to position, Enter / Place paste to commit, Escape to cancel. '+(kind==='indexed'?'Placement adds a new paint layer.':'Placement flattens into the truecolor draft.');update();viewport.focus();}
     catch(error){status.textContent=error.message;}
   }
-  function commit(){if(!floating)return;options.commit(floating);floating=null;drag=null;epoch++;status.textContent='Paste placed in the draft. Review Sprite Replacement to write it to the archive.';update();}
+  function commit(){if(!floating||colorsOnly())return;options.commit(floating);floating=null;drag=null;epoch++;status.textContent='Paste placed in the draft. Review Sprite Replacement to write it to the archive.';update();}
   function abort(){floating=null;drag=null;epoch++;status.textContent='Paste cancelled; draft pixels are unchanged.';update();}
   copy.onclick=()=>{try{globalThis.ikemenSpriteClipboard=options.copy?options.copy():selectionClipboard(width,height,options.read(),kind==='indexed'?1:4,options.selection(),colors());status.textContent='Copied visible selection. Paste copied artwork starts a movable preview.';}catch(error){status.textContent=error.message;}};
   paste.onclick=()=>start(globalThis.ikemenSpriteClipboard);place.onclick=commit;cancel.onclick=abort;
@@ -112,5 +124,5 @@ function installFloatingPaste(options) {
   };
 }
 
-function clientScript(){return [selectionClipboard,convertClipboard,pastePixels,installFloatingPaste].map(fn=>fn.toString()).join('\n');}
-module.exports={selectionClipboard,convertClipboard,pastePixels,clientScript};
+function clientScript(){return [selectionClipboard,exactIndexedPixels,convertClipboard,pastePixels,installFloatingPaste].map(fn=>fn.toString()).join('\n');}
+module.exports={selectionClipboard,exactIndexedPixels,convertClipboard,pastePixels,clientScript};

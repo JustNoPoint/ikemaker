@@ -13,6 +13,30 @@ function createPlan(input={}){const colors=input.colors||Array.from({length:256}
 function mapping(planValue){const plan=normalizePlan(planValue),oldToNew=Array(SLOT_COUNT).fill(null),colors=Array.from({length:SLOT_COUNT},()=>[0,0,0,0]);plan.slots.forEach((slot,destination)=>{if(!slot)return;colors[destination]=slot.rgba.slice();if(slot.kind==='source')oldToNew[slot.sourceIndex]=destination});for(const source of plan.usedSourceIndexes)if(oldToNew[source]===null)throw new Error(`Used source index ${source} is not mapped.`);return{oldToNew,colors,mappingHash:semanticHash({oldToNew,colors})}}
 function update(planValue,mutator){const plan=normalizePlan(clone(planValue)),before=semanticHash(plan),next=mutator(plan)||plan;next.revision=plan.revision+1;next.parentRevisionHash=before;return normalizePlan(next)}
 function selectedSources(plan,selection){const sources=Array.isArray(selection)?selection:[selection],selected=[...new Set(sources.map(v=>index(v,'selected source index')))];if(!selected.length)throw new Error('Select at least one source index to move.');return selected}
+function placementSlots(plan, selection, rawDestination) {
+  const sources = [...new Set(selection || [])], destination = Number(rawDestination);
+  if (!sources.length) throw Error('Select at least one source index to place.');
+  if (sources.includes(0)) throw Error('Index 0 is pinned and cannot be moved.');
+  if (!Number.isInteger(destination) || destination < 1 || destination > 255) throw Error('Destination must be an integer from 1 through 255.');
+  const positions = sources.map(source => plan.slots.findIndex(slot => slot?.kind === 'source' && slot.sourceIndex === source)).sort((a,b) => a-b);
+  if (positions[0] < 0) throw Error('A selected source index is missing from the layout.');
+  if (positions.some((value,i) => i && value !== positions[i-1]+1)) throw Error('Select one contiguous block of source indexes.');
+  if (destination + positions.length > 256) throw Error('The selection would extend past index 255.');
+  if (destination === positions[0]) throw Error('The selection is already at that destination.');
+  const targets = positions.map((_,i) => destination+i), moving = new Set(positions), targetSet = new Set(targets);
+  const vacated = positions.filter(position => !targetSet.has(position)), displaced = targets.filter(position => !moving.has(position));
+  const slots = plan.slots.slice();
+  targets.forEach((target,i) => { slots[target] = plan.slots[positions[i]]; });
+  vacated.forEach((position,i) => { slots[position] = plan.slots[displaced[i]]; });
+  for (const group of plan.groups) {
+    const members = group.sourceIndexes.map(source => slots.findIndex(slot => slot?.kind === 'source' && slot.sourceIndex === source));
+    if (members.some((value,i) => i && value !== members[i-1]+1)) throw Error('Placement would split named group ' + group.name + '.');
+  }
+  return slots;
+}
+function placeSelection(planValue, selection, destination) {
+  return update(planValue, plan => { plan.slots = placementSlots(plan, selectedSources(plan,selection), destination); });
+}
 function move(planValue,selection,direction){return update(planValue,plan=>{const sources=selectedSources(plan,selection);if(sources.includes(0))throw new Error('Index 0 is pinned and cannot be moved.');const ordered=sources.map(source=>({source,position:plan.slots.findIndex(slot=>slot?.kind==='source'&&slot.sourceIndex===source)})).sort((a,b)=>a.position-b.position),positions=ordered.map(item=>item.position);if(positions.some(v=>v<0))throw new Error('A selected source index is missing.');if(positions.some((value,i)=>i&&value!==positions[i-1]+1))throw new Error('A multi-index move must be one ordered contiguous block.');const delta=direction==='left'?-1:direction==='right'?1:direction==='up'?-plan.columns:direction==='down'?plan.columns:0;if(!delta)throw new Error('Unknown migration move direction.');const targets=positions.map(v=>v+delta);if(targets.some(v=>v<=0||v>=SLOT_COUNT))throw new Error('The move would leave the 256-slot palette.');if(ordered.length===1){const from=positions[0],to=targets[0],held=plan.slots[to];plan.slots[to]=plan.slots[from];plan.slots[from]=held;return plan}const before=plan.slots.slice(),moving=new Set(positions),targetSet=new Set(targets),vacated=positions.filter(position=>!targetSet.has(position)),displaced=targets.filter(position=>!moving.has(position));targets.forEach((target,i)=>{plan.slots[target]=before[positions[i]]});vacated.forEach((position,i)=>{plan.slots[position]=before[displaced[i]]});return plan})}
 function place(planValue,sourceIndex,destinationIndex){return update(planValue,plan=>{const source=index(sourceIndex,'source index'),destination=index(destinationIndex,'destination index');if(source===0||destination===0)throw new Error('Index 0 is pinned and cannot be moved or replaced.');const from=plan.slots.findIndex(slot=>slot?.kind==='source'&&slot.sourceIndex===source);if(from<0)throw new Error(`Source index ${source} is missing from the migration layout.`);if(from===destination)return plan;const held=plan.slots[destination];plan.slots[destination]=plan.slots[from];plan.slots[from]=held;return plan})}
 function clearReclaimable(plan){for(let i=1;i<SLOT_COUNT;i++){const slot=plan.slots[i];if(slot?.kind==='source'&&plan.reclaimableSourceIndexes.includes(slot.sourceIndex))plan.slots[i]=null}}
@@ -24,4 +48,4 @@ function remapIndices(indices,planValue){const map=mapping(planValue).oldToNew,r
 function duplicateDiagnostics(planValue){const plan=normalizePlan(planValue),byColor=new Map();for(const slot of plan.slots)if(slot?.kind==='source'){const key=slot.rgba.join(',');if(!byColor.has(key))byColor.set(key,[]);byColor.get(key).push(slot.sourceIndex)}return[...byColor].filter(([,indexes])=>indexes.length>1).map(([rgba,indexes])=>({rgba,indexes,message:`RGBA ${rgba} occurs at distinct indexes ${indexes.join(', ')}; identities remain separate.`}))}
 function moveGroup(planValue,groupId,direction){const plan=normalizePlan(planValue),group=plan.groups.find(item=>item.id===String(groupId));if(!group)throw new Error('Named migration group no longer exists.');return move(plan,group.sourceIndexes,direction)}
 function assertAuthority(planValue,authority){const plan=normalizePlan(planValue);if(plan.sourceAuthorityHash!==authority?.authorityHash)throw new Error('Migration revision does not match immutable source authority.');if(!Array.isArray(authority.colors)||authority.colors.length!==256)throw new Error('Migration source authority has no exact 256-entry palette.');for(const slot of plan.slots)if(slot?.kind==='source'){const exact=rgba(authority.colors[slot.sourceIndex],`authority color ${slot.sourceIndex}`);if(slot.rgba.some((value,i)=>value!==exact[i]))throw new Error(`Migration revision altered immutable RGBA evidence for source index ${slot.sourceIndex}.`)}return plan}
-module.exports={SCHEMA,VERSION,SLOT_COUNT,semanticHash,rgba,index,createPlan,normalizePlan,mapping,move,place,moveGroup,insertColor,insertGap,insertRow,remapIndices,duplicateDiagnostics,update,assertAuthority};
+module.exports={SCHEMA,VERSION,SLOT_COUNT,semanticHash,rgba,index,createPlan,normalizePlan,mapping,move,place,placeSelection,placementSlots,moveGroup,insertColor,insertGap,insertRow,remapIndices,duplicateDiagnostics,update,assertAuthority};

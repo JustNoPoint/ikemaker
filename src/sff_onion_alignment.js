@@ -49,7 +49,7 @@ function installOnionAlignment() {
     const option=document.createElement('option');option.value=value;option.textContent=label;registration.append(option);
   }
   registration.value='silhouette';button.before(registration);
-  let request = 0, dialog = null;
+  let request = 0, dialog = null, returnFocus = button;
   const validAxis = input => input.value !== '' && Number.isInteger(Number(input.value)) && Number(input.value) >= -32768 && Number(input.value) <= 32767;
   const sameSprite = (sprite, row, x = row.currentX, y = row.currentY) => sprite && sprite.index === row.index && sprite.group === row.group && sprite.number === row.number && sprite.axisX === x && sprite.axisY === y;
   const loadImage = uri => new Promise((resolve, reject) => {
@@ -60,7 +60,7 @@ function installOnionAlignment() {
   });
   function closeReview(target = dialog) {
     target?.remove();
-    if (target === dialog) { request++; dialog = null; button.focus(); }
+    if (target === dialog) { request++; dialog = null; returnFocus.focus(); }
   }
   function createRow(row, reference, referenceImage, targetImage) {
     const wrap = document.createElement('div');
@@ -100,6 +100,7 @@ function installOnionAlignment() {
       error.textContent = 'Pin an onion reference before aligning selected sprites.'; return;
     }
     if (dirtyAxes.size) { error.textContent = 'Save pending axes before reviewing onion alignment.'; return; }
+    returnFocus = document.activeElement?.id === 'sffCanvasActions' ? document.activeElement : button;
     vscode.postMessage({ type: 'onionAlignment', requestId: ++request, referenceIndex: onionIndex, method: registration.value, indices: selectedIndices.size ? [...selectedIndices] : [selected.index] });
   };
   addEventListener('message', async event => {
@@ -147,7 +148,7 @@ function installOnionAlignment() {
       reviewDialog.showModal(); cancel.focus();
     } catch (failure) {
       reviewDialog?.remove();
-      if (message.requestId === request) { error.textContent = 'Could not preview onion alignment: ' + failure.message; button.focus(); }
+      if (message.requestId === request) { error.textContent = 'Could not preview onion alignment: ' + failure.message; returnFocus.focus(); }
     }
   });
 }

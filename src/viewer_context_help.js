@@ -31,7 +31,8 @@ const HIDING = ':is([data-ikm-presentation="compact"],[data-ikm-presentation="ic
 function style({ shadow = false } = {}) {
   const hiding = shadow ? ':host(' + HIDING + ')' : 'html' + HIDING;
   return [
-    '.ikm-help-trigger{display:none;align-items:center;justify-content:center;box-sizing:border-box;min-width:24px;min-height:24px;margin:0 4px 0 0;padding:0 6px;border:1px solid var(--vscode-button-border,var(--vscode-panel-border,transparent));border-radius:12px;background:var(--vscode-button-secondaryBackground,transparent);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));font:inherit;font-size:12px;line-height:1;cursor:help;vertical-align:middle}',
+    '.ikm-help-trigger{display:none;align-items:center;justify-content:center;box-sizing:border-box;width:max-content;justify-self:start;min-width:24px;min-height:24px;margin:0 4px 0 0;padding:0 6px;border:1px solid var(--vscode-button-border,var(--vscode-panel-border,transparent));border-radius:12px;background:var(--vscode-button-secondaryBackground,transparent);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));font:inherit;font-size:12px;line-height:1;cursor:help;vertical-align:middle}',
+    '[data-ikm-action-labels="named"] .ikm-help-trigger>span::after{content:" Help"}',
     '.ikm-help-trigger:hover{background:var(--vscode-button-secondaryHoverBackground,var(--vscode-list-hoverBackground))}',
     '.ikm-help-trigger:focus-visible{outline:2px solid var(--vscode-focusBorder,#4daafc);outline-offset:2px}',
     '.ikm-help-trigger[aria-expanded="true"]{border-color:var(--vscode-focusBorder,#4daafc)}',
@@ -95,16 +96,12 @@ function install(config, shadow) {
     return '';
   }
 
-  function refusal(el, errorIds) {
+  function refusal(el, errorIds, authored) {
     if (!el.parentNode || el.parentNode.nodeType !== 1) return 'detached';
     if (CONTAINER_TAGS.has(el.tagName)) return 'unsupported-container';
     if ((el.tagName === 'A' && el.hasAttribute('href')) || CONTROL_TAGS.has(el.tagName) || CONTROL_ROLES.has(role(el))) return 'form-control';
     // Read the authored display before applying our own compact-mode hide rule.
-    if ((!el.hasAttribute(A.ready) || checkAuthoredDisplay.has(el)) && typeof globalThis.getComputedStyle === 'function') {
-      removeIfPresent(el, A.ready);
-      const computed = globalThis.getComputedStyle(el);
-      if (computed.display === 'none' || ['hidden', 'collapse'].includes(computed.visibility)) return 'hidden-content';
-    }
+    if (authored.get(el) === false) return 'hidden-content';
     const blocked = unavailable(el, errorIds);
     if (blocked) return blocked;
     if (isLive(el)) return 'live-region';
@@ -133,6 +130,7 @@ function install(config, shadow) {
     const descendants = elements(el);
     if (descendants.some(node => (node.tagName === 'A' && node.hasAttribute('href')) || role(node) === 'link')) return 'disclosure';
     const requested = String(get(el, A.mode) || '').trim().toLowerCase();
+    if (requested === 'popover' && !descendants.length) return 'tooltip';
     if (requested === 'disclosure') return 'disclosure';
     if (text.length > config.longHelpCharacters) return 'disclosure';
     if (requested === 'tooltip') return 'tooltip';
@@ -157,10 +155,19 @@ function install(config, shadow) {
   }
 
   function position(entry) {
-    const trigger = entry.trigger.getBoundingClientRect(), tip = entry.tip.getBoundingClientRect();
-    const width = Number(globalThis.innerWidth) || doc.documentElement.clientWidth || 0;
-    const height = Number(globalThis.innerHeight) || doc.documentElement.clientHeight || 0;
+    // innerWidth and innerHeight include the scrollbars, which paint over the popup. Use the area inside them.
+    const scroller = doc.scrollingElement || doc.documentElement;
+    const inside = (inner, client) => inner && client ? Math.min(inner, client) : inner || client || 0;
+    const width = inside(Number(globalThis.innerWidth), scroller.clientWidth);
+    const height = inside(Number(globalThis.innerHeight), scroller.clientHeight);
     const margin = 8, gap = 6;
+    // Size it before measuring, from the left edge, so an earlier position cannot squeeze it.
+    if (width && height) {
+      entry.tip.style.left = margin + 'px';
+      entry.tip.style.maxWidth = Math.max(0, Math.min(360, width - margin * 2)) + 'px';
+      entry.tip.style.maxHeight = Math.max(0, height - margin * 2) + 'px';
+    }
+    const trigger = entry.trigger.getBoundingClientRect(), tip = entry.tip.getBoundingClientRect();
     const maxLeft = Math.max(margin, width - tip.width - margin);
     const left = Math.min(Math.max(trigger.left, margin), maxLeft);
     let top = trigger.bottom + gap, placement = 'below';
@@ -208,7 +215,7 @@ function install(config, shadow) {
     trigger.setAttribute('aria-label', labelFor(el));
     const glyph = doc.createElement('span');
     glyph.setAttribute('aria-hidden', 'true');
-    glyph.textContent = '?';
+    glyph.textContent = '\u24d8';
     trigger.appendChild(glyph);
     entry.trigger = trigger;
     if (kind === 'tooltip') {
@@ -250,9 +257,23 @@ function install(config, shadow) {
     if (entry.assignedId && get(entry.prose, 'id') === entry.assignedId) entry.prose.removeAttribute('id');
   }
 
-  function ensure(el, errorIds) {
+  // Reading a style after changing the page makes the browser recalculate it. Clear every mark first, then read them all,
+  // so one refresh costs one recalculation instead of one per help text.
+  function readAuthored(proses) {
+    const authored = new Map();
+    if (typeof globalThis.getComputedStyle !== 'function') return authored;
+    const unread = proses.filter(el => !el.hasAttribute(A.ready) || checkAuthoredDisplay.has(el));
+    for (const el of unread) removeIfPresent(el, A.ready);
+    for (const el of unread) {
+      const computed = globalThis.getComputedStyle(el);
+      authored.set(el, !(computed.display === 'none' || ['hidden', 'collapse'].includes(computed.visibility)));
+    }
+    return authored;
+  }
+
+  function ensure(el, errorIds, authored) {
     let entry = entries.get(el);
-    const reason = refusal(el, errorIds);
+    const reason = refusal(el, errorIds, authored);
     if (reason) {
       if (entry) teardown(entry);
       removeIfPresent(el, A.ready);
@@ -280,7 +301,8 @@ function install(config, shadow) {
       for (const id of (get(owner, 'aria-errormessage') || '').trim().split(/\s+/)) if (id) errorIds.add(id);
     }
     for (const entry of [...entries.values()]) if (!entry.prose.isConnected || !entry.prose.hasAttribute(A.help)) teardown(entry);
-    for (const el of tree.querySelectorAll('[' + A.help + ']')) ensure(el, errorIds);
+    const proses = [...tree.querySelectorAll('[' + A.help + ']')], authored = readAuthored(proses);
+    for (const el of proses) ensure(el, errorIds, authored);
     checkAuthoredDisplay.clear();
   }
 

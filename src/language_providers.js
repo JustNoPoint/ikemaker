@@ -4,8 +4,11 @@ const { createHash } = require('crypto');
 const triggerCatalog = require('./live_coding_catalog').triggers;
 const {argumentSlot,argumentSummary}=require('./trigger_argument_model');
 const {luaCatalogFor,luaApiSignatureHelp}=require('./lua_target_catalog');
+const speech=require('./speech_text_assistance'),motif=require('./motif_presentation_catalog');
+const conditions = require('./zss_condition_choices');
 const { completionModels, hoverModel, luaCompletionModels, luaHoverModel } = require('./language_intelligence');
 const { commandReferenceAtPosition } = require('./command_reference_model');
+const { commandStepLayout, inputBasis } = require('./command_movelist_model');
 const { functionCallAtPosition, functionCallAtDocumentPosition, functionDefinitions, symbolAt, referencesFor: symbolReferencesFor, definitionsFor: symbolDefinitionsFor } = require('./zss_navigation');
 const { assetReferenceContext, sharedAssetSource } = require('./zss_asset_catalog');
 const { stateDestinationContext, stateSymbolAt } = require('./state_transfer_model');
@@ -20,7 +23,7 @@ function sourceFingerprint(document){return createHash('sha256').update(String(d
 function boundedFunctionCallContext(document,position,capabilities={}){
   const source=String(document.getText()||''),allLines=source.split(/\r?\n/),targetLine=Math.max(0,Math.min(Number(position.line)||0,allLines.length-1));let startLine=Math.max(0,targetLine-255),windowLines=allLines.slice(startLine,targetLine+1),windowText=windowLines.join('\n');
   while(windowText.length>65536&&startLine<targetLine){windowLines.shift();startLine+=1;windowText=windowLines.join('\n');}
-  const version=Number.isInteger(document.version)?document.version:null,key=version===null?'':`${String(document.uri?.toString?.()||document.fileName||'document')}\0${version}\0${targetLine}\0${position.character}\0${capabilityFingerprint(capabilities)}`;
+  const version=Number.isInteger(document.version)?document.version:null,key=version===null?'':`${String(document.uri?.toString?.()||document.fileName||'document')}\0${version}\0${targetLine}\0${position.character}\0${capabilityFingerprint(capabilities)}\0${createHash('sha256').update(windowText,'utf16le').digest('hex')}`;
   if(key&&functionCallContextCache.has(key))return functionCallContextCache.get(key);
   const call=functionCallAtDocumentPosition(windowText,targetLine-startLine,position.character),result=call?{...call,line:call.line+startLine}:null;
   if(key){functionCallContextCache.set(key,result);while(functionCallContextCache.size>FUNCTION_CALL_CONTEXT_CACHE_LIMIT)functionCallContextCache.delete(functionCallContextCache.keys().next().value);}
@@ -37,11 +40,27 @@ function experienceFor(vscode, document) {
     .get(`experience.${domainFor(document)}`, 'learning');
 }
 
+function withTargetLabel(model, snapshot) {
+  if (!model || model.documentationLabel) return model;
+  const t = snapshot && snapshot.target;
+  let label = 'IKeMaker language reference.';
+  if (t && t.engine === 'IKEMEN GO' && !t.customFork) {
+    if (t.channel === 'nightly' && typeof t.commit === 'string' && /^[0-9a-f]{40}$/.test(t.commit)) {
+      label = 'Selected target · IKEMEN GO Nightly (' + t.commit.slice(0, 7) + ').';
+    } else if (t.channel === 'stable' && t.commit === '81c6da71d689625e20db79586815b695da00dd6d') {
+      label = 'Selected target · IKEMEN GO 1.0.0.';
+    }
+  }
+  return { ...model, documentationLabel: label };
+}
+
 function markdown(vscode, model) {
   const value = new vscode.MarkdownString(undefined, true);
   value.isTrusted = false;
-  value.appendMarkdown(`### ${model.title}\n\n`);
-  if (model.summary) value.appendMarkdown(`${model.summary}\n\n`);
+  // Text tokens such as <cue:name> would otherwise be read as HTML and disappear.
+  const visible = source => String(source).replace(/(?<!`)<[a-z][\w.=]*(?::[^<>\n`]*|=[^<>\n`]*)?>/gi, '`$&`');
+  value.appendMarkdown(`### ${visible(model.title)}\n\n`);
+  if (model.summary) value.appendMarkdown(`${visible(model.summary)}\n\n`);
   if (model.explanation) value.appendMarkdown(`**Learning note:** ${model.explanation}\n\n`);
   value.appendMarkdown(model.documentationLabel || 'Bundled IKEMEN 1.0 documentation.');
   if (model.url) value.appendMarkdown(` [Official online reference](${model.url})`);
@@ -101,6 +120,9 @@ function commandReferenceHover(vscode, reference, catalog) {
   content.appendMarkdown(`${definitions.length} exact native definition${definitions.length === 1 ? '' : 's'} in the resolved character catalog.\n\n`);
   for (const definition of definitions){content.appendMarkdown(`- \`${clean(definition.command || '(empty)')}\` — ${definition.time}f total, ${definition.stepTime}f step window · ${clean(String(definition.file || '').split(/[\\/]/).pop())}:${definition.line + 1}\n`);if(definition.documentation)content.appendMarkdown(`  - Authored documentation: ${clean(definition.documentation)}\n`);}
   content.appendMarkdown('\nIKEMaker does not merge or choose between same-name definitions.');
+  const bases = definitions.flatMap(item => commandStepLayout(item.command || '').steps.map(step => inputBasis(step.core)));
+  if (bases.some(basis => /facing-relative/i.test(basis))) content.appendMarkdown('\n\nB/F follow facing by default; a nonnegative `Input.FBFlipEnemyDistance` can use the enemy side instead. A held direction that changes between B and F counts as that change.');
+  if (bases.some(basis => /absolute/i.test(basis))) content.appendMarkdown('\n\nL/R are screen directions and do not follow facing. Picking a left or right command by `facing` reads facing when that trigger runs, not when the input was recognised.');
   return new vscode.Hover(content);
 }
 
@@ -188,8 +210,10 @@ function triggerSignatureHelp(call,triggers=triggerCatalog,capabilities={}){
     return {label:signature,documentation:`${variant.description||'Bundled documented IKEMEN expression.'} ${argumentSummary(variant,capabilities)} Source: ${variant.source||'bundled IKEMEN documentation'}.`,
       parameters:parameters.map((parameter,position)=>{const slot=argumentSlot(variant,position,capabilities);return{label:parameter,documentation:slot?`${slot.meaning||`Documented ${variant.name} argument: ${slot.name}.`} Expected: ${slot.type}.${slot.choices.length?` Known values: ${slot.choices.map(choice=>`${choice.value} — ${choice.meaning||choice.type}`).join('; ')}.`:''}${slot.allowExpression?' An editable expression may also be entered.':''}`:`Documented ${variant.name} argument: ${parameter}. IKEMaker does not choose its value.`};})};
   };
-  if(entry.indexedSignature&&entry.indexedArgument&&call.activeParameter>0){
-    const variant={...entry,signature:entry.indexedSignature,argumentSlots:[...(entry.argumentSlots||[]),entry.indexedArgument]};
+  const second = entry.indexedArgument || entry.formattedArgument;
+  const expanded = entry.indexedSignature || entry.formattedSignature;
+  if(expanded && second && call.activeParameter>0){
+    const variant={...entry,signature:expanded,argumentSlots:[...(entry.argumentSlots||[]),second]};
     return {signatures:[signatureFor(variant)],activeSignature:0,activeParameter:1};
   }
   const signature=signatureFor(entry);
@@ -394,10 +418,25 @@ function registerLanguageProviders(vscode, context, getControllers, getCommandCa
   const guardedFunctionCatalog=(request,document,token,capabilities,project,fallback)=>functionCatalog(getFunctionCatalog,document).then(catalog=>requestCurrent(request,document,token)?project(catalog,capabilities):fallback);
   const guardedLuaFunctionCatalog=(request,document,token,project,fallback)=>luaFunctionCatalog(getLuaFunctionCatalog,document).then(catalog=>requestCurrent(request,document,token)?project(catalog):fallback);
   const completions = {
-    provideCompletionItems(document, position, token) {
+    provideCompletionItems(document, position, token, invocation) {
       if(token?.isCancellationRequested)return[];
       const requestCapabilities=getCapabilities(document.uri),request=beginRequest('completion',document,requestCapabilities);
       const lineText = document.lineAt(position.line).text, linePrefix = lineText.slice(0, position.character);
+      if (motif.isDef(document)) {
+        const rows = motif.motifCompletions(document.getText(), position.line, position.character, requestCapabilities);
+        if (rows.length) return motif.completionItems(vscode, rows, position.line);
+      } else if (document.languageId !== 'lua') {
+        const query = { text: document.getText(), line: position.line, character: position.character, languageId: document.languageId, snapshot: requestCapabilities, triggerCharacter: invocation?.triggerCharacter };
+        const rows = speech.speechCompletions(query);
+        if (rows && speech.wantsCues(speech.textContext(query.text, query.line, query.character, query.languageId))) return guardedFunctionCatalog(request,document,token,requestCapabilities,
+          catalog => speech.completionItems(vscode, speech.speechCompletions({ ...query, sources: speech.otherSources(catalog.entries, document) }) || [], position.line), []);
+        if (rows) return speech.completionItems(vscode, rows, position.line);
+      }
+      // "<" is only typed to start a text token.
+      if (invocation?.triggerCharacter === '<') return [];
+      // A finished ZSS condition can only be followed by its block or by && and ||.
+      const choices = document.languageId === 'zss' ? conditions.conditionChoices({ text: document.getText(), line: position.line, character: position.character, languageId: 'zss', triggers: triggerCatalog }) : [];
+      if (choices.length) return conditions.completionItems(vscode, choices);
       if (document.languageId !== 'lua') {
         const destination = stateDestinationContext(document.getText(), document.fileName, document.languageId, position.line, position.character, { capabilities: getCapabilities(document.uri) });
         if (destination) return stateCatalog(getStateCatalog, document).then(catalog => requestCurrent(request,document,token)?stateCompletions(vscode, destination, catalog):[]);
@@ -436,6 +475,7 @@ function registerLanguageProviders(vscode, context, getControllers, getCommandCa
         languageId: document.languageId, experience: experienceFor(vscode, document),
         controllers: catalogs.controllers, triggers: catalogs.triggers
       });
+      if (catalogs && models.some(model => model.kind === 'controller')) models.push(...speech.speechExamples(document.languageId, linePrefix, requestCapabilities));
       return models.map((model, index) => makeCompletion(vscode, model, index));
     }
   };
@@ -444,8 +484,12 @@ function registerLanguageProviders(vscode, context, getControllers, getCommandCa
       if(token?.isCancellationRequested)return undefined;
       const requestCapabilities=getCapabilities(document.uri),request=beginRequest('hover',document,requestCapabilities);
       const defDocument=/\.def$/i.test(document.fileName||document.uri?.fsPath||'');
-      if(defDocument){const dataSymbol=projectDataSymbolAt(document,position),capabilities=requestCapabilities;return dataSymbol?guardedFunctionCatalog(request,document,token,capabilities,catalog=>catalog.complete?projectDataHover(vscode,dataSymbol,catalog.entries,capabilities):undefined,undefined):undefined;}
+      if(defDocument){const key=motif.motifHover(document.getText(),position.line,position.character,requestCapabilities);if(key)return new vscode.Hover(markdown(vscode,withTargetLabel(key,requestCapabilities)),new vscode.Range(position.line,key.start,position.line,key.end));const dataSymbol=projectDataSymbolAt(document,position),capabilities=requestCapabilities;return dataSymbol?guardedFunctionCatalog(request,document,token,capabilities,catalog=>catalog.complete?projectDataHover(vscode,dataSymbol,catalog.entries,capabilities):undefined,undefined):undefined;}
       if (document.languageId !== 'lua') {
+        const query = { text: document.getText(), line: position.line, character: position.character, languageId: document.languageId, snapshot: requestCapabilities };
+        const found = speech.speechHover(query), show = model => model ? new vscode.Hover(markdown(vscode, withTargetLabel(model, requestCapabilities)), new vscode.Range(position.line, model.start, position.line, model.end)) : undefined;
+        if (found && /^Cue /.test(found.title)) return guardedFunctionCatalog(request,document,token,requestCapabilities,catalog=>show(speech.speechHover({...query,sources:speech.otherSources(catalog.entries,document)})),undefined);
+        if (found) return show(found);
         const reference = commandReferenceAtPosition(document.lineAt(position.line).text, position.character, { semicolonComments: document.languageId === 'ikemen-cns' });
         if (reference) {
           const hover = commandReferenceHover(vscode, reference, commandCatalogValue(getCommandCatalog, document));
@@ -479,7 +523,7 @@ function registerLanguageProviders(vscode, context, getControllers, getCommandCa
         languageId: document.languageId, experience: experienceFor(vscode, document),
         controllers: catalogs.controllers, triggers: catalogs.triggers
       });
-      return model ? new vscode.Hover(markdown(vscode, model), range) : undefined;
+      return model ? new vscode.Hover(markdown(vscode, catalogs ? withTargetLabel(model, catalogs.capabilities) : model), range) : undefined;
     }
   };
   const signatures = {
@@ -492,10 +536,13 @@ function registerLanguageProviders(vscode, context, getControllers, getCommandCa
     }
   };
   context.subscriptions.push(
-    vscode.languages.registerCompletionItemProvider(selector, completions, ':', '=', '(', ',', '"', ' ', '.', '$'),
+    vscode.languages.registerCompletionItemProvider(selector, completions, ':', '=', '(', ',', '"', ' ', '.', '$', '<'),
     vscode.languages.registerHoverProvider(hoverSelector, hovers),
     vscode.languages.registerSignatureHelpProvider([{ language: 'zss' },{ language:'ikemen-cns' },{ language:'lua' }], signatures, '(', ',')
   );
+  // The viewer code editors reuse these exact provider objects (same catalogs, same configuration); nothing is registered twice.
+  require('./viewer_language_service').publishNativeProviders({ completion: completions, hover: hovers, signature: signatures,
+    catalogs: document => ({ ...codingCatalogs(document), experience: experienceFor(vscode, document) }) });
 }
 
 module.exports = { registerLanguageProviders, domainFor, experienceFor, markdown, commandReferencePrefix, commandNameCompletions, commandReferenceHover, functionCallCompletions, functionCallHover, functionSignatureHelp, luaFunctionCompletions, luaFunctionHover, luaFunctionSignatureHelp, expressionCallAtPosition, triggerSignatureHelp, assetCompletions, stateCompletions, stateReferenceHover, scopedLocalAt, scopedLocalHover, currentSourceParameterFlow, scopedNameCompletionContext, scopedNameCompletions, resourceAt, resourceHover, projectDataSymbolAt, projectDataHover, projectNameCompletionContext, projectNameCompletions, resourceIdCompletionContext, resourceIdCompletions, stateTypeValueCompletionContext, stateTypeValueCompletions, boundedFunctionCallContext, capabilityFingerprint };

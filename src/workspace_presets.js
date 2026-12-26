@@ -64,7 +64,6 @@ function registerWorkspacePresets(context) {
     vscode.commands.registerCommand('ikemen.workspacePreset.restore', async () => {
       const current = store(context), picked = await vscode.window.showQuickPick(current.presets.map((item) => ({ label: item.name, description: `${item.files.length} tab(s)`, preset: item })), { title: 'Restore IKEMEN Workspace Preset' }); if (!picked) return;
       const mode = await vscode.window.showQuickPick([{ label: 'Open alongside current tabs', mode: 'add' }, { label: 'Replace current editor tabs', mode: 'replace', description: 'Unsaved editors will still receive the normal VS Code prompt.' }], { title: `Restore ${picked.label}` }); if (!mode) return;
-      if(picked.preset.files.filter(item=>['sff','air','snd'].includes(item.kind)).length>1&&require('./interface_mode').current()!=='workspace'){const choice=await vscode.window.showInformationMessage('This preset contains multiple asset viewers. Switch to Workspace mode to restore the complete arrangement?',{modal:true},'Use Workspace');if(choice!=='Use Workspace')return;await require('./interface_mode').apply('workspace');}
       if (mode.mode === 'replace') {
         const panels=require('./viewer_group').trackedPanels();
         if(!await require('./viewer_close').prepare(panels,vscode))return;

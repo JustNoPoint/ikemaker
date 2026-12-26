@@ -1,0 +1,25 @@
+{
+  "kind": "ikemaker-sff-v20-raw8-strict-validation",
+  "validatorId": "ikemaker-sff-v20-raw8-strict",
+  "validatorVersion": 1,
+  "profile": "sff-v2.0-raw8-strict-v1",
+  "compatibilityProfile": "canonical",
+  "ok": true,
+  "errors": [],
+  "primaryVersion": "2.0.1.0",
+  "compatibleVersion": "2.0.0.0",
+  "header": {
+    "primaryVersion": "2.0.1.0",
+    "compatibleVersion": "2.0.0.0",
+    "firstSpriteHeaderOffset": 512,
+    "numberOfSprites": 0,
+    "firstPaletteHeaderOffset": 512,
+    "numberOfPalettes": 0,
+    "literalDataOffset": 512,
+    "literalDataLength": 0,
+    "translatedDataOffset": 512,
+    "translatedDataLength": 0
+  },
+  "sprites": [],
+  "palettes": []
+}

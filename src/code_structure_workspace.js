@@ -101,7 +101,7 @@ function safeJson(value) { return JSON.stringify(value).replace(/</g, '\\u003c')
 function rawHtml(model) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
   :root{color-scheme:light dark}*{box-sizing:border-box}body{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;margin:0;font:13px var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background)}
-  header{height:auto;min-height:44px;max-height:45vh;overflow:auto;flex-wrap:wrap;display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--vscode-panel-border);position:sticky;top:0;background:var(--vscode-editor-background);z-index:3}header b{font-size:14px}header>*{min-width:0;max-width:100%}header>.launch-controls{flex:1 0 100%}header input{width:180px}header button{white-space:normal}.shell>*{min-width:0}.grow{flex:1}input,select,button{font:inherit;color:inherit;background:var(--vscode-input-background);border:1px solid var(--vscode-input-border);padding:5px 8px}button{cursor:pointer;background:var(--vscode-button-secondaryBackground)}
+  header{height:auto;min-height:44px;max-height:45vh;overflow:auto;flex-wrap:wrap;display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--vscode-panel-border);position:sticky;top:0;background:var(--vscode-editor-background);z-index:3}header b{font-size:14px}header>*{min-width:0;max-width:100%}header>.launch-controls{flex:1 0 100%}header input{width:180px}header button{white-space:normal}.shell>*{min-width:0}.grow{flex:1}input,select,button{font:inherit;color:inherit;background:var(--vscode-input-background);border:1px solid var(--vscode-input-border);padding:5px 8px}button{cursor:pointer;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground))}
   .shell{display:grid;grid-template-columns:minmax(250px,34%) 1fr;min-height:0;overflow:auto}aside{border-right:1px solid var(--vscode-panel-border);padding:10px;overflow:auto}.explain{padding:16px;overflow:auto}.summary{padding:10px;border:1px solid var(--vscode-panel-border);background:var(--vscode-editor-inactiveSelectionBackground);margin-bottom:12px}.risk{display:inline-block;border-radius:10px;padding:2px 7px;font-size:11px;margin-left:6px}.risk.safe{background:#1e6b45;color:#fff}.risk.review{background:#866800;color:#fff}.risk.unsafe{background:#9c2d2d;color:#fff}
   .tree,.tree ul{list-style:none;margin:0;padding-left:13px}.tree{padding-left:0}.card{margin:3px 0}.row{display:flex;align-items:center;gap:6px;border:1px solid transparent;padding:5px 6px;border-radius:3px;cursor:pointer}.row:hover{background:var(--vscode-list-hoverBackground)}.row.active{border-color:var(--vscode-focusBorder);background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}.toggle{width:18px;text-align:center;color:var(--vscode-descriptionForeground)}.kind{text-transform:uppercase;font-size:10px;min-width:62px;color:var(--vscode-descriptionForeground)}.line{margin-left:auto;color:var(--vscode-descriptionForeground);font-size:11px}.hidden{display:none!important}
   .explain details,.structure-secondary,.code-file-collection{border:1px solid var(--vscode-panel-border);margin:10px 0;padding:8px}details summary{cursor:pointer;font-weight:600}.source{white-space:pre-wrap;padding:10px;background:var(--vscode-textCodeBlock-background);border-left:3px solid var(--vscode-focusBorder)}.muted{color:var(--vscode-descriptionForeground)}.option-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:5px;margin:8px 0}.option{display:block;text-align:left;width:100%;border:1px solid var(--vscode-panel-border);border-radius:4px;padding:7px;color:var(--vscode-descriptionForeground);background:transparent}.option:not(.used):hover{border-color:var(--vscode-focusBorder);background:var(--vscode-list-hoverBackground)}.option b{color:var(--vscode-foreground)}.option.used{border-color:var(--vscode-charts-green);background:color-mix(in srgb,var(--vscode-charts-green) 22%,transparent);color:var(--vscode-foreground);font-weight:700;cursor:default}.option.unknown{border-color:var(--vscode-charts-yellow);color:var(--vscode-charts-yellow)}
@@ -117,7 +117,7 @@ function rawHtml(model) {
   function render(){const nodes=all(),focus=focusedIds(),hidden=focus?nodes.length-focus.size:0;$('focusSelected').disabled=!selected;$('showAll').disabled=!focusId;$('focusStatus').textContent=focusId?hidden+' unrelated block'+(hidden===1?'':'s')+' hidden · presentation only':'';$('tree').innerHTML=(model.children||[]).map(nodeHtml).join('')||'<li class="muted">No matching blocks.</li>';for(const el of document.querySelectorAll('.card>.row'))el.onclick=e=>{const li=e.currentTarget.parentElement,n=all().find(x=>idFor(x)===li.dataset.id);if(!n)return;if((n.children||[]).length&&e.target.classList.contains('toggle')){collapsed.has(li.dataset.id)?collapsed.delete(li.dataset.id):collapsed.add(li.dataset.id);save();render();return}select(n,false);vscode.postMessage({type:'selectBlock',reference:historyReferenceFor(n)})} }
   function controllerDocumentation(n){const host=$('controllerDocs'),body=$('controllerDocsBody'),isController=n.kind==='controller';host.classList.toggle('hidden',!isController);if(!isController){body.innerHTML='';return}const params=n.doc?.params||[],used=new Set((n.usedParams||[]).map(x=>x.toLowerCase())),known=new Set(params.map(x=>x.name.toLowerCase()));const fields=params.map((p,i)=>{const active=used.has(p.name.toLowerCase()),flags=[p.required?'required':'optional','IKEMEN 1.0'].join(' · '),tip=p.description+' Expected: '+(p.placeholder||'value');return '<button class="option '+(active?'used':'')+'" data-option="'+i+'" '+(active?'disabled':'')+' title="'+esc(tip)+'"><b>'+esc(p.name)+(active?' ✓':' +')+'</b><br><span>'+esc(p.description)+'</span><br><span class="muted">'+esc(p.placeholder||'value')+' · '+esc(flags)+'</span></button>'}).join('');const unknown=(n.usedParams||[]).filter(name=>!known.has(name.toLowerCase())).map(name=>'<span class="option unknown"><b>'+esc(name)+' ?</b><br>Not found in the bundled catalog.</span>').join('');body.innerHTML='<p>'+esc(n.doc?.summary||'No bundled description is available for this controller.')+'</p>'+(fields||unknown?'<p data-ikm-help="Controller options">Choose an unused option to review its value and insert it into this controller. Options marked with a check are already used.</p><div class="option-list">'+fields+unknown+'</div>':'<p class="muted">No documented options are listed for this controller.</p>');for(const button of body.querySelectorAll('button[data-option]'))button.onclick=()=>{const p=params[Number(button.dataset.option)];vscode.postMessage({type:'insertOption',reference:historyReferenceFor(n),parameterName:p.name})}}
   function select(n,reveal){selected=n;const r=risk(n);$('title').textContent=n.title;$('description').textContent=(n.doc&&n.doc.summary)||'';$('docs').innerHTML='<b>'+esc(n.doc?.title||n.kind)+'</b><p>'+esc(n.doc?.summary||'')+'</p><p class="muted">Lines '+(n.startLine+1)+'–'+(n.endLine+1)+(n.doc?.source?' · '+esc(n.doc.source):'')+'</p>';$('source').textContent=n.sourceExcerpt||n.signature||n.title;$('risk').innerHTML=r?'<span class="risk '+esc(r.level)+'">'+esc(r.label)+'</span>':'';const insights=n.insights||[];$('whyBody').innerHTML=insights.length?'<p>'+insights.map(i=>'<b>'+esc(i.message)+'</b> <span class="muted">L'+(i.line+1)+' · '+esc(i.severity)+'</span>'+(i.help?'<br><span class="muted">'+esc(i.help)+'</span>':'')).join('</p><p>')+'</p><p class="muted">Static review cannot prove that engine timing, dynamic values, or external calls will reach this block.</p>':'<p><b>No local static blocker found.</b></p><p class="muted">This does not prove the block will run. Engine timing, state ownership, dynamic values, and external calls may still prevent it.</p>';$('boundary').classList.toggle('hidden',model.language!=='lua');$('boundaryText').textContent=r?r.summary:'';controllerDocumentation(n);save();render();if(reveal)vscode.postMessage({type:'reveal',line:n.startLine,navigationSelection:globalThis.ikemenNavigationSelection()})}
-  function apply(next){model=next;$('lang').textContent=model.language.toUpperCase();$('experience').textContent='· '+(model.experience==='advanced'?'Advanced':'Learning');$('modeNote').textContent=model.experience==='advanced'?'Advanced presentation is active. Explanations remain available in the collapsed reference fields.':'Learning presentation is active. Select a block to connect its source, purpose, options, and safety notes.';const nodes=all(),counts={};for(const n of nodes)counts[n.kind]=(counts[n.kind]||0)+1;$('fileSummary').innerHTML='<b>'+esc(model.file)+'</b><br>'+nodes.length+' recognized blocks<br><span class="muted">'+Object.entries(counts).map(x=>x[0]+' '+x[1]).join(' · ')+'</span>';selected=historyFindBlock(nodes,model.selectedReference)||null;if(model.focusOnSelected&&selected)focusId=idFor(selected);else if(focusId&&!nodes.some(n=>idFor(n)===focusId))focusId=null;render();if(selected)select(selected,false)}
+  function apply(next){model=next;globalThis.ikemenCommandGeneration=next.navigationGeneration;$('lang').textContent=model.language.toUpperCase();$('experience').textContent='· '+(model.experience==='advanced'?'Advanced':'Learning');$('modeNote').textContent=model.experience==='advanced'?'Advanced presentation is active. Explanations remain available in the collapsed reference fields.':'Learning presentation is active. Select a block to connect its source, purpose, options, and safety notes.';const nodes=all(),counts={};for(const n of nodes)counts[n.kind]=(counts[n.kind]||0)+1;$('fileSummary').innerHTML='<b>'+esc(model.file)+'</b><br>'+nodes.length+' recognized blocks<br><span class="muted">'+Object.entries(counts).map(x=>x[0]+' '+x[1]).join(' · ')+'</span>';selected=historyFindBlock(nodes,model.selectedReference)||null;if(model.focusOnSelected&&selected)focusId=idFor(selected);else if(focusId&&!nodes.some(n=>idFor(n)===focusId))focusId=null;render();if(selected)select(selected,false)}
   function renderFileNavigation(){const nav=model.navigation||{mode:'tabs',visibleItems:[],slider:{min:0,max:0,value:0,title:'0 of 0',previousDisabled:true,nextDisabled:true}};const slider=nav.slider;$('filePrevious').disabled=slider.previousDisabled;$('fileNext').disabled=slider.nextDisabled;$('fileSlider').min=slider.min;$('fileSlider').max=slider.max;$('fileSlider').value=slider.value;$('fileSlider').disabled=!nav.visibleItems.length;$('fileReadout').textContent=slider.title;$('fileSelect').innerHTML=nav.visibleItems.map(item=>'<option value="'+esc(item.id)+'" '+(item.id===nav.currentId?'selected':'')+'>'+esc(item.label)+'</option>').join('');$('fileCollection').className='navigation-'+nav.mode;$('fileCollection').innerHTML=nav.visibleItems.map(item=>'<button data-file-id="'+esc(item.id)+'" '+(item.id===nav.currentId?'class="active"':'')+'>'+esc(item.label)+'</button>').join('');document.querySelectorAll('[data-nav-mode]').forEach(button=>button.classList.toggle('active',button.dataset.navMode===nav.mode));document.querySelectorAll('[data-file-id]').forEach(button=>button.onclick=()=>vscode.postMessage({type:'fileNavigate',action:'select',id:button.dataset.fileId}))}$('filePrevious').onclick=()=>vscode.postMessage({type:'fileNavigate',action:'previous'});$('fileNext').onclick=()=>vscode.postMessage({type:'fileNavigate',action:'next'});$('fileSlider').oninput=()=>{const at=Number($('fileSlider').value)-1,item=(model.navigation?.visibleItems||[])[at];if(item)$('fileReadout').textContent=(at+1)+' of '+model.navigation.visibleItems.length+' · '+item.label};$('fileSlider').onchange=()=>vscode.postMessage({type:'fileNavigate',action:'select-index',index:Number($('fileSlider').value)-1});$('fileSelect').onchange=()=>vscode.postMessage({type:'fileNavigate',action:'select',id:$('fileSelect').value});document.querySelectorAll('[data-nav-mode]').forEach(button=>button.onclick=()=>vscode.postMessage({type:'navigationMode',mode:button.dataset.navMode}));$('followEditor').checked=Boolean(model.followActive);$('followEditor').onchange=()=>vscode.postMessage({type:'followActive',enabled:$('followEditor').checked});$('search').oninput=render;$('filter').onchange=render;$('focusSelected').onclick=()=>{if(!selected)return;focusId=idFor(selected);collapsed.delete(focusId);render()};$('showAll').onclick=()=>{focusId=null;render()};$('collapse').onclick=()=>{for(const n of all())if((n.children||[]).length)collapsed.add(idFor(n));save();render()};$('onlineDocs').onclick=()=>vscode.postMessage({type:'external',target:'docs'});$('wiki').onclick=()=>vscode.postMessage({type:'external',target:'wiki'});$('reveal').onclick=()=>selected&&vscode.postMessage({type:'reveal',reference:historyReferenceFor(selected)});window.addEventListener('message',e=>{if(e.data.type==='model')apply(e.data.model);if(e.data.type==='selection'){const n=all().filter(x=>x.startLine<=e.data.line&&x.endLine>=e.data.line).sort((a,b)=>(a.endLine-a.startLine)-(b.endLine-b.startLine))[0];if(n)select(n,false)}});renderFileNavigation();apply(model);
   </script></body></html>`;
 }
@@ -208,16 +208,159 @@ async function insertControllerOption(vscode, session, message) {
   session.panel.webview.postMessage({ type: 'sourceEditStatus', text: `${name} applied to the open document—not saved to disk yet.` });
 }
 
+// Header route: a Navigator opened from an exact viewer for one DEF and one connected code file. The shared tab
+// can later show another file, follow the editor or be reused, so every step below proves it again.
+let bindingSerial=0;
+function fileHash(filename){try{return hash(require('fs').readFileSync(filename));}catch{return null;}}
+function scopedDescriptor(vscode,scope){
+  try{
+    if(!scope||require('./authoring_context_registry').isClosingOwner(scope.ownerDef))return null;
+    const files=require('./air_code_destination').connectedNavigatorFiles(scope.ownerDef,vscode);
+    return files.some(file=>fileKey(file)===fileKey(scope.file))?{...scope.descriptor,files}:null;
+  }catch{return null;}
+}
+function liveDocument(filename){return (require('vscode').workspace.textDocuments||[]).find(item=>!item.isClosed&&fileKey(item.fileName)===fileKey(filename));}
+// The saved DEF and code file as they are on disk, or null with unsaved edits, a closing owner or a dropped assignment.
+function navigatorBinding(ownerDef,filename){
+  try{
+    if(path.extname(ownerDef).toLowerCase()!=='.def'||!scopedDescriptor(require('vscode'),{ownerDef,file:filename}))return null;
+    const binding=[ownerDef,filename].map(file=>({file:fileKey(file),hash:fileHash(file)}));
+    return binding.every(item=>item.hash&&!liveDocument(item.file)?.isDirty)?binding:null;
+  }catch{return null;}
+}
+// A file with blocks needs one exact block. A file without blocks has nothing to select.
+function navigatorBlock(document,reference){
+  const nodes=flatten(clientModel(document)),block=reference?findBlock(nodes,reference):null;
+  return {valid:nodes.length?Boolean(block):!reference,reference:block?referenceFor(block):undefined};
+}
+function headerReady(ownerDef,document){
+  if(!supported(document)||document.isClosed||document.isDirty||!navigatorBinding(ownerDef,document.fileName))return false;
+  return navigatorBlock(document,referenceFor(flatten(clientModel(document))[0])).valid;
+}
+function currentNavigatorBinding(session){
+  const scope=session?.ownerScope,document=session?.document;
+  if(!scope||!document||activeSession!==session||session.unavailable||session.busy||session.followActive||session.viewerCodeReceipt||session.panel.disposed===true)return null;
+  if(!session.descriptor?.ownerDef||fileKey(session.descriptor.ownerDef)!==fileKey(scope.ownerDef)||fileKey(document.fileName)!==fileKey(scope.file))return null;
+  // VS Code closes an unused document after a while. Its text is then still the saved file, which the hash proves.
+  if(document.isDirty||!document.isClosed&&document.version!==session.boundVersion||!session.diskHash)return null;
+  const binding=navigatorBinding(scope.ownerDef,scope.file);
+  // The DEF must still be the one this Navigator was opened from; a later version is never adopted.
+  return binding&&scope.defHash&&binding[0].hash===scope.defHash&&binding[1].hash===session.diskHash?binding:null;
+}
+// True when the DEF this header Navigator was opened from has another content on disk now, or cannot be read.
+// Navigators opened natively or from the Text Viewer have no scope and are never affected.
+function headerOwnerChanged(panel){
+  const session=activeSession,scope=session?.panel===panel?session.ownerScope:null;
+  return Boolean(scope&&!session.unavailable&&fileKey(session.document?.fileName)===fileKey(scope.file)&&(!scope.defHash||fileHash(scope.ownerDef)!==scope.defHash));
+}
+const navigatorPanel=()=>activeSession?.panel||null;
+const navigatorSelection=panel=>activeSession?.panel===panel?{filename:activeSession.document.fileName,ownerDef:activeSession.descriptor?.ownerDef||'',reference:activeSession.blockReference||undefined}:null;
+function headerOwner(panel){
+  const session=activeSession;
+  return session?.panel===panel&&currentNavigatorBinding(session)?{filename:path.resolve(session.ownerScope.file),ownerDef:session.ownerScope.ownerDef,kind:'code'}:null;
+}
+function headerPoint(panel,reference){
+  const session=activeSession,binding=session?.panel===panel?currentNavigatorBinding(session):null;
+  if(!binding)return null;
+  const block=navigatorBlock(session.document,reference);
+  if(!block.valid)return null;
+  return {panel,filename:path.resolve(session.ownerScope.file),ownerDef:session.ownerScope.ownerDef,kind:'code',...(block.reference?{reference:block.reference}:{}),commandBinding:binding};
+}
+function headerHistoryCurrent(point){
+  if(point?.kind!=='code'||!point.ownerDef||!point.commandBinding)return false;
+  const binding=navigatorBinding(point.ownerDef,point.filename);
+  if(!binding||JSON.stringify(binding)!==JSON.stringify(point.commandBinding))return false;
+  const document=liveDocument(point.filename)||(activeSession&&fileKey(activeSession.document.fileName)===fileKey(point.filename)?activeSession.document:null);
+  return Boolean(document&&navigatorBlock(document,point.reference).valid);
+}
+// The first message proves that the page can answer. A tab that never loads is never treated as clean.
+function navigatorReady(session){
+  if(session.received)return Promise.resolve(true);
+  return new Promise(resolve=>{const timer=setTimeout(()=>resolve(false),5000);session.firstMessage.then(()=>{clearTimeout(timer);resolve(true);});});
+}
+// Selects a saved history block in a Navigator that an ordinary open just returned. The panel is registered before its
+// page can listen, so the page's own first message is awaited and the block is then proven in the live text, which may
+// be unsaved. It only selects: the document is never saved, edited, closed or bound to an owner here.
+async function restoreHistoryBlock(panel,point,restore){
+  const session=activeSession;
+  if(!session||session.panel!==panel)return false;
+  const document=session.document;
+  const current=()=>activeSession===session&&!session.unavailable&&session.document===document&&!document.isClosed&&fileKey(document.fileName)===fileKey(point.filename);
+  if(!current()||!await navigatorReady(session)||!current())return false;
+  if(point.reference&&!navigatorBlock(document,point.reference).valid)return false;
+  const {bindingToken}=session;
+  // A page that was given a new model meanwhile no longer shows the block it confirmed.
+  if(!await restore()||!current()||session.bindingToken!==bindingToken)return false;
+  if(!point.reference)return true;
+  const block=navigatorBlock(document,point.reference);
+  if(!block.valid)return false;
+  // The page does not report a restored block. Without this the next refresh would return to the first one.
+  session.blockReference=block.reference;session.fileSelections.set(fileKey(document.fileName),block.reference);
+  if(panel.active===true)claimStructureSelection(session);
+  return true;
+}
+// A Navigator that an ordinary open made for a recorded header visit has no owner scope, so it can never give its tab
+// back. This proves the recorded DEF and file for it without binding anything: conflict is '' when history may show the
+// recorded viewer in a tab of its own, else the reason. null: not such a Navigator, or it shows another file.
+function unboundNavigator(panel,recorded){
+  const session=activeSession;
+  if(!session||session.panel!==panel||session.ownerScope||recorded?.kind!=='code'||!recorded.ownerDef||!recorded.filename)return null;
+  if(!session.unavailable&&fileKey(session.document?.fileName)!==fileKey(recorded.filename))return null;
+  const result=conflict=>({conflict,open:Boolean(session.document&&!session.document.isClosed)});
+  const def=path.basename(recorded.ownerDef),name=path.basename(recorded.filename),[owner,code]=recorded.commandBinding||[];
+  if(session.unavailable||session.panel.disposed===true)return result('Code Navigator no longer shows '+name+'.');
+  if(session.viewerCodeReceipt)return result('Code Navigator was opened from the Text Viewer since this step was recorded.');
+  if(session.busy)return result('Code Navigator is still editing or saving '+name+'. Try again when it has finished.');
+  if(!owner?.hash||owner.file!==fileKey(recorded.ownerDef)||code?.file!==fileKey(recorded.filename))return result('The recorded step does not prove which character '+name+' was opened for.');
+  if(liveDocument(recorded.ownerDef)?.isDirty)return result(def+' has unsaved changes. Save or revert it, then try again.');
+  // Unsaved or newer code text is fine, because this tab stays open. The DEF must be the exact recorded version.
+  if(fileHash(recorded.ownerDef)!==owner.hash)return result(def+' changed or cannot be read since this step was recorded.');
+  if(!scopedDescriptor(require('vscode'),{ownerDef:recorded.ownerDef,file:recorded.filename}))return result(def+' no longer connects '+name+', or that character is closing.');
+  return result('');
+}
+// Never waits for session.queue: a Back request from this page is itself running in that queue.
+async function captureHeader(panel){
+  const session=activeSession;
+  if(session?.panel!==panel||!currentNavigatorBinding(session))return null;
+  const {document,bindingToken}=session;
+  const current=()=>activeSession===session&&session.document===document&&session.bindingToken===bindingToken&&Boolean(currentNavigatorBinding(session));
+  if(!await navigatorReady(session)||!current())return null;
+  const state=await require('./viewer_close').inspect(panel,true);
+  if(!state?.clean||state.busy||state.generation!==bindingToken||!current())return null;
+  const point=headerPoint(panel,state.reference);
+  return point&&{...point,file:point.filename,current};
+}
+
 async function bindSession(vscode, session, document, options={}) {
   if (!supported(document)||session.busy) return false;
   const replacePage=Boolean(options.initial||session.unavailable);
-  const owner=descriptorFor(vscode,document),descriptor=options.contextDescriptor||owner.descriptor,files=Array.isArray(options.allowedFiles)?uniqueExisting([document.fileName,...options.allowedFiles]):connectedCodeFiles(vscode,document,descriptor),previousMode=options.navigationMode||session.navigation?.mode||'tabs';
+  const receipt=Object.hasOwn(options,'viewerCodeReceipt') ? options.viewerCodeReceipt : session.viewerCodeReceipt;
+  let exact=options.contextDescriptor;
+  // Only a fresh header open names an exact owner. Any other explicit binding ends that scope; a refresh of the
+  // same file keeps it while the DEF still connects the file, instead of guessing an owner again.
+  if (exact || Object.hasOwn(options,'ownerScope')) session.ownerScope=options.ownerScope||null;
+  const scoped=!exact&&!receipt&&fileKey(session.ownerScope?.file)===fileKey(document.fileName)?scopedDescriptor(vscode,session.ownerScope):null;
+  if (scoped) exact=scoped;
+  if (receipt && !exact) {
+    try { exact=require('./viewer_code_host').resolveCodeNavigation(receipt,document.fileName,false); }
+    catch (_) { return false; }
+  }
+  const owner=exact
+    ? { classification: classify(document, vscode.workspace.getConfiguration('ikemenZss', document.uri)) }
+    : descriptorFor(vscode,document);
+  const descriptor=exact||owner.descriptor,allowed=options.allowedFiles||((receipt||scoped)&&exact?.files);
+  const files=Array.isArray(allowed)?uniqueExisting([document.fileName,...allowed]):connectedCodeFiles(vscode,document,descriptor),previousMode=options.navigationMode||session.navigation?.mode||'tabs';
+  if (receipt && options.contextDescriptor && session.descriptor?.ownerDef !== descriptor.ownerDef && !Object.hasOwn(options,'viewerCodeReceipt')) {
+    session.viewerCodeReceipt=undefined;
+  } else session.viewerCodeReceipt=receipt;
   if(replacePage)session.generation=(session.generation||0)+1;session.unavailable=false;session.entityIdentity='';session.document=document;session.experience=experienceFor(vscode,document);session.classification=owner.classification;session.descriptor=descriptor;session.navigation=navigationFor(files,document.fileName,previousMode);
+  // What the page is about to show. A header step may close this tab only while all three still hold.
+  session.bindingToken='code-'+(++bindingSerial);session.boundVersion=document.version;session.diskHash=session.ownerScope&&!document.isDirty?fileHash(document.fileName):null;
   const model=clientModel(document,session.experience),nodes=flatten(model),remembered=session.fileSelections?.get(fileKey(document.fileName)),requested=blockAtLine(nodes,options.selectionLine),selected=requested||findBlock(nodes,remembered)||nodes[0]||null;
   session.blockReference=selected?referenceFor(selected):null;session.fileSelections?.set(fileKey(document.fileName),session.blockReference);session.panel.title=title(document);
   session.contextEntry=registerAuthoringPanel(session.panel,{...descriptor,files});session.contextModel=getContextModel(session.contextEntry);
   require('./viewer_navigation').registerSourcePanel(session.panel,document.fileName);
-  const pageModel={...model,navigation:projectNavigation(session.navigation),followActive:Boolean(session.followActive),selectedReference:session.blockReference,focusOnSelected:Boolean(options.focus)};
+  const pageModel={...model,navigationGeneration:session.bindingToken,navigation:projectNavigation(session.navigation),followActive:Boolean(session.followActive),selectedReference:session.blockReference,focusOnSelected:Boolean(options.focus)};
   if(replacePage)session.panel.webview.html=require('./webview_policy').protect(html(pageModel,codeStructureToolbarModel(session)),session.panel.webview.cspSource);else await session.panel.webview.postMessage({type:'model',model:pageModel});
   if(session.toolbar)session.toolbar=createStructureToolbar(vscode,session);
   if(options.claim&&session.panel.active===true)claimStructureSelection(session);return true;
@@ -261,7 +404,7 @@ function codeTarget(projection,retainedState=null) {
 }
 
 function suspendCodeStructureSession(session,descriptor,reason,services={}) {
-  session.generation=(session.generation||0)+1;session.unavailable=true;session.entityIdentity=String(descriptor?.identity||descriptor?.id||'');session.blockReference=null;
+  session.generation=(session.generation||0)+1;session.unavailable=true;session.ownerScope=null;session.entityIdentity=String(descriptor?.identity||descriptor?.id||'');session.blockReference=null;
   const kind=String(descriptor?.kind||descriptor?.type||'workspace'),ownerFile=typeof descriptor?.ownerFile==='string'?descriptor.ownerFile:'',root=ownerFile?path.dirname(ownerFile):'';
   session.contextEntry=(services.registerAuthoringPanel||registerAuthoringPanel)(session.panel,{type:kind,key:ownerFile||session.entityIdentity||kind,label:String(descriptor?.label||kind),root,ownerDef:kind==='character'?ownerFile:'',files:ownerFile?[ownerFile]:[]});
   session.contextModel=(services.getContextModel||getContextModel)(session.contextEntry);
@@ -333,12 +476,12 @@ function validStructureMessage(message){
   if(message.type==='insertOption')return exact(['type','reference','parameterName'],['reference','parameterName'])&&validReference(message.reference)&&typeof message.parameterName==='string'&&message.parameterName.length>0&&message.parameterName.length<=100;
   if(message.type==='external')return exact(['type','target'],['target'])&&['docs','wiki'].includes(message.target);
   const schemas={
-    playerNavigate:[['command'],[]],ikemenMakeBackup:[[],[]],ikemenToggleAutoSave:[[],[]],viewerUsedBy:[['navigationSelection'],[]],viewerHistory:[['direction','navigationSelection'],[]],viewerBackToSource:[['navigationSelection'],[]],ikemenViewer:[['target','navigationSelection'],['comparisonPreview']],ikemenLaunch:[['mode'],[]],ikemenRelatedWork:[[],[]],viewerHistoryRestored:[['requestId','ok'],[]],
+    playerNavigate:[['command'],[]],ikemenMakeBackup:[[],[]],ikemenToggleAutoSave:[[],[]],viewerUsedBy:[['navigationSelection'],[]],viewerHistory:[['direction'],['navigationSelection']],viewerBackToSource:[['navigationSelection'],[]],ikemenViewer:[['target','navigationSelection'],['comparisonPreview']],ikemenLaunch:[['mode'],[]],ikemenRelatedWork:[[],[]],viewerHistoryRestored:[['requestId','ok'],[]],
     ikemenCloseState:[['id','clean','busy','canKeepDraft','verified'],[]],ikemenPresetState:[['id','reference'],[]],ikemenMaps:[['target','navigationSelection'],[]],ikemenMapInsertResult:[['ok'],['reason']],viewerToolbarCrossSurfaceResult:[['requestId','ok'],['reason']],viewerToolbarCrossSurface:[['source','target','actionId','requestId','busy','safeToLeave','navigationSelection'],[]],
     // F3 retirement debt: restored old webviews may still send this exact,
     // host-allowlisted alias. New clients emit viewerToolbarAction only.
     viewerToolbarCommand:[['command','seed'],[]],
-    viewerToolbarReady:[['surface','mode'],[]],viewerToolbarSave:[['surface','mode','preferences'],[]],viewerToolbarActivityReady:[['surface'],[]],viewerToolbarActivitySave:[['surface','activity'],[]],assetWorkspaceOptions:[[],[]],assetWorkspaceReady:[[],[]],assetWorkspaceCaptured:[['id','clean','state','reference','fields','scroll'],[]],viewerLayoutReady:[['surface','mode'],['initial']],viewerLayoutSave:[['surface','mode','layout'],['name']],viewerLayoutReset:[['surface','mode'],[]],ikemenModeReady:[[],[]],ikmPresentationReady:[[],[]],ikmPresentationChange:[[],['mode','actionLabels']],viewerSelectionChanged:[[],['navigationSelection']]
+    viewerToolbarReady:[['surface','mode'],[]],viewerToolbarSave:[['surface','mode','preferences'],[]],viewerToolbarActivityReady:[['surface'],[]],viewerToolbarActivitySave:[['surface','activity'],[]],assetWorkspaceReady:[[],[]],assetWorkspaceCaptured:[['id','clean','state','reference','fields','scroll'],[]],viewerLayoutReady:[['surface','mode'],['initial']],viewerLayoutSave:[['surface','mode','layout'],['name']],viewerLayoutReset:[['surface','mode'],[]],ikmPresentationReady:[[],[]],ikmPresentationChange:[[],['mode','actionLabels','theme']],viewerSelectionChanged:[[],['navigationSelection']]
   };
   const schema=schemas[message.type];return Boolean(schema&&exact(['type',...schema[0],...schema[1]],schema[0]));
 }
@@ -367,16 +510,52 @@ async function switchStructureFile(vscode,session,id,claim=false,candidateNaviga
 }
 
 async function openCodeStructureWorkspace(vscode, context, uri, options={}) {
+  const receipt=options.viewerCodeReceipt;
+  const ownerRequest=options.ownerNavigatorRequest;
+  if (ownerRequest && (receipt || !uri?.fsPath)) throw Error('Open the exact character file from its viewer.');
+  const resolveExact = filename => receipt && require('./viewer_code_host').resolveCodeNavigation(receipt, filename);
+  if (receipt) resolveExact(uri?.fsPath);
   let document;
   if (uri && uri.fsPath) document = await vscode.workspace.openTextDocument(uri);
   else document = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
   if (!document || !(/\.(?:zss|cns|lua)$/i.test(document.fileName) || ['zss', 'lua', 'ikemen-cns'].includes(document.languageId))) return vscode.window.showWarningMessage('Open a ZSS, CNS, or Lua file first.');
   const selectionLine=Number.isInteger(options?.line)&&options.line>=0?options.line:undefined;
-  if (activeSession) { await bindSession(vscode, activeSession, document,{claim:true,selectionLine,focus:Boolean(options?.focus)}); revealInViewerGroup(activeSession.panel, false, vscode.ViewColumn.Active); return activeSession.panel; }
+  if (receipt && fileKey(document.fileName)!==fileKey(uri.fsPath)) throw Error('The exact connected code file changed.');
+  const descriptor=ownerRequest ? require('./air_code_destination').consumeNavigatorRequest(ownerRequest,document)
+    : receipt ? resolveExact(document.fileName) : undefined;
+  const bindingOptions={claim:true,selectionLine,focus:Boolean(options?.focus),contextDescriptor:descriptor,allowedFiles:descriptor?.files,viewerCodeReceipt:receipt,
+    // Read right after the request verified this DEF, so it is the exact version the viewer named.
+    ownerScope:ownerRequest?{ownerDef:descriptor.ownerDef,defHash:fileHash(descriptor.ownerDef),file:path.resolve(document.fileName),descriptor}:null};
+  if (activeSession) {
+    const session=activeSession;
+    if (ownerRequest) {
+      // The singleton may have a different file, unsaved work or its own follow
+      // mode. A header shortcut cannot replace that selection or move its tab.
+      const exact = session.descriptor?.ownerDef &&
+        fileKey(session.descriptor.ownerDef) === fileKey(descriptor.ownerDef) &&
+        session.document === document && !document.isDirty && !document.isClosed &&
+        !session.unavailable && !session.busy && !session.followActive && !session.panel.disposed;
+      if (!exact) {
+        void vscode.window.showInformationMessage('Code Navigator is already open. Its file and selection were kept. Switch files there or close it before opening a different character file.');
+        return false;
+      }
+      session.panel.reveal(undefined,false);
+      return session.panel;
+    }
+    if (receipt && session.busy) return;
+    if (receipt) session.followActive=false;
+    await bindSession(vscode,session,document,receipt ? {...bindingOptions,initial:true} : bindingOptions);
+    revealInViewerGroup(session.panel,false,vscode.ViewColumn.Active);
+    return session.panel;
+  }
   const experience = experienceFor(vscode, document);
-  const panel = trackViewerPanel(vscode.window.createWebviewPanel('ikemen.codeStructure', title(document), preferredViewerColumn(vscode.ViewColumn.Active), { enableScripts: true, retainContextWhenHidden: true }));
-  const session = { panel, document, experience,generation:0,busy:false,followActive:Boolean(context.workspaceState?.get?.('ikemaker.codeStructure.followActive',false)),fileSelections:new Map(),navigation:navigationFor([document.fileName],document.fileName),blockReference:null,contextEntry:null,contextModel:null,toolbar:null,queue:Promise.resolve() }; activeSession = session;
-  await bindSession(vscode,session,document,{initial:true,claim:panel.active===true,selectionLine,focus:Boolean(options?.focus)});session.toolbar=createStructureToolbar(vscode,session);
+  // Placement and block come only with a consumed owner request, never with an ordinary open.
+  const headerColumn = ownerRequest && (options.headerColumn===vscode.ViewColumn.Beside || Number.isInteger(options.headerColumn) && options.headerColumn>0) ? options.headerColumn : undefined;
+  const panel = trackViewerPanel(vscode.window.createWebviewPanel('ikemen.codeStructure', title(document), headerColumn ?? preferredViewerColumn(vscode.ViewColumn.Active), { enableScripts: true, retainContextWhenHidden: true }));
+  const session = { panel, document, experience,generation:0,busy:false,followActive:!receipt&&!ownerRequest&&Boolean(context.workspaceState?.get?.('ikemaker.codeStructure.followActive',false)),viewerCodeReceipt:receipt,fileSelections:new Map(),navigation:navigationFor([document.fileName],document.fileName),blockReference:null,contextEntry:null,contextModel:null,toolbar:null,queue:Promise.resolve(),received:false }; activeSession = session;
+  session.firstMessage=new Promise(resolve=>{session.markReceived=()=>{session.received=true;resolve();};});
+  if(ownerRequest&&options.blockReference)session.fileSelections.set(fileKey(document.fileName),options.blockReference);
+  await bindSession(vscode,session,document,{...bindingOptions,initial:true,claim:panel.active===true});session.toolbar=createStructureToolbar(vscode,session);
   const handleMessage=async(message,generation)=>{
     const current=()=>activeSession===session&&!session.unavailable&&session.generation===generation;
     if(!current())return;
@@ -400,7 +579,15 @@ async function openCodeStructureWorkspace(vscode, context, uri, options={}) {
     if(message.type==='selectBlock'){const block=findBlock(flatten(clientModel(session.document,session.experience)),message.reference);if(!block)return;session.blockReference=referenceFor(block);session.fileSelections.set(fileKey(session.document.fileName),session.blockReference);if(panel.active===true)claimStructureSelection(session);return;}
     if(message.type==='fileNavigate'){let next;try{next=reduceNavigation(session.navigation,message.action==='select'?{type:'select',id:message.id}:message.action==='select-index'?{type:'select-index',index:message.index}:{type:message.action});}catch{return;}const target=projectNavigation(next).currentId;if(!target)return;return switchStructureFile(vscode,session,target,panel.active===true,next,generation);}
     if(message.type==='navigationMode'){session.navigation=reduceNavigation(session.navigation,{type:'set-mode',mode:message.mode});return bindSession(vscode,session,session.document,{claim:false});}
-    if(message.type==='followActive'){const document=session.document;session.followActive=message.enabled;await context.workspaceState?.update?.('ikemaker.codeStructure.followActive',message.enabled);if(!current())return false;return bindSession(vscode,session,document,{claim:false});}
+    if(message.type==='followActive'){
+      const document=session.document, receipt=session.viewerCodeReceipt;
+      const descriptor=receipt&&!message.enabled ? require('./viewer_code_host').resolveCodeNavigation(receipt,document.fileName,false) : undefined;
+      session.followActive=message.enabled;
+      if(message.enabled) session.viewerCodeReceipt=undefined;
+      await context.workspaceState?.update?.('ikemaker.codeStructure.followActive',message.enabled);
+      if(!current())return false;
+      return bindSession(vscode,session,document,{claim:false,contextDescriptor:descriptor,allowedFiles:descriptor?.files});
+    }
     if (message.type === 'reveal') {const block=findBlock(flatten(clientModel(session.document,session.experience)),message.reference);if(!block)return;session.blockReference=referenceFor(block);if(panel.active===true)claimStructureSelection(session);return session.toolbar.openExact();}
     else if (message.type === 'insertOption') {
       if (session.busy) return panel.webview.postMessage({ type: 'sourceEditStatus', text: 'Wait for the current code edit or save to finish.' });
@@ -412,6 +599,11 @@ async function openCodeStructureWorkspace(vscode, context, uri, options={}) {
     }
   };
   panel.webview.onDidReceiveMessage((message) => {
+    session.markReceived();
+    // A Back or Forward that stays in this tab waits for this answer inside the queue, so the answer cannot wait there too.
+    // It only settles the one pending request with this id and panel.
+    if(message?.type==='viewerHistoryRestored'&&activeSession===session&&!session.unavailable&&validStructureMessage(message))
+      return require('./viewer_navigation').acknowledgeRestore(panel,message);
     const generation=session.generation,operation=()=>activeSession===session&&generation===session.generation?handleMessage(message,generation):false;
     session.queue=session.queue.then(operation,operation);
     return session.queue;
@@ -439,10 +631,10 @@ function registerCodeStructureWorkspace(vscode, context, getCapabilities = () =>
       return openCodeStructureWorkspace(vscode,context,editor.document.uri,{line:editor.selection.active.line,focus:true});
     }),
     vscode.workspace.onDidChangeTextDocument((event) => { const session = activeSession, sourceUri = event.document.uri.toString(); if (!session || session.unavailable || key(event.document.uri) !== key(session.document.uri)) return; if(Array.isArray(event.contentChanges)&&event.contentChanges.length===0)return session.panel.webview.postMessage({type:'sourceSaveStatus',sourceUri,state:sourceState(event.document,path.basename(event.document.fileName))}); clearTimeout(session.refreshTimer); session.refreshTimer = setTimeout(() => { if (activeSession === session && !session.unavailable && session.document.uri.toString() === sourceUri) bindSession(vscode,session,event.document,{claim:false}); }, 180); }),
-    vscode.window.onDidChangeActiveTextEditor((editor) => { const session=activeSession;if(session?.followActive&&!session.unavailable&&!session.busy&&editor&&supported(editor.document))session.queue=session.queue.then(()=>activeSession===session&&!session.unavailable&&!session.busy?bindSession(vscode,session,editor.document,{claim:false}):false); }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => { const session=activeSession;if(session?.followActive&&!session.unavailable&&!session.busy&&editor&&supported(editor.document))session.queue=session.queue.then(()=>activeSession===session&&session.followActive&&!session.unavailable&&!session.busy?bindSession(vscode,session,editor.document,{claim:false}):false); }),
     vscode.window.onDidChangeTextEditorSelection((event) => { const session = activeSession; if (session && !session.unavailable && key(event.textEditor.document.uri) === key(session.document.uri)) session.panel.webview.postMessage({ type: 'selection', line: event.selections[0].active.line }); })
   );
-  if(vscode.workspace.onDidSaveTextDocument)context.subscriptions.push(vscode.workspace.onDidSaveTextDocument((document) => { const session = activeSession, sourceUri = document.uri.toString(); if (session && !session.unavailable && key(document.uri) === key(session.document.uri)) session.panel.webview.postMessage({ type: 'sourceSaveStatus', sourceUri, state: sourceState(document, path.basename(document.fileName)) }); }));
+  if(vscode.workspace.onDidSaveTextDocument)context.subscriptions.push(vscode.workspace.onDidSaveTextDocument((document) => { const session = activeSession, sourceUri = document.uri.toString(); if (session && !session.unavailable && key(document.uri) === key(session.document.uri)) { if (session.ownerScope && document.version === session.boundVersion) session.diskHash = fileHash(document.fileName); session.panel.webview.postMessage({ type: 'sourceSaveStatus', sourceUri, state: sourceState(document, path.basename(document.fileName)) }); } }));
 }
 
-module.exports = { registerCodeStructureWorkspace, openCodeStructureWorkspace, clientModel, html, insertControllerOption, zssControllerClose, supported, DOCS_URL, WIKI_URL, descriptorFor, connectedCodeFiles, navigationFor, blockAtLine, structureSelection, claimStructureSelection, codeStructureToolbarModel, validStructureMessage, createStructureToolbar, bindSession, switchStructureFile, codeRetainedState, restoreCodeRetainedState, codeTarget, suspendCodeStructureSession, createCodeRetargetAdapter, codeStructureControlAvailability, codeStructureTreeFocusIndex, codeStructureAccessibilityClientScript };
+module.exports = { navigatorPanel, navigatorSelection, headerOwnerChanged, headerReady, headerOwner, headerPoint, headerHistoryCurrent, restoreHistoryBlock, unboundNavigator, captureHeader, registerCodeStructureWorkspace, openCodeStructureWorkspace, clientModel, html, insertControllerOption, zssControllerClose, supported, DOCS_URL, WIKI_URL, descriptorFor, connectedCodeFiles, navigationFor, blockAtLine, structureSelection, claimStructureSelection, codeStructureToolbarModel, validStructureMessage, createStructureToolbar, bindSession, switchStructureFile, codeRetainedState, restoreCodeRetainedState, codeTarget, suspendCodeStructureSession, createCodeRetargetAdapter, codeStructureControlAvailability, codeStructureTreeFocusIndex, codeStructureAccessibilityClientScript };

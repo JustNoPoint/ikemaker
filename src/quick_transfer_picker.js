@@ -146,6 +146,8 @@ function transferClient(api) {
     el('listen').disabled=true;api.postMessage({type:'audio',index:previewIndex});
   };
   filter(); if(data.rows.length)show(0);
+  // Rows the caller already chose start in the queue, the first one open for editing.
+  if(data.queued?.length){for(const index of data.queued)queue.add(index);drawQueue();el('queue').options[0].selected=true;el('queue').onchange({target:el('queue')});}
 }
 
 function mappingOptions(options) {
@@ -158,7 +160,7 @@ function pickerHtml(options) {
   const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const hasPreview = Boolean(options.getPreview || rows.some(row => row.preview));
   const mapping=mappingOptions(options);
-  const data = JSON.stringify({...mapping,rows:rows.map(row=>({label:String(row.label),description:String(row.description||'')})),hasPreview,hasAudio:!!options.getAudio,limit:options.maxSelection||4096}).replace(/</g,'\\u003c');
+  const data = JSON.stringify({...mapping,rows:rows.map(row=>({label:String(row.label),description:String(row.description||'')})),hasPreview,hasAudio:!!options.getAudio,limit:options.maxSelection||4096,queued:(options.queued||[]).filter(index=>Number.isSafeInteger(index)&&index>=0&&index<rows.length)}).replace(/</g,'\\u003c');
   const sameName = path.basename(source).toLowerCase()===path.basename(destination).toLowerCase();
   const endpoint = file => '<span class="file" title="'+escape(file)+'">'+escape(sameName?file:path.basename(file))+'</span>';
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+

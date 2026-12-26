@@ -4,11 +4,12 @@ const { deepFreeze } = require('./viewer_toolbar_contract');
 
 const KINDS = Object.freeze(['command', 'shared-proxy', 'element', 'selector', 'special']);
 const EXPOSURES = Object.freeze(['toolsTree', 'toolbarMenu', 'actionSearch', 'quickSlot', 'sidebar']);
-const MENU_ORDER = Object.freeze(['Project','Edit','View','Palettes','Sprites','Animations','Sounds','Review','Build','Stage','Screenpack','Tools','Help','More']);
+const MENU_ORDER = Object.freeze(['Project','Edit','View','Palettes','Sprites','Animations','Sounds','Review','Build','Stage','Screenpack','Tools','Help']);
 const ROUTE_KINDS = Object.freeze(['command','proxy','element','selector','workflow','special','cross-surface']);
 const OBSOLETE_ALIASES = Object.freeze(new Set(['air.openDockingWorkspaceExperimental','ikemen.dockingPrototype.open','ikemen.dockingPrototype.openEditor']));
 const INTERNAL_COMMANDS = Object.freeze(new Set([
   'air.deleteSelectedFromViewer','sff.deleteSelectedFromViewer','snd.deleteSelectedFromViewer',
+  'sff.toggleLeftPanel','sff.toggleRightPanel',
   'ikemen.palette.openCompanion','ikemen.lua.insertApi','ikemen.lua.goToFunction','ikemen.lua.openApiDocs',
   'zssNavigator.refresh','zssNavigator.reveal','zssControllers.clearFilter','zssControllers.insert','zssControllers.openDocs',
   'zssStructures.insert','ikemen.maps.insert','ikemen.viewer.openReference','ikemen.viewer.back','ikemen.viewer.forward'
@@ -50,6 +51,7 @@ function commandExclusion(command) {
   return '';
 }
 function commandGroup(command,title='') {
+  if(command==='ikemen.video.openConversion')return'Tools';
   const value=`${command} ${title}`.toLowerCase();
   if(EDIT_COMMANDS.has(command)||/^zss\.wrap\./.test(command))return'Edit';
   if(VIEW_COMMANDS.has(command))return'View';
@@ -63,7 +65,9 @@ function commandGroup(command,title='') {
   if(/release|build|sprmaker|manifest/.test(value))return'Build';
   if(/help|docs|guide|learning/.test(value))return'Help';
   if(/create|open character|project|context|workspacepreset|registry/.test(value))return'Project';
-  if(/settings|configure|mode|layout|version|capabilit/.test(value))return'More';
+  if(/launchtraining|launch training/.test(value))return'Project';
+  if(/version|update/.test(value))return'Help';
+  if(/experience|explanation|layout/.test(value))return'View';
   return'Tools';
 }
 function publicCommandCatalog(manifest=require('../package.json')) {

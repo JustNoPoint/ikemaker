@@ -67,6 +67,18 @@ function assignedParameters(text, context, languageId) {
     .filter(Boolean).map((match) => match[1].toLowerCase()));
 }
 
+// text1, text2… : the next free number of a numbered parameter.
+function numberedParameter(parameter, text, context, languageId) {
+  if (!parameter.numbered) return parameter;
+  const lines = String(text || '').split(/\r?\n/), found = new RegExp(`(?:^|[{;])\\s*${parameter.numbered}(\\d+)\\s*${languageId === 'ikemen-cns' ? '=' : ':'}`, 'gi');
+  let end = context.endLine; if (languageId !== 'ikemen-cns') while (end + 1 < lines.length && !/^\s*}/.test(lines[end]) && !/}\s*$/.test(lines[end])) end += 1;
+  const used = new Set(); for (const line of lines.slice(context.startLine, end + 1)) for (const match of line.matchAll(found)) used.add(Number(match[1]));
+  // Shader values are numbered from 0, so the first free number is offered.
+  if (parameter.first === 0) { let next = 0; while (used.has(next)) next += 1; return next > 15 ? parameter : { ...parameter, name: `${parameter.numbered}${next}` }; }
+  const last = Math.max(0, ...used);
+  return last ? { ...parameter, name: `${parameter.numbered}${last + 1}`, required: false } : parameter;
+}
+
 function snippetPlaceholder(value) {
   return String(value || 'value').replace(/[}$\\]/g, '\\$&').replace(/[\r\n]+/g, ' ');
 }
@@ -78,12 +90,13 @@ function parameterCompletion(parameter, languageId) {
     kind: 'parameter',
     label: parameter.name,
     detail: `${parameter.required ? 'Required' : 'Optional'} IKEMEN controller option`,
-    documentation: `${parameter.name} expects ${parameter.placeholder || 'a value'}.`,
+    documentation: `${parameter.name} expects ${parameter.placeholder || 'a value'}.${parameter.description ? ' ' + parameter.description : ''}`,
     insertText: `${parameter.name}${separator}\${1:${snippetPlaceholder(parameter.placeholder)}}${suffix}`
   };
 }
 
 function triggerInsert(entry) {
+  if (entry.kind === 'redirection' && entry.redirectSnippet) return entry.redirectSnippet;
   const signature = String(entry.signature || entry.name).trim();
   if (!signature.includes('(')) return entry.name;
   const argumentsText = signature.slice(signature.indexOf('(') + 1, signature.lastIndexOf(')')).trim();
@@ -143,7 +156,8 @@ function completionModels({ text, line, linePrefix = '', languageId = 'zss', exp
   const items = [];
 
   if (context) {
-    for (const parameter of context.controller.params || []) {
+    for (const row of context.controller.params || []) {
+      const parameter = numberedParameter(row, text, context, languageId);
       if (!assigned.has(parameter.name.toLowerCase())) items.push(parameterCompletion(parameter, languageId));
     }
   } else if (languageId === 'ikemen-cns' && /^\s*type\s*=\s*[A-Za-z0-9_]*$/i.test(linePrefix)) {
@@ -193,10 +207,10 @@ function hoverModel({ word, text, line, languageId = 'zss', experience = 'learni
   const controllerIndex = controllerMap(controllers);
   const context = controllerContext(text, line, languageId, controllerIndex);
   if (context) {
-    const parameter = (context.controller.params || []).find((item) => item.name.toLowerCase() === normalized);
+    const parameter = (context.controller.params || []).find((item) => item.name.toLowerCase() === normalized || item.numbered && normalized.replace(/\d+$/, '') === item.numbered && /\d$/.test(normalized));
     if (parameter) return {
-      kind: 'parameter', title: `${context.controller.name}.${parameter.name}`,
-      summary: `${parameter.required ? 'Required' : 'Optional'}; expects ${parameter.placeholder || 'a value'}.`,
+      kind: 'parameter', title: `${context.controller.name}.${parameter.numbered ? normalized : parameter.name}`,
+      summary: `${parameter.required ? 'Required' : 'Optional'}; expects ${parameter.placeholder || 'a value'}.${parameter.description ? ' ' + parameter.description : ''}`,
       explanation: experience === 'learning'
         ? `This option belongs to ${context.controller.name}. Add it only inside that controller and review the generated value before running the character.`
         : '',

@@ -96,6 +96,7 @@ function prepareRemapDelete(snapshot,archive,draft){
 class PaletteDomainAuthoring {
   constructor(options = {}) { this.now = options.now || (() => Date.now()); this.randomBytes = options.randomBytes || crypto.randomBytes; this.reviews = new Map(); }
   prune() { const cutoff = this.now() - LIMITS.reviewAgeMs; for (const [token, item] of this.reviews) if (item.createdAt < cutoff) this.reviews.delete(token); while (this.reviews.size >= LIMITS.reviews) this.reviews.delete(this.reviews.keys().next().value); }
+  hasReview(filename = '') { const target = canonical(filename); return [...this.reviews.values()].some(item => canonical(item.evidence.filename) === target); }
   revoke(filename = '') { const target = canonical(filename), tokens = [...this.reviews].filter(([, item]) => canonical(item.evidence.filename) === target).map(([token]) => token); for (const token of tokens) this.reviews.delete(token); return tokens.length; }
   issueToken() { for (let attempt = 0; attempt < 16; attempt++) { const token = this.randomBytes(24).toString('hex'); if (/^[0-9a-f]{48}$/.test(token) && !this.reviews.has(token)) return token; } throw new Error('A unique domain topology review token could not be issued. Try Preview again.'); }
   preview(input = {}) {

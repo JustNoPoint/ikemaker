@@ -3,16 +3,63 @@ const crypto = require('crypto');
 const { parseAir, updateFrameElement, updateFrameDirectives, insertFrameElement, deleteFrameElement, moveFrameElementPatch, moveFrameBlockPatch, applyActionPatches } = require('./air_preview_model');
 const { airActions } = require('./costume_explod_model');
 const { splitElementPatch } = require('./air_element_split');
+const { normalizePreviewLayers } = require('./preview_layers_model');
 
 const fields = ['x','y','time','scaleX','scaleY','angle','blend'];
 const exceptionFields=['x','y','time','flags','flipH','flipV','scaleX','scaleY','angle','blend','interpolate','loopStart'];
 const hash = body => crypto.createHash('sha256').update(body,'utf8').digest('hex').slice(0,16);
 const normalizedBody = lines => lines.map(line => line.split(';')[0].replace(/[ \t]+$/,'')).filter(line => line.trim()).join('\n');
+const isGeneratedPair = source => /^bank:[1-6]$/.test(source) || source === 'mapping';
+
+function inspectTickLinkedMetadata(text, composition, request) {
+  const { action, operation, affectedFrom = null, changesTiming = false } = request || {};
+  if (!Number.isSafeInteger(action) || !['edit', 'copy-runs'].includes(operation) ||
+      (affectedFrom !== null && (!Number.isSafeInteger(affectedFrom) || affectedFrom < 1)) || typeof changesTiming !== 'boolean' ||
+      (operation === 'copy-runs' && (affectedFrom !== null || changesTiming))) {
+    throw new Error('Choose an exact AIR Action and tick edit scope.');
+  }
+  const actions = airActions(text);
+  const selected = actions.filter(item => item.number === action);
+  if (selected.length !== 1) throw new Error(`Choose one authored AIR Action ${action}.`);
+  const marker = selected[0].marker;
+  if (marker) {
+    throw new Error(operation === 'copy-runs'
+      ? `Action ${action} is generated from Action ${marker.base}. Copy tick runs from their authored source Action.`
+      : `Action ${action} is generated from Action ${marker.base}. Edit the authored source Action or use the Traditional linked editor.`);
+  }
+  if (selected[0].lines.some(line => /^[ \t]*;[ \t]*IKEMaker generated layer animation\b/i.test(line))) {
+    throw new Error(`Action ${action} has an unverified generated layer marker. Review its AIR source before editing or copying tick runs.`);
+  }
+  const prefix = `${action}:`;
+  const linkedSettings = normalizePreviewLayers(composition).layers.map(({ id, enabled, source, linkExceptions }) => ({
+    id, enabled, kind: source.kind, bank: source.bank, layer: linkExceptions.layer, action: linkExceptions.actions[action] || {},
+    elements: Object.entries(linkExceptions.elements).filter(([key, rule]) => key.startsWith(prefix) && Object.keys(rule).length)
+  }));
+  if (affectedFrom !== null) {
+    const firstAffected = affectedFrom - 1;
+    const affected = linkedSettings.flatMap(layer => layer.elements.filter(([key]) => Number(key.slice(prefix.length)) >= firstAffected)
+      .map(([key]) => `${layer.id} ${key}`));
+    if (affected.length) throw new Error(`Tick structure would move saved linked element exceptions (${affected.join(', ')}). Review or clear those rules before changing element numbers.`);
+  }
+  const generated = actions.filter(item => item.marker?.base === action && isGeneratedPair(item.marker.source));
+  const needsMarkerReview = generated.some(item => item.marker.version !== 1 || hash(item.body) !== item.marker.hash) ||
+    new Set(generated.map(item => item.marker.source)).size !== generated.length;
+  const pairedActions = Object.freeze(generated
+    .map(item => Object.freeze({ action: item.number, source: item.marker.source })));
+  const warning = operation === 'edit' && pairedActions.length
+    ? `This edits only the base Action. It leaves generated layer ${pairedActions.length === 1 ? 'Action' : 'Actions'} ${pairedActions.map(item => `${item.action} (${item.source})`).join(', ')} unchanged.` +
+      (affectedFrom !== null || changesTiming ? ' Layer element numbering or timing may differ after this edit.' : '') +
+      (needsMarkerReview ? ' Review the generated layer markers before paired editing.' : '')
+    : '';
+  const proof = { action, operation, affectedFrom, changesTiming, pairedActions, warning };
+  const fingerprint = crypto.createHash('sha256').update(text, 'utf8').update(JSON.stringify({ proof, linkedSettings }), 'utf8').digest('hex');
+  return Object.freeze({ ...proof, fingerprint });
+}
 
 function pairs(text, baseAction) {
   const actions = airActions(text), base=actions.find(action=>action.number===baseAction);
   if(!base || base.marker)throw new Error(`Action ${baseAction} is not an authored base Action. Select its source Action before linked editing.`);
-  const generated = actions.filter(action => action.marker?.base === baseAction && (/^bank:[1-6]$/.test(action.marker.source) || action.marker.source === 'mapping'));
+  const generated = actions.filter(action => action.marker?.base === baseAction && isGeneratedPair(action.marker.source));
   const ids = new Set();
   for (const action of generated) {
     if (ids.has(action.marker.source)) throw new Error(`Two generated layer actions claim ${action.marker.source} for Action ${baseAction}.`);
@@ -166,4 +213,4 @@ function propagateStructure(original, request, scope = 'base', sprites = null, c
   }
   return {text,paired};
 }
-module.exports={pairs,exceptionFor,nativeExceptions,setElementException,propagateFrame,propagateFrameBatch,propagateDirectives,propagateStructure};
+module.exports={pairs,exceptionFor,nativeExceptions,setElementException,propagateFrame,propagateFrameBatch,propagateDirectives,propagateStructure,inspectTickLinkedMetadata};

@@ -47,7 +47,7 @@ function install() {
     previousRender();
     const host = sections.querySelector('[data-body="live-edit"]');
     const precision = host?.querySelector('#interactionPrecision');
-    const review = live?.precisionConversion;
+    let review = live?.precisionConversion;
     if (!precision || !review) return;
     if (reviewedToken !== review?.token) reviewedToken = '';
     const options = precision.closest('.live-options') || precision.closest('details') || host;
@@ -72,14 +72,31 @@ function install() {
     note.className = 'muted';
     note.tabIndex = -1;
     note.setAttribute('role', 'status');
-    note.textContent = !review ? 'Waiting for the exact RGB conversion preview.'
+    const noteText = () => !review ? 'Waiting for the exact RGB conversion preview.'
       : !review.available ? review.reason
         : review.changedCount + ' changed; ' + review.skippedLockedCount + ' locked/protected skipped. '
           + 'Alpha and index positions preserved. Review, then Enter on Convert; Save/Replace writes it.';
+    note.textContent = noteText();
     bar.append(open, button);
     options.append(bar, note);
     convertElement = button;
     for (const control of [precision, open, button]) control.dataset.precisionToken = review?.token || '';
+
+    // One more color changed: the same controls describe the new review.
+    options.ikemakerPrecision = () => {
+      if (!options.isConnected || inFlight) return;
+      const same = review?.token === live?.precisionConversion?.token;
+      review = live?.precisionConversion;
+      if (same) return;
+      if (reviewedToken !== review?.token) reviewedToken = '';
+      options.dataset.precisionReviewed = String(Boolean(reviewedToken));
+      open.disabled = !review?.available;
+      button.disabled = !review?.available || reviewedToken !== review?.token;
+      button.textContent = 'Convert ' + (review?.scopeLabel || 'current scope');
+      open.title = button.title = review?.reason || 'Review this exact scope before converting its RGB values in the draft.';
+      note.textContent = noteText();
+      for (const control of [precision, open, button]) control.dataset.precisionToken = review?.token || '';
+    };
 
     const prior = precision.onchange;
     precision.onchange = event => {

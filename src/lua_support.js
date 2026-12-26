@@ -6,7 +6,7 @@ const path = require('path');
 const { transactionalWrite, optionsFromConfig } = require('./mutation_safety');
 
 const LUA_EXTENSION_ID = 'sumneko.lua';
-const {luaDefinitionsContent,targetLabel}=require('./lua_target_catalog');
+const {luaDefinitionsContent,targetLabel,DEFINITIONS_MARKER}=require('./lua_target_catalog');
 
 function activeWorkspaceFolder() {
   const uri = vscode.window.activeTextEditor?.document?.uri;
@@ -17,27 +17,48 @@ function targetFor(folder) {
   return path.join(folder.uri.fsPath, '.ikemen-tools', 'luals', 'ikemen-1.0.lua');
 }
 
-async function installDefinitions(context,getCapabilities=()=>({})) {
+// The project folder to write, and the document whose engine target describes it.
+// A document outside that folder never lends it a target.
+function selectedProject() {
   const folder = activeWorkspaceFolder();
-  if (!folder || folder.uri.scheme !== 'file') return vscode.window.showWarningMessage('Open the IKEMEN project folder before installing its Lua definitions.');
+  if (!folder || folder.uri.scheme !== 'file') return null;
+  const active = vscode.window.activeTextEditor?.document?.uri;
+  const owner = active && vscode.workspace.getWorkspaceFolder(active);
+  const uri = owner && owner.uri.toString() === folder.uri.toString() ? active : folder.uri;
+  return { folder, uri, key: JSON.stringify([folder.uri.toString(), uri.toString()]) };
+}
+
+// Files written by an earlier version declare functions that newer builds removed.
+function needsRefresh(target) {
+  try { return !fs.readFileSync(target, 'utf8').includes(DEFINITIONS_MARKER); } catch (_) { return false; }
+}
+
+async function installDefinitions(context,getCapabilities=()=>({})) {
+  const selection = selectedProject();
+  if (!selection) return vscode.window.showWarningMessage('Open the IKEMEN project folder before installing its Lua definitions.');
+  const { folder } = selection;
   const source = vscode.Uri.joinPath(context.extensionUri, 'data', 'luals', 'ikemen-1.0.lua').fsPath;
-  const capabilities=getCapabilities(vscode.window.activeTextEditor?.document?.uri || folder.uri);
+  const capabilities=getCapabilities(selection.uri);
   const label=targetLabel(capabilities);
   const target = targetFor(folder);
   const exists = fs.existsSync(target);
   const answer = await vscode.window.showWarningMessage(
     `${exists ? 'Refresh' : 'Install'} IKEMEN Lua definitions for ${folder.name} · target ${label}?`,
-    { modal: true, detail: `Writes only ${target}. Installs active offline 1.0 baseline definitions. Exact Nightly additions are included only as inert reference comments: LuaLS workspace globals cannot safely follow each file’s build. Bundled IKEMaker assistance provides exact-build Nightly completion, hover and signatures. The file is LuaLS metadata and is never loaded by IKEMEN.` },
+    { modal: true, detail: `Writes only ${target}. LuaLS applies these globals to the whole workspace, so only declarations shared by Stable 1.0 and the current Nightly are active. Removed or differing functions are commented out, and Nightly details are inert reference comments. IKEMaker completion, hover and signatures still follow each file’s build. Definitions installed earlier are not changed until you refresh them. The file is LuaLS metadata and is never loaded by IKEMEN.` },
     exists ? 'Refresh Definitions' : 'Install Definitions'
   );
   if (!answer) return;
-  const current=getCapabilities(vscode.window.activeTextEditor?.document?.uri || folder.uri);
-  if(require('./capability_fingerprint').capabilityFingerprint(current)!==require('./capability_fingerprint').capabilityFingerprint(capabilities))return vscode.window.showWarningMessage('The project engine target changed. Refresh definitions again for the current target.');
-  const content = luaDefinitionsContent(fs.readFileSync(source, 'utf8'),capabilities);
+  const now = selectedProject();
+  if (!now || now.key !== selection.key || !(vscode.workspace.workspaceFolders || []).some(item => item.uri.toString() === folder.uri.toString())) {
+    return vscode.window.showWarningMessage('The selected project or document changed. Nothing was written; run the command again.');
+  }
+  const current=getCapabilities(selection.uri);
+  if(require('./capability_fingerprint').capabilityFingerprint(current)!==require('./capability_fingerprint').capabilityFingerprint(capabilities)||targetLabel(current)!==label)return vscode.window.showWarningMessage('The project engine target changed. Refresh definitions again for the current target.');
+  const content = luaDefinitionsContent(fs.readFileSync(source, 'utf8'),current);
   transactionalWrite(fs, target, content, optionsFromConfig(vscode, target, 'luals-definitions', { journalRoot: folder.uri.fsPath, backup: true }));
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(target));
   await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
-  vscode.window.showInformationMessage(`IKEMEN 1.0 baseline definitions are ready for Lua Language Server. Nightly additions use bundled exact-build assistance; persisted LuaLS additions are inert reference comments.`);
+  vscode.window.showInformationMessage(`Shared IKEMEN definitions are ready for Lua Language Server. Functions that differ between builds are supplied by IKEMaker assistance for each file’s target.`);
 }
 
 async function showStatus(context,getCapabilities=()=>({})) {
@@ -45,11 +66,12 @@ async function showStatus(context,getCapabilities=()=>({})) {
   const folder = activeWorkspaceFolder();
   const target = folder?.uri?.scheme === 'file' ? targetFor(folder) : null;
   const definitions = Boolean(target && fs.existsSync(target));
+  const legacy = definitions && needsRefresh(target);
   const actions = [];
   if (!extension) actions.push('Show Lua Language Server');
   if (folder) actions.push(definitions ? 'Refresh Project Definitions' : 'Install Project Definitions');
   const selected = await vscode.window.showInformationMessage(
-    `Lua authoring: Lua Language Server ${extension ? `installed (${extension.packageJSON.version})` : 'not installed'}; IKEMEN project definitions ${definitions ? 'installed' : 'not installed'}.`,
+    `Lua authoring: Lua Language Server ${extension ? `installed (${extension.packageJSON.version})` : 'not installed'}; IKEMEN project definitions ${definitions ? 'installed' : 'not installed'}.${legacy ? ' They are from an earlier version and may declare functions newer builds removed: choose Refresh Project Definitions. Nothing changes until you do.' : ''}`,
     ...actions
   );
   if (selected === 'Show Lua Language Server') return vscode.commands.executeCommand('workbench.extensions.search', `@id:${LUA_EXTENSION_ID}`);

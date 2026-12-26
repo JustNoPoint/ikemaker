@@ -36,7 +36,7 @@ function snippetPlaceholder(value) {
 
 function formatControllerSnippet(controller, experience = 'learning', mode = 'required') {
   const name = zssControllerName(controller.name);
-  const params = (Array.isArray(controller.params) ? controller.params : []).slice(0, 128);
+  const params = (Array.isArray(controller.params) ? controller.params : []).slice(0, 256);
   const required = params.filter((parameter) => parameter.required);
   if (!params.length) return `${name}{}`;
   const lines = [`${name}{`];
@@ -49,7 +49,7 @@ function formatControllerSnippet(controller, experience = 'learning', mode = 're
 }
 
 function formatCnsControllerSnippet(controller, mode = 'required') {
-  const params = (Array.isArray(controller.params) ? controller.params : []).slice(0, 128), required = params.filter(parameter => parameter.required), lines = [controller.name, 'trigger1 = ${1:condition}'];
+  const params = (Array.isArray(controller.params) ? controller.params : []).slice(0, 256), required = params.filter(parameter => parameter.required), lines = [controller.name, 'trigger1 = ${1:condition}'];
   required.forEach((parameter, index) => lines.push(`${parameter.name} = \${${index + 2}:${snippetPlaceholder(parameter.placeholder)}}`));
   if (mode === 'all') params.filter(parameter => !parameter.required).forEach(parameter => lines.push(`; ${parameter.name} = ${safePlaceholder(parameter.placeholder)}`));
   return lines.join('\n');

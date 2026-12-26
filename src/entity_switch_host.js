@@ -5,6 +5,7 @@ const {
 } = require('./entity_header');
 const { createEntitySwitchCoordinator, MAX_RETAINED_STATE_BYTES } = require('./entity_switch_coordinator');
 
+const COMPACT_ENTITY_LABEL_SURFACES = new Set(['sff.viewer', 'palette.workspace']);
 const MAX_HEADERS = 128;
 const MAX_ADAPTERS = 64;
 const MAX_ID_BYTES = 512;
@@ -173,16 +174,21 @@ class EntitySwitchHost {
     return true;
   }
 
-  projection(snapshot = this.coordinator.snapshot()) {
+  projection(snapshot = this.coordinator.snapshot(), compactLabels = false) {
     const ready = this.ready(), source = ready ? snapshot : { ...snapshot, entities:snapshot.entities.filter(item => item.identity === snapshot.activeIdentity), previousIdentity:'' };
-    const normalized = normalizeHeaderProjection({ ...source, closedEntities:snapshot.closedEntities, canOpen:Boolean(this.openEntity) });
+    const labelEntries=compactLabels?require('./sff_header').compactEntityLabels:items=>items;
+    const normalized = normalizeHeaderProjection({ ...source, entities:labelEntries(source.entities),
+      closedEntities:labelEntries(snapshot.closedEntities||[]), canOpen:Boolean(this.openEntity) });
     return Object.freeze({ type:STATE_MESSAGE, revision:normalized.revision, activeIdentity:normalized.activeIdentity, previousIdentity:normalized.previousIdentity, canOpen:normalized.canOpen, entities:normalized.entities, closedEntities:normalized.closedEntities, status:this.status || (ready ? '' : 'Entity switching waits for safe viewer adapters.') });
   }
 
   broadcast() {
     if (this.disposed) return;
-    const packet = this.projection();
-    for (const panel of this.headers.keys()) this._post(panel, packet);
+    const snapshot = this.coordinator.snapshot(), packet = this.projection(snapshot);
+    let compactPacket;
+    for (const [panel, binding] of this.headers) {
+      this._post(panel, COMPACT_ENTITY_LABEL_SURFACES.has(binding.surfaceId) ? (compactPacket ||= this.projection(snapshot, true)) : packet);
+    }
   }
 
   async handleMessage(panel, message) {
@@ -190,17 +196,17 @@ class EntitySwitchHost {
     if (!this.headers.has(panel)) return Object.freeze({ handled:false, status:'unregistered' });
     const intent = validateIntent(message);
     if (!intent) return Object.freeze({ handled:false, status:'invalid' });
-    if (intent.type === READY_MESSAGE) { this._post(panel, this.projection()); return Object.freeze({ handled:true, status:'ready' }); }
+    if (intent.type === READY_MESSAGE) { this._post(panel); return Object.freeze({ handled:true, status:'ready' }); }
     if (intent.type === OPEN_MESSAGE) return this._open(panel);
     const snapshot = this.coordinator.snapshot();
     if (intent.revision !== snapshot.revision) {
       this.status = 'The entity list changed. Review the refreshed selection and try again.';
-      this._post(panel, this.projection());
+      this._post(panel);
       return Object.freeze({ handled:true, status:'stale', reason:this.status });
     }
     if(intent.type===CLOSE_MESSAGE||intent.type===RESTORE_MESSAGE){
       const action=intent.type===CLOSE_MESSAGE?this.closeEntity:this.restoreEntity,label=intent.type===CLOSE_MESSAGE?'Close Entity':'Restore Closed Entity';
-      if(!action){this.status=`${label} is unavailable in this host.`;this._post(panel,this.projection());return Object.freeze({handled:true,status:'unavailable',reason:this.status});}
+      if(!action){this.status=`${label} is unavailable in this host.`;this._post(panel);return Object.freeze({handled:true,status:'unavailable',reason:this.status});}
       try{const result=await action({identity:intent.identity,revision:intent.revision,panel});const outcome=plain(result)?result:{status:result===false?'unchanged':'completed'};this.status=['completed','closed','restored','unchanged'].includes(outcome.status)?'':reason(outcome.reason,`${label} ${outcome.status||'failed'}.`);this.broadcast();return Object.freeze({handled:true,...outcome});}
       catch(error){this.status=reason(error?.message||error,`${label} failed.`);this.broadcast();return Object.freeze({handled:true,status:'failed',reason:this.status});}
     }
@@ -214,8 +220,8 @@ class EntitySwitchHost {
           const item=items[at],peers=items.filter(candidate=>candidate.pinned===item.pinned),peerAt=peers.findIndex(candidate=>candidate.identity===item.identity),next=peerAt+intent.direction;
           if(next>=0&&next<peers.length){const before=intent.direction<0?peers[next].identity:peers[next+1]?.identity||null;changed=this.coordinator.reorder(item.identity,before);}
         }
-        this.status='';if(!changed)this._post(panel,this.projection());return Object.freeze({handled:true,status:changed?'reordered':'unchanged'});
-      }catch(error){this.status=reason(error?.message||error,'Entity organization failed.');this._post(panel,this.projection());return Object.freeze({handled:true,status:'failed',reason:this.status});}
+        this.status='';if(!changed)this._post(panel);return Object.freeze({handled:true,status:changed?'reordered':'unchanged'});
+      }catch(error){this.status=reason(error?.message||error,'Entity organization failed.');this._post(panel);return Object.freeze({handled:true,status:'failed',reason:this.status});}
     }
     const identity = intent.type === PREVIOUS_MESSAGE ? snapshot.previousIdentity : intent.identity;
     if (!this.ready()&&!(this.focusEntity&&identity===snapshot.activeIdentity&&!snapshot.pending)) {
@@ -356,7 +362,7 @@ class EntitySwitchHost {
     return Object.freeze({ handled:true, status, reason:message, ...(switchResult?{switchResult}:{}) });
   }
 
-  _post(panel, packet) { Promise.resolve(panel.webview.postMessage(packet)).catch(() => {}); }
+  _post(panel, packet = this.projection(undefined, COMPACT_ENTITY_LABEL_SURFACES.has(this.headers.get(panel)?.surfaceId))) { Promise.resolve(panel.webview.postMessage(packet)).catch(() => {}); }
   _active() { if (this.disposed) throw new Error('Entity switch host has been disposed.'); }
 }
 

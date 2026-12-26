@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const zlib = require('zlib');
+const { runCollectiveSteps, runCollectiveStepsAsync } = require('./palette_collective_job');
 const { decodePng } = require('./palette_index_organizer_model');
 
 // Full character source sets commonly contain hundreds of small sprites. Keep
@@ -16,28 +17,62 @@ const pathKey = filename => process.platform === 'win32' ? canonical(filename).t
 const rgbaId = rgba => `${rgba[0]},${rgba[1]},${rgba[2]},${rgba[3]}`;
 function stable(value) { if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`; if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable(value[key])}`).join(',')}}`; return JSON.stringify(value); }
 
-function normalizeFiles(files, limits = LIMITS) {
+function* normalizeFileSteps(files, limits) {
   if (!Array.isArray(files) || !files.length) throw new Error('Choose at least one PNG image.');
   if (files.length > limits.maximumImages) throw new Error(`Palette collective exceeds the ${limits.maximumImages}-image limit.`);
-  const seen = new Set(); let bytes = 0, pixels = 0;
-  return files.map((file, order) => {
+  const seen = new Set(), images = [];
+  let bytes = 0, pixels = 0;
+  for (const [order, file] of files.entries()) {
+    yield { phase: 'decode', completed: order, total: files.length };
     const filename = canonical(file.filename || file.path || ''), key = pathKey(filename), buffer = file.buffer;
     if (!/\.png$/i.test(filename) || !Buffer.isBuffer(buffer)) throw new Error('Palette collective accepts durable PNG files only.');
-    if (seen.has(key)) throw new Error(`Duplicate collective image: ${filename}`); seen.add(key);
+    if (seen.has(key)) throw new Error(`Duplicate collective image: ${filename}`);
+    seen.add(key);
     if (buffer.length > limits.maximumFileBytes) throw new Error(`${path.basename(filename)} exceeds the ${limits.maximumFileBytes}-byte limit.`);
-    bytes += buffer.length; if (bytes > limits.maximumTotalBytes) throw new Error(`Palette collective exceeds the ${limits.maximumTotalBytes}-byte encoded limit.`);
+    bytes += buffer.length;
+    if (bytes > limits.maximumTotalBytes) throw new Error(`Palette collective exceeds the ${limits.maximumTotalBytes}-byte encoded limit.`);
     const decoded = decodePng(buffer, { maximumFileBytes: limits.maximumFileBytes, maximumPixels: limits.maximumPixels, maximumDimension: limits.maximumDimension });
-    pixels += decoded.width * decoded.height; if (pixels > limits.maximumPixels) throw new Error(`Palette collective exceeds the ${limits.maximumPixels.toLocaleString()}-pixel decoded limit.`);
+    pixels += decoded.width * decoded.height;
+    if (pixels > limits.maximumPixels) throw new Error(`Palette collective exceeds the ${limits.maximumPixels.toLocaleString()}-pixel decoded limit.`);
     const byteHash = sha(buffer), imageId = sha(Buffer.from(`${key}\0${byteHash}`));
-    return { imageId, filename, name: path.basename(filename), byteHash, byteLength: buffer.length, modifiedTimeMs:Number(file.modifiedTimeMs)||0, width: decoded.width, height: decoded.height, order, buffer, decoded };
-  });
+    images.push({ imageId, filename, name: path.basename(filename), byteHash, byteLength: buffer.length,
+      modifiedTimeMs: Number(file.modifiedTimeMs) || 0, width: decoded.width, height: decoded.height, order, buffer, decoded });
+  }
+  return images;
 }
-function buildCollective(files, limits = LIMITS) {
-  const images = normalizeFiles(files, limits), colors = new Map();
-  for (const image of images) { const local = new Map(); for (let at = 0; at < image.decoded.rgba.length; at += 4) { const id = rgbaId(image.decoded.rgba.subarray(at, at + 4)); local.set(id, (local.get(id) || 0) + 1); } image.colorCounts = [...local].map(([colorId, count]) => ({ colorId, count })); for (const [colorId, count] of local) { if (!colors.has(colorId)) colors.set(colorId, { colorId, rgba: colorId.split(',').map(Number), count: 0, images: [] }); const item = colors.get(colorId); item.count += count; item.images.push({ imageId: image.imageId, count }); } }
+function normalizeFiles(files, limits = LIMITS) {
+  return runCollectiveSteps(normalizeFileSteps(files, limits));
+}
+
+function* buildCollectiveSteps(files, limits = LIMITS) {
+  const images = yield* normalizeFileSteps(files, limits);
+  const colors = new Map();
+  for (const image of images) {
+    const local = new Map(), rgba = image.decoded.rgba;
+    yield { phase: 'colors', completed: image.order, total: images.length };
+    for (let at = 0; at < rgba.length; at += 4) {
+      if (at && at % 262144 === 0) yield { phase: 'colors', completed: image.order, total: images.length, pixelsInImage: at / 4 };
+      const id = `${rgba[at]},${rgba[at+1]},${rgba[at+2]},${rgba[at+3]}`;
+      local.set(id, (local.get(id) || 0) + 1);
+    }
+    image.colorCounts = [...local].map(([colorId, count]) => ({ colorId, count }));
+    for (const [colorId, count] of local) {
+      if (!colors.has(colorId)) colors.set(colorId, { colorId, rgba: colorId.split(',').map(Number), count: 0, images: [] });
+      const item = colors.get(colorId);
+      item.count += count;
+      item.images.push({ imageId: image.imageId, count });
+    }
+  }
+  yield { phase: 'finalize', completed: images.length, total: images.length };
   const entries = [...colors.values()], evidence = images.map(({ imageId, filename, byteHash, byteLength, modifiedTimeMs, width, height, order }) => ({ imageId, filename, byteHash, byteLength, modifiedTimeMs, width, height, order }));
   const inventoryEvidence=evidence.map(({imageId,filename,byteHash,byteLength,width,height,order})=>({imageId,filename,byteHash,byteLength,width,height,order})),inventoryHash = sha(Buffer.from(stable({ evidence:inventoryEvidence, entries: entries.map(({ colorId, count, images }) => ({ colorId, count, images })) })));
   return { schema: 'ikemaker.palette-collective', version: 1, evidence, entries, inventoryHash, imageCount: images.length, totalPixels: images.reduce((n, x) => n + x.width * x.height, 0), images };
+}
+function buildCollective(files, limits = LIMITS) {
+  return runCollectiveSteps(buildCollectiveSteps(files, limits));
+}
+async function buildCollectiveAsync(files, { limits = LIMITS, ...options } = {}) {
+  return runCollectiveStepsAsync(buildCollectiveSteps(files, limits), options);
 }
 function missedColorAudit(baselineColorIds = [], collective) { const baseline = new Set(baselineColorIds), current = new Set(collective.entries.map(item => item.colorId)), added = [...current].filter(id => !baseline.has(id)), missing = [...baseline].filter(id => !current.has(id)); return { baselineHash: sha(Buffer.from([...baseline].sort().join('\n'))), inventoryHash: collective.inventoryHash, added, missing, clean: added.length === 0 }; }
 function reviewGate(collective, state = {}) { const dispositions = state.dispositions || {}, invalid = Object.entries(dispositions).filter(([, value]) => !['include','ignore','replace-proposed'].includes(value)).map(([id]) => id), audit = state.audit || { added: [] }, continuationBlocked=Boolean(state.regionContinuationWarning), ready = Boolean(state.contactReviewed) && state.reviewedInventoryHash === collective.inventoryHash && !audit.added?.length && !invalid.length&&!continuationBlocked; return { ready, unreviewedImages: [], invalidDispositions: invalid, continuationBlocked, reason: ready ? '' : continuationBlocked?'Resolve the new colors found inside a retained cleanup region before organizing.':'Acknowledge the exact imported batch and any newly discovered colors before organizing.' }; }
@@ -174,4 +209,4 @@ function selectCoverageImages(collective, options = {}) {
   return { ...body, complete: missingColorIds.length === 0, coveredColorCount: covered.size, requiredColorCount: required.length, requiresPaletteExpansionReview:crossPaletteSelections.length>0, selectionHash: sha(Buffer.from(stable(body))) };
 }
 
-module.exports={LIMITS,sha,stable,rgbaId,normalizeFiles,buildCollective,missedColorAudit,reviewGate,thumbnail,highlightRgba,previewRgba,encodeRgbaPng,replacementProposal,applyReplacement,colorIdsOutsideRegions,colorCountsOutsideRegions,regionColorCounts,regionExclusionReview,excludeColorsRgba,templateSprite,organizerHandoff,selectCoverageImages};
+module.exports={LIMITS,sha,stable,rgbaId,normalizeFiles,buildCollective,buildCollectiveSteps,buildCollectiveAsync,missedColorAudit,reviewGate,thumbnail,highlightRgba,previewRgba,encodeRgbaPng,replacementProposal,applyReplacement,colorIdsOutsideRegions,colorCountsOutsideRegions,regionColorCounts,regionExclusionReview,excludeColorsRgba,templateSprite,organizerHandoff,selectCoverageImages};

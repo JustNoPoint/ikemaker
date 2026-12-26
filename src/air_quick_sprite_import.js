@@ -5,6 +5,20 @@ const {hash,transactionalWrite}=require('./mutation_safety');
 const {readSff,paletteRgba}=require('./sff_reader');
 const {analyzeSffTransferConflicts}=require('./sff_transfer_conflict_model');
 const {planSffTransferResolution}=require('./sff_transfer_resolution_model');
+const {classifySffVersion}=require('./sff_version_profile');
+
+// '' when sprites may be imported into this SFF, otherwise what it is. A built-in 2.0 file has primary version 2.1,
+// so only the two version fields together decide.
+function importTargetProblem(archive){
+  if(!archive||archive.header.legacy)return 'SFF 1';
+  const profile=classifySffVersion(archive);
+  if(profile.ambiguous)return 'of ambiguous version ('+profile.reason.split(' Quick Write')[0]+')';
+  return profile.version==='2.1'?'':'SFF '+profile.version;
+}
+function assertImportTarget(archive){
+  const problem=importTargetProblem(archive);
+  if(problem)throw Error('Import sprites needs an SFF 2.1 destination; this one is '+problem+'. Nothing is upgraded. Your AIR and SFF are unchanged.');
+}
 
 function dependencyDecisions(analysis,destination){
   const imported=new Map(),used=new Set(destination.palettes.map(p=>p.group+','+p.number));
@@ -57,6 +71,7 @@ function planImport(review,source,destination){
   if(shared||fs.realpathSync.native(source.filename)===fs.realpathSync.native(destination.filename))
     return {evidence,mappings:dependencies.map(d=>map(d,d.id))};
   if(destination.header.legacy)throw Error('Import sprites needs an SFF v2 destination. Your AIR and SFF are unchanged.');
+  assertImportTarget(destination);
   if(dependencies.length>512)throw Error('Transfer at most 512 distinct sprites at a time.');
   const rows=dependencies.map(d=>({physicalIndex:d.physicalIndices[0],group:d.group,number:d.number}));
   const selection=require('./sff_browser').transferSelectionItems(source,rows);
@@ -87,11 +102,14 @@ async function writeSprites(plan,current,onAdopted){
   if(!plan.resolution)return;
   const {source,destination,seed,analysis,resolution}=plan;
   const clean=()=>require('./sff_viewer').quickTransferDestinationClean(destination.filename);
+  // The reviewed destination and the file as it is now.
+  assertImportTarget(destination);
+  assertImportTarget(readSff(destination.filename));
   if(!clean())throw Error('Finish pending edits in the destination sprite viewer before importing sprites.');
   const packageRoot=fs.mkdtempSync(path.join(os.tmpdir(),'ikemaker-air-sprites-'));
   const prepared=await require('./sff_transfer_apply').prepareSffTransferBuild({packageRoot,seed,analysis,resolution,sourceArchive:source,destinationArchive:destination});
   const result=await require('./sff_commands').executeGeneratedBuild(prepared.generated,{
-    confirmAdoption:()=>{current();return clean();},onAdopted:({candidateHash})=>onAdopted(candidateHash)
+    confirmAdoption:()=>{current();assertImportTarget(readSff(destination.filename));return clean();},onAdopted:({candidateHash})=>onAdopted(candidateHash)
   });
   if(result.cancelled)throw Error('The sprite import was cancelled before the AIR edit.');
   const final=readSff(destination.filename);
@@ -116,4 +134,4 @@ async function writeSprites(plan,current,onAdopted){
 function restoreDestination(plan,candidateHash){
   transactionalWrite(fs,plan.destination.filename,plan.destination.buffer,{expectedHash:candidateHash.toLowerCase(),allowExisting:true,label:'restore-incomplete-air-sprite-import',backup:false,journal:false});
 }
-module.exports={planImport,writeSprites,restoreDestination,dependencyDecisions,paletteReview};
+module.exports={planImport,writeSprites,restoreDestination,dependencyDecisions,paletteReview,importTargetProblem,assertImportTarget};

@@ -101,5 +101,22 @@ function discover(sources, controllers, triggers, bundledControllers = require('
   // Documentation provides casing and parameters before compiler-only discoveries.
   return { controllers: merge(controllers, [...controllerDocs, ...compilerControllers(sources.compiler?.text || '').filter(item => ![...controllers, ...controllerDocs].some(known => known.name.toLowerCase() === item.name.toLowerCase()))], bundledControllers), triggers: merge(triggers, triggerDocs, bundledTriggers) };
 }
-module.exports = { SOURCES, plain, sections, parameters, documents, compilerControllers, merge, discover };
+// How many usable entries one source holds. A page with none is treated as failed.
+function countEntries(id, text) {
+  if (id === 'compiler') return compilerControllers(text).length;
+  return documents(text, { markdown: /Wiki$/.test(id), kind: /^(?:sctrl|controllerWiki)$/.test(id) ? 'controller' : id === 'redirections' ? 'redirection' : 'trigger' }).length;
+}
+// Published examples by kind and name, for reading only. They come from the page's own section for that name.
+function references(sources, labels = {}) {
+  const found = new Map(), decode = html => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  for (const [id, kind, markdown] of [['controllerWiki', 'controller', true], ['sctrl', 'controller', false], ['triggerWiki', 'trigger', true], ['triggers', 'trigger', false], ['redirections', 'trigger', false]]) {
+    for (const section of sections(sources[id]?.text || '', markdown)) for (const label of names(section.label)) {
+      const name = label.replace(/\(.*$/, ''), blocks = [...section.body.matchAll(markdown ? /```\w*\s*\n([\s\S]*?)```/g : /<pre\b[^>]*>([\s\S]*?)<\/pre>/gi)].map(match => (markdown ? match[1] : decode(match[1])).trim());
+      const old = found.get(kind + ':' + name.toLowerCase()), example = blocks.find(text => text.toLowerCase().includes(name.toLowerCase()));
+      if (!old || example) found.set(kind + ':' + name.toLowerCase(), { from: labels[id] || id, example: example || '' });
+    }
+  }
+  return found;
+}
+module.exports = { references, countEntries, SOURCES, plain, sections, parameters, documents, compilerControllers, merge, discover };
 

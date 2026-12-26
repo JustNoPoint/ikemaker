@@ -35,28 +35,40 @@ function limitsFor(vscode, overrides = {}) {
 
 // Store parsed symbols only. Each catalog still reads and verifies its own source,
 // resolves ownership, and receives independent records that callers can annotate.
+// A catalog reads every assigned file in order, so a bound smaller than one character evicts each entry before it is
+// reused. Parsed records are about 16 times their source; these hold one maximum file list and about 4 MB of code.
+const RECORD_CACHE_ENTRIES = 320, RECORD_CACHE_BYTES = 64 * 1024 * 1024, RECORD_CACHE_FILE_BYTES = 16 * 1024 * 1024;
 const recordCache = new Map();
 let recordCacheBytes = 0;
+// Each kind of record is stored separately and copied out only when first read: most are never read by a catalog.
+function independentRecords(parts) {
+  const {deserialize} = require('node:v8'), records = {};
+  for (const [kind, data] of parts) {
+    const own = value => { Object.defineProperty(records, kind, { value, writable: true, enumerable: true, configurable: true }); return value; };
+    Object.defineProperty(records, kind, { enumerable: true, configurable: true, get: () => own(deserialize(data)), set: own });
+  }
+  return records;
+}
 function recordsForSource(loaded, filename) {
-  const {serialize, deserialize} = require('node:v8');
+  const {serialize} = require('node:v8');
   const key = filename, previous = recordCache.get(key);
   if (previous) {
     recordCache.delete(key);
     if (previous.hash === loaded.snapshot.hash) {
       recordCache.set(key, previous);
-      return deserialize(previous.data);
+      return independentRecords(previous.parts);
     }
-    recordCacheBytes -= previous.data.length;
+    recordCacheBytes -= previous.bytes;
   }
   const records = collectRecords(loaded.text, filename);
   if (loaded.snapshot.bytes > 512 * 1024) return records;
-  const data = serialize(records);
-  if (data.length > 2 * 1024 * 1024) return records;
-  recordCache.set(key, { hash: loaded.snapshot.hash, data });
-  recordCacheBytes += data.length;
-  while (recordCache.size > 96 || recordCacheBytes > 8 * 1024 * 1024) {
+  const parts = Object.entries(records).map(([kind, list]) => [kind, serialize(list)]), bytes = parts.reduce((sum, part) => sum + part[1].length, 0);
+  if (bytes > RECORD_CACHE_FILE_BYTES) return records;
+  recordCache.set(key, { hash: loaded.snapshot.hash, parts, bytes });
+  recordCacheBytes += bytes;
+  while (recordCache.size > RECORD_CACHE_ENTRIES || recordCacheBytes > RECORD_CACHE_BYTES) {
     const oldest = recordCache.keys().next().value;
-    recordCacheBytes -= recordCache.get(oldest).data.length;
+    recordCacheBytes -= recordCache.get(oldest).bytes;
     recordCache.delete(oldest);
   }
   return records;
@@ -347,8 +359,13 @@ function functionCallFindings(catalog, records, options = {}) {
     } else if (candidates.length > 1) {
       const files=new Map();for(const candidate of candidates){const key=normalized(candidate.filename||candidate.uri?.fsPath||'');files.set(key,(files.get(key)||0)+1);}const sameFileDuplicate=[...files.values()].some(count=>count>1);
       findings.push({ code: sameFileDuplicate?'duplicate-function':'ambiguous-function', severity: sameFileDuplicate?'error':'warning', record: call, candidates, message: sameFileDuplicate?`Function ${call.name} is declared more than once in the same assigned source. The engine keeps the first loaded declaration; remove or rename the duplicate.`:`Function ${call.name} has ${candidates.length} declarations across assigned sources. The engine uses the first compiled declaration, but the active one is not proven because exact compile order is unresolved; IKEMaker will not project an arity or inferred value contract.` });
+    } else if (call.invalidInline || call.invalidTargets) {
+      continue; // Syntax findings are owned by the shared analyzer.
     } else if (candidates[0].arity !== call.arity) {
       findings.push({ code: 'function-arity', severity: 'error', record: call, candidates, message: `${call.name} is called with ${call.arity} argument(s); its assigned declaration expects ${candidates[0].arity}.` });
+    } else if (call.direct && Array.isArray(candidates[0].returns) && call.targets.length !== candidates[0].returns.length) {
+      findings.push({ code: 'function-return-count', severity: 'warning', record: call, candidates,
+        message: call.name + ' declares ' + candidates[0].returns.length + ' return values but this call assigns ' + call.targets.length + ' destinations. The engine checks this count at runtime.' });
     }
   }
   return findings;

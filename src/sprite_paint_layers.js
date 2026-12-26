@@ -1,4 +1,5 @@
 'use strict';
+const {exactIndexedPixels}=require('./sprite_floating_paste');
 
 function compositeIndexedPaintLayers(layers, width, height, colors) {
   const count=width*height,rgba=new Uint8ClampedArray(count*4),indices=new Int16Array(count).fill(-1);
@@ -15,5 +16,19 @@ function compositeIndexedPaintLayers(layers, width, height, colors) {
   }
   return {rgba,indices};
 }
-function clientScript(){return compositeIndexedPaintLayers.toString();}
-module.exports={compositeIndexedPaintLayers,clientScript};
+function planIndexedPaintMerge(layers, width, height, colors, includeHidden) {
+  const input = layers.filter(layer => includeHidden || layer.visible);
+  if (input.length < 2) throw new Error(includeHidden ? 'Add another paint layer to merge.' : 'Show at least two paint layers to merge them.');
+  for (const layer of input) {
+    if (layer.pixels.length !== width * height || !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1 ||
+        layer.pixels.some(index => !Number.isInteger(index) || index < -1 || index >= colors.length)) {
+      throw new Error('A paint layer has invalid dimensions, opacity or indexes.');
+    }
+  }
+  // The masks limit editing. The existing paint compositor renders the whole layer.
+  const appearance = compositeIndexedPaintLayers(includeHidden ? input.map(layer=>({...layer,visible:true})) : input,width,height,colors);
+  const pixels = exactIndexedPixels(appearance.rgba, appearance.indices, colors, null, 'composited');
+  return { input, pixels, rgba:appearance.rgba };
+}
+function clientScript(){return [compositeIndexedPaintLayers,planIndexedPaintMerge].map(fn=>fn.toString()).join('\n');}
+module.exports={compositeIndexedPaintLayers,planIndexedPaintMerge,clientScript};

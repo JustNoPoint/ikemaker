@@ -15,7 +15,8 @@ function changeClips(clips,request,frames,nextId){
 }
 function client(api){
  const doc=api.document||document,q=id=>doc.getElementById(id),selected=new Set(),pageSize=100;let revision=0,clips=[],sampleRate=1,busy=false,dirty=false,exported=false,page=0,auditionStart=0,auditionEnd=null,auditionTimer=null;
- let library, voiceDragTicket=null, visible=[];
+ const cutRows=q('voiceClips'), elements=cutRows.ownerDocument;
+ let library, voiceDragTicket=null, visible=[], focusId=null;
  function refreshSelection(){
    for(const row of q('voiceClips').children){
      const checked=selected.has(row.cutId);
@@ -32,6 +33,7 @@ function client(api){
  function status(text){q('voiceStatus').textContent=text;}
  function numbering(){return {group:Number(q('voiceGroup').value),startIndex:Number(q('voiceFirstIndex').value),batchStart:Number(q('voiceBatchStart').value),batchCount:Number(q('voiceBatchCount').value)};}
  function availability(){library?.update();q('voiceAssignedIds').disabled=busy;for(const id of ['voiceThreshold','voicePause','voicePadding','voiceGroup','voiceFirstIndex','voiceBatchStart','voiceBatchCount','voiceSplitTime'])q(id).disabled=busy;for(const id of ['voiceAnalyze','voiceOpenSession','voiceSelectPage','voiceSelectMatching','voiceClearSelection'])q(id).disabled=busy;q('voiceGroup').disabled=q('voiceFirstIndex').disabled=busy||q('voiceAssignedIds').checked;q('voiceMerge').disabled=busy||dirty||selected.size<2;q('voiceSplit').disabled=busy||dirty||selected.size!==1;for(const id of ['voiceReject','voiceKeep'])q(id).disabled=busy||dirty||!selected.size;q('voiceExport').disabled=busy||dirty||!clips.some(clip=>!clip.rejected);q('voiceImport').disabled=busy||dirty||!(api.canImportPackage??api.canImport)||!exported;q('voiceSaveSession').disabled=busy||dirty||revision===0;q('voicePreviousPage').disabled=busy||page===0;q('voiceNextPage').disabled=busy||(page+1)*pageSize>=visible.length;q('voiceJump').disabled=busy||!visible.length;q('voiceJumpClip').disabled=busy||!visible.length;
+ for(const button of cutRows.querySelectorAll('button'))button.disabled=busy||dirty;
  const shown=visible.length?'Clips '+(page*pageSize+1)+'–'+Math.min(visible.length,(page+1)*pageSize)+' of '+visible.length:(clips.length?'No matching cuts.':'No voiced clips detected.');
  q('voicePageStatus').textContent=shown+' '+clips.filter(c=>!c.rejected).length+' kept in recording, '+selected.size+' selected across pages';}
 
@@ -40,13 +42,107 @@ function client(api){
   const remaining=clips.find(clip=>selected.has(clip.id));
   if(remaining)q('voiceSplitTime').value=String((remaining.start+remaining.end)/2/sampleRate);
  }
- function render(){visible=library.visibleCuts();page=Math.max(0,Math.min(page,Math.max(0,Math.ceil(visible.length/pageSize)-1)));const root=q('voiceClips');root.textContent='';visible.slice(page*pageSize,(page+1)*pageSize).forEach((clip,slot)=>{const index=page*pageSize+slot,label=clip.name||('Clip '+(index+1)),row=document.createElement('tr'),choose=document.createElement('input');row.cutId=clip.id;row.classList.toggle('cutSelected',selected.has(clip.id));library.decorate(row,clip);choose.type='checkbox';choose.checked=selected.has(clip.id);choose.disabled=busy;choose.setAttribute('aria-label','Select '+label);choose.onchange=()=>{choose.checked?selected.add(clip.id):selected.delete(clip.id);refreshSelection();};const cell=document.createElement('td');cell.append(choose);row.append(cell);const destinations=(clip.placements||[]).map(item=>(item.historical?'Previously added: ':'')+item.destination+' · Entity: '+(item.entityId||'Unknown')+' · '+item.group+','+item.index);
- for(const value of [label,clip.group==null||clip.index==null?'—':clip.group+','+clip.index,(clip.start/sampleRate).toFixed(6),(clip.end/sampleRate).toFixed(6),((clip.end-clip.start)/sampleRate).toFixed(6),clip.rejected?'Rejected':'Keep',destinations.length?(clip.addedHere?'Added here · ':'Placement history · ')+destinations.join('\n'):'Unassigned']){const td=document.createElement('td');td.textContent=String(value);td.dataset.label=['','Cut','Group, index','Start (s)','End (s)','Duration (s)','Review','Added to'][row.cells.length];row.append(td);}const play=document.createElement('button');play.textContent='Audition';play.setAttribute('aria-label','Audition '+label);play.title='Audition '+label;play.disabled=busy||dirty;play.onclick=()=>api.post({type:'audition',revision,id:clip.id});const td=document.createElement('td');td.append(play);row.append(td);root.append(row);});availability();}
+ function render(focusCut=false){
+  const focused=cutRows.getRootNode().activeElement;
+  const restore=cutRows.contains(focused);
+  const control=restore && focused.matches('input,button') ? focused.tagName.toLowerCase() : '';
+  visible=library.visibleCuts();
+  page=Math.max(0,Math.min(page,Math.max(0,Math.ceil(visible.length/pageSize)-1)));
+  const shown=visible.slice(page*pageSize,(page+1)*pageSize);
+  if(!shown.some(clip=>clip.id===focusId))focusId=shown[0]?.id;
+  cutRows.replaceChildren();
+  shown.forEach((clip,slot)=>{
+   const index=page*pageSize+slot,label=clip.name||('Clip '+(index+1)),row=elements.createElement('tr'),choose=elements.createElement('input');
+   row.cutId=clip.id;
+   row.cutPosition=index;
+   row.classList.toggle('cutSelected',selected.has(clip.id));
+   library.decorate(row,clip);
+   row.tabIndex=clip.id===focusId?0:-1;
+   row.setAttribute('aria-describedby','voiceCutKeys');
+   row.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Space K R Enter');
+   choose.type='checkbox';
+   choose.checked=selected.has(clip.id);
+   choose.disabled=busy;
+   choose.setAttribute('aria-label','Select '+label);
+   choose.onchange=()=>{choose.checked?selected.add(clip.id):selected.delete(clip.id);refreshSelection();};
+   const cell=elements.createElement('td');
+   cell.append(choose);
+   row.append(cell);
+   const destinations=(clip.placements||[]).map(item=>(item.historical?'Previously added: ':'')+item.destination+' · Entity: '+(item.entityId||'Unknown')+' · '+item.group+','+item.index);
+   const values=[label,clip.group==null||clip.index==null?'—':clip.group+','+clip.index,(clip.start/sampleRate).toFixed(6),
+    (clip.end/sampleRate).toFixed(6),((clip.end-clip.start)/sampleRate).toFixed(6),clip.rejected?'Rejected':'Keep',
+    destinations.length?(clip.addedHere?'Added here · ':'Placement history · ')+destinations.join('\n'):'Unassigned'];
+   const labels=['Cut','Group, index','Start (s)','End (s)','Duration (s)','Review','Added to'];
+   values.forEach((value,position)=>{
+    const td=elements.createElement('td');
+    td.textContent=String(value);
+    td.dataset.label=labels[position];
+    row.append(td);
+   });
+   const play=elements.createElement('button');
+   play.textContent='Audition';
+   play.setAttribute('aria-label','Audition '+label);
+   play.title='Audition '+label;
+   play.onclick=()=>api.post({type:'audition',revision,id:clip.id});
+   const td=elements.createElement('td');
+   td.append(play);
+   row.append(td);
+   cutRows.append(row);
+  });
+  availability();
+  if(focusCut || restore){
+   const row=[...cutRows.children].find(item=>item.cutId===focusId);
+   const child=control && row?.querySelector(control+':not(:disabled)');
+   (child || row || q('cutFind')).focus();
+  }
+ }
+ cutRows.addEventListener('focusin',event=>{
+  const row=event.target.closest('tr');
+  if(row?.parentElement!==cutRows)return;
+  for(const previous of cutRows.querySelectorAll('tr[tabindex="0"]'))previous.tabIndex=-1;
+  row.tabIndex=0;
+  focusId=row.cutId;
+ });
+ cutRows.addEventListener('keydown',event=>{
+  const row=event.target;
+  if(row.parentElement!==cutRows || event.defaultPrevented || event.isComposing ||
+     event.altKey || event.ctrlKey || event.metaKey)return;
+  const key=event.key.toLowerCase();
+  if(!['arrowup','arrowdown',' ','k','r','enter'].includes(key) || event.shiftKey && !['k','r'].includes(key))return;
+  event.preventDefault();
+  event.stopPropagation();
+  if(busy)return;
+  if(key==='arrowup' || key==='arrowdown'){
+   const position=Math.max(0,Math.min(visible.length-1,row.cutPosition+(key==='arrowup'?-1:1)));
+   const nextPage=Math.floor(position/pageSize);
+   if(nextPage===page)cutRows.children[position%pageSize]?.focus();
+   else{
+    page=nextPage;
+    focusId=visible[position].id;
+    render(true);
+   }
+  }else if(!event.repeat){
+   const control=key===' '?row.querySelector('input'):key==='enter'?row.querySelector('button'):q(key==='k'?'voiceKeep':'voiceReject');
+   if(control && !control.disabled)control.click();
+  }
+ },true);
  function edit(operation){api.post({type:'edit',revision,operation,numbering:numbering(),ids:[...selected],frame:Math.round(Number(q('voiceSplitTime').value)*sampleRate)});}
  for(const id of ['voiceThreshold','voicePause','voicePadding'])q(id).oninput=()=>{dirty=true;availability();status('Detection settings changed. Detect clips again before editing, saving or exporting.');};
  q('voiceAnalyze').onclick=()=>api.post({type:'analyze',revision,numbering:numbering(),options:{thresholdDb:Number(q('voiceThreshold').value),minSilenceMs:Number(q('voicePause').value),paddingMs:Number(q('voicePadding').value)}});
  for(const [id,operation]of [['voiceMerge','merge'],['voiceSplit','split'],['voiceReject','reject'],['voiceKeep','keep']])q(id).onclick=()=>edit(operation);
- q('voiceSelectMatching').onclick=()=>{for(const clip of visible)selected.add(clip.id);setSplitMidpoint();render();};q('voiceSelectPage').onclick=()=>{for(const clip of visible.slice(page*pageSize,(page+1)*pageSize))selected.add(clip.id);setSplitMidpoint();render();};q('voiceClearSelection').onclick=()=>{selected.clear();render();};q('voiceJump').onclick=()=>{const value=Number(q('voiceJumpClip').value);if(!Number.isSafeInteger(value)||value<1||value>visible.length){status('Choose a clip position from 1 to '+visible.length+'.');return;}page=Math.floor((value-1)/pageSize);render();};q('voicePreviousPage').onclick=()=>{page--;render();};q('voiceNextPage').onclick=()=>{page++;render();};
+ q('voiceSelectMatching').onclick=()=>{for(const clip of visible)selected.add(clip.id);setSplitMidpoint();render();};q('voiceSelectPage').onclick=()=>{for(const clip of visible.slice(page*pageSize,(page+1)*pageSize))selected.add(clip.id);setSplitMidpoint();render();};q('voiceClearSelection').onclick=()=>{selected.clear();render();};
+ q('voiceJump').onclick=()=>{
+  const value=Number(q('voiceJumpClip').value);
+  if(!Number.isSafeInteger(value)||value<1||value>visible.length){
+   status('Choose a clip position from 1 to '+visible.length+'.');
+   return;
+  }
+  page=Math.floor((value-1)/pageSize);
+  focusId=visible[value-1].id;
+  render(true);
+ };
+ q('voicePreviousPage').onclick=()=>{page--;render();};
+ q('voiceNextPage').onclick=()=>{page++;render();};
  q('voiceExport').onclick=()=>api.post({type:'export',revision,assignedIds:q('voiceAssignedIds').checked,...numbering()});q('voiceSaveSession').onclick=()=>api.post({type:'saveSession',revision,numbering:numbering()});q('voiceOpenSession').onclick=()=>api.post({type:'openSession',revision});
  q('voiceImport').onclick=()=>api.post({type:'import',revision,assignedIds:q('voiceAssignedIds').checked,numbering:numbering()});q('voiceAssignedIds').onchange=()=>{exported=false;availability();};for(const id of ['voiceGroup','voiceFirstIndex','voiceBatchStart','voiceBatchCount'])q(id).oninput=()=>{exported=false;availability();};q('voiceCancel').onclick=()=>api.post({type:'cancel'});
  for(const id of ['voiceOriginal','voiceAudition'])q(id).addEventListener('play',()=>q(id==='voiceOriginal'?'voiceAudition':'voiceOriginal').pause());
@@ -84,7 +180,7 @@ function client(api){
  availability();api.post({type:'ready'});return {selected,revision:()=>revision};
 }
 const cutView=require('./snd_cut_library_view');
-function html(sourceUri,filename,canImport=true,destinationPath='',canImportPackage=canImport){const escaped=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));return `<!doctype html><html><head><meta charset="utf-8"><style>${presentation.style()}${contextHelp.style()}.sound-presentation{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sound-presentation [hidden]{display:none!important}body{font-family:var(--vscode-font-family);background:var(--vscode-editor-background);color:var(--vscode-foreground);padding:16px}label{display:inline-flex;flex-direction:column;gap:4px;margin:8px}button,input{color:inherit;background:var(--vscode-input-background);border:1px solid var(--vscode-panel-border);padding:6px}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%}td,th{text-align:left;border-bottom:1px solid var(--vscode-panel-border);padding:6px}pre{white-space:pre-wrap}audio{display:block;width:100%;max-width:700px}${cutView.style}</style></head><body><h1>Split Voice WAV · Review</h1><div class="sound-presentation" role="group" aria-label="Viewer display">${presentation.chooserHtml()}</div><p>Source WAV <span id="voiceSource">${escaped(filename)}</span></p><p id="voiceDestinationRow"${destinationPath?'':' hidden'}>Destination SND <span id="voiceDestination">${escaped(destinationPath)}</span></p><p data-ikm-help="Voice cut workflow">Detect takes separated by silence, then review them. Merge includes the silence between adjacent clips. Split uses a source-WAV time. Reject excludes a clip from export. The original recording stays intact. Select cuts to add them directly to a sound archive or export a WAV package.</p><label>Silence threshold (dBFS)<input id="voiceThreshold" type="number" min="-120" max="0" step="any" value="-42" aria-describedby="voiceThresholdHint"></label><small id="voiceThresholdHint">Lower for quiet lines. Raise if background noise fills the pauses.</small><label>Minimum pause milliseconds<input id="voicePause" type="number" min="1" max="60000" value="350"></label><label>Edge padding milliseconds<input id="voicePadding" type="number" min="0" max="60000" value="25"></label><button id="voiceAnalyze">Detect clips again</button><h2>Original WAV</h2><audio id="voiceOriginal" aria-label="Original voice recording" controls preload="metadata" src="${escaped(sourceUri)}"></audio><div><button id="voiceSelectPage">Select this page</button><button id="voiceSelectMatching">Select all matching cuts</button><button id="voiceClearSelection">Clear clip selection</button><button id="voiceMerge">Merge selected</button><label>Split at source seconds<input id="voiceSplitTime" type="number" min="0" step=".000001"></label><button id="voiceSplit">Split selected</button><button id="voiceReject">Reject selected</button><button id="voiceKeep">Keep selected</button></div><p data-ikm-help="Finding voice cut boundaries">Pauses between spoken lines determine cuts. Merge adjacent detections when a dramatic pause belongs inside one line; split consecutive lines where a short pause was missed. Every detected clip is reachable across these pages.</p><button id="voicePreviousPage" aria-label="Previous 100 clips" title="Previous 100 clips" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous 100 clips</span></button><span id="voicePageStatus" role="status"></span><button id="voiceNextPage" aria-label="Next 100 clips" title="Next 100 clips" data-ikm-action-icon="▶"><span data-ikm-action-label>Next 100 clips</span></button><label>Go to clip position<input id="voiceJumpClip" type="number" min="1" value="1"></label><button id="voiceJump">Go to clip</button>${cutView.controls}<table id="cutTable"><thead><tr><th>Select</th><th>Cut name</th><th>Group, index</th><th>Start seconds</th><th>End seconds</th><th>Duration</th><th>Review</th><th>Added to</th><th>Audition</th></tr></thead><tbody id="voiceClips"></tbody></table><h2>Clip audition</h2><audio id="voiceAudition" aria-label="Selected voice clip audition" controls></audio><h2>Export package</h2><label><input id="voiceAssignedIds" type="checkbox" checked>Use each cut’s assigned group and index</label><label>Sequential group<input id="voiceGroup" type="number" min="0" max="2147483647" value="0"></label><label>SND index for the first kept clip<input id="voiceFirstIndex" type="number" min="0" max="2147483647" value="0"></label><label>First kept clip position in this package (1-based)<input id="voiceBatchStart" type="number" min="1" value="1"></label><label>Clips in this package (maximum 4096)<input id="voiceBatchCount" type="number" min="1" max="4096" value="100"></label><p>Large recordings can be exported in explicit batches. Each compatible SND package accepts up to 4096 sounds and 256 MB of WAVs; choose smaller batches if needed. For sequential numbering, clear the assigned numbers checkbox and enter a group and first index. No clips are silently omitted.</p><p>Export creates numbered WAVs and a manifest in source order. Use Add selected to SND to import the selected cuts with their assigned numbers.</p><p>IKeMaker remembers these cuts when you reopen the recording. To move them to another device, copy the WAV and a saved cut session together. The session includes names, numbers, recording locations and SND placement history.</p><button id="voiceSaveSession">Save cut session…</button><button id="voiceOpenSession">Open cut session…</button><button id="voiceExport">Export reviewed clips…</button><button id="voiceImport" disabled${canImportPackage?'':' hidden'}>Import exported package into SND…</button><button id="voiceCancel">Close review</button><pre id="voiceStatus" role="status">Detecting voice clips…</pre><script>const vscode=acquireVsCodeApi();${presentation.clientScript({ vscodeVariable: 'vscode' })}${contextHelp.clientScript()}(${client.toString()})({cutLibrary:(${cutView.cutLibrary.toString()}),post:message=>vscode.postMessage(message),defaults:${JSON.stringify(DEFAULTS)},canImport:${JSON.stringify(canImport)},canImportPackage:${JSON.stringify(canImportPackage)}});</script></body></html>`;}
+function html(sourceUri,filename,canImport=true,destinationPath='',canImportPackage=canImport){const escaped=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));return `<!doctype html><html><head><meta charset="utf-8"><style>${presentation.style()}${contextHelp.style()}.sound-presentation{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sound-presentation [hidden]{display:none!important}body{font-family:var(--vscode-font-family);background:var(--vscode-editor-background);color:var(--vscode-foreground);padding:16px}label{display:inline-flex;flex-direction:column;gap:4px;margin:8px}button,input{color:inherit;background:var(--vscode-input-background);border:1px solid var(--vscode-panel-border);padding:6px}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%}td,th{text-align:left;border-bottom:1px solid var(--vscode-panel-border);padding:6px}pre{white-space:pre-wrap}#voiceClips tr:focus-visible{outline:2px solid var(--vscode-focusBorder,Highlight);outline-offset:-2px}audio{display:block;width:100%;max-width:700px}${cutView.style}</style></head><body><h1>Split Voice WAV · Review</h1><div class="sound-presentation" role="group" aria-label="Viewer display">${presentation.chooserHtml()}</div><p>Source WAV <span id="voiceSource">${escaped(filename)}</span></p><p id="voiceDestinationRow"${destinationPath?'':' hidden'}>Destination SND <span id="voiceDestination">${escaped(destinationPath)}</span></p><p data-ikm-help="Voice cut workflow">Detect takes separated by silence, then review them. Merge includes the silence between adjacent clips. Split uses a source-WAV time. Reject excludes a clip from export. The original recording stays intact. Select cuts to add them directly to a sound archive or export a WAV package.</p><label>Silence threshold (dBFS)<input id="voiceThreshold" type="number" min="-120" max="0" step="any" value="-42" aria-describedby="voiceThresholdHint"></label><small id="voiceThresholdHint">Lower for quiet lines. Raise if background noise fills the pauses.</small><label>Minimum pause milliseconds<input id="voicePause" type="number" min="1" max="60000" value="350"></label><label>Edge padding milliseconds<input id="voicePadding" type="number" min="0" max="60000" value="25"></label><button id="voiceAnalyze">Detect clips again</button><h2>Original WAV</h2><audio id="voiceOriginal" aria-label="Original voice recording" controls preload="metadata" src="${escaped(sourceUri)}"></audio><div><button id="voiceSelectPage">Select this page</button><button id="voiceSelectMatching">Select all matching cuts</button><button id="voiceClearSelection">Clear clip selection</button><button id="voiceMerge">Merge selected</button><label>Split at source seconds<input id="voiceSplitTime" type="number" min="0" step=".000001"></label><button id="voiceSplit">Split selected</button><button id="voiceReject">Reject selected</button><button id="voiceKeep">Keep selected</button></div><p data-ikm-help="Finding voice cut boundaries">Pauses between spoken lines determine cuts. Merge adjacent detections when a dramatic pause belongs inside one line; split consecutive lines where a short pause was missed. Every detected clip is reachable across these pages.</p><button id="voicePreviousPage" aria-label="Previous 100 clips" title="Previous 100 clips" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous 100 clips</span></button><span id="voicePageStatus" role="status"></span><button id="voiceNextPage" aria-label="Next 100 clips" title="Next 100 clips" data-ikm-action-icon="▶"><span data-ikm-action-label>Next 100 clips</span></button><label>Go to clip position<input id="voiceJumpClip" type="number" min="1" value="1"></label><button id="voiceJump">Go to clip</button>${cutView.controls}<p id="voiceCutKeys">From a focused cut: ↑↓ move between cuts and pages, Space toggles selection, Enter auditions. K keeps and R rejects all selected cuts across pages.</p><table id="cutTable" aria-label="Voice cuts"><thead><tr><th>Select</th><th>Cut name</th><th>Group, index</th><th>Start seconds</th><th>End seconds</th><th>Duration</th><th>Review</th><th>Added to</th><th>Audition</th></tr></thead><tbody id="voiceClips"></tbody></table><h2>Clip audition</h2><audio id="voiceAudition" aria-label="Selected voice clip audition" controls></audio><h2>Export package</h2><label><input id="voiceAssignedIds" type="checkbox" checked>Use each cut’s assigned group and index</label><label>Sequential group<input id="voiceGroup" type="number" min="0" max="2147483647" value="0"></label><label>SND index for the first kept clip<input id="voiceFirstIndex" type="number" min="0" max="2147483647" value="0"></label><label>First kept clip position in this package (1-based)<input id="voiceBatchStart" type="number" min="1" value="1"></label><label>Clips in this package (maximum 4096)<input id="voiceBatchCount" type="number" min="1" max="4096" value="100"></label><p>Large recordings can be exported in explicit batches. Each compatible SND package accepts up to 4096 sounds and 256 MB of WAVs; choose smaller batches if needed. For sequential numbering, clear the assigned numbers checkbox and enter a group and first index. No clips are silently omitted.</p><p>Export creates numbered WAVs and a manifest in source order. Use Add selected to SND to import the selected cuts with their assigned numbers.</p><p>IKeMaker remembers these cuts when you reopen the recording. To move them to another device, copy the WAV and a saved cut session together. The session includes names, numbers, recording locations and SND placement history.</p><button id="voiceSaveSession">Save cut session…</button><button id="voiceOpenSession">Open cut session…</button><button id="voiceExport">Export reviewed clips…</button><button id="voiceImport" disabled${canImportPackage?'':' hidden'}>Import exported package into SND…</button><button id="voiceCancel">Close review</button><pre id="voiceStatus" role="status">Detecting voice clips…</pre><script>const vscode=acquireVsCodeApi();${presentation.clientScript({ vscodeVariable: 'vscode' })}${contextHelp.clientScript()}(${client.toString()})({cutLibrary:(${cutView.cutLibrary.toString()}),post:message=>vscode.postMessage(message),defaults:${JSON.stringify(DEFAULTS)},canImport:${JSON.stringify(canImport)},canImportPackage:${JSON.stringify(canImportPackage)}});</script></body></html>`;}
 async function readSession(filename,fileApi,locate){if(fs.statSync(filename).size>MAX_SESSION)throw Error('The cut session exceeds 64 MB.');const saved=require('./snd_voice_cut_session').decode(filename,fs.readFileSync(filename,'utf8'));let actualHash;try{actualHash=await fileApi.hashFile(saved.sourcePath);}catch(error){if(!locate)throw error;const candidate=await locate(saved);if(!candidate)throw Error('Source relocation cancelled.');actualHash=await fileApi.hashFile(candidate);if(actualHash===saved.sourceHash)saved.sourcePath=path.resolve(candidate);}if(actualHash!==saved.sourceHash)throw Error('The saved source WAV hash does not match. The current review is unchanged.');const actual=await fileApi.inspectFile(saved.sourcePath);if(actual.sampleRate!==saved.sampleRate||actual.frames!==saved.frames)throw Error('Saved source dimensions differ from the WAV. The current review is unchanged.');return saved;}
 async function open({vscode,sourcePath,importPackage,importClips,destinationPath,destinationEntityId,services={}}){
  if(!sourcePath){const picked=await vscode.window.showOpenDialog({title:'Choose a voice WAV or saved cut session',canSelectMany:false,filters:{'WAV or saved voice cuts':['wav','json'],WAV:['wav'],'Voice cuts':['json']}});sourcePath=picked?.[0]?.fsPath;}if(!sourcePath)return null;

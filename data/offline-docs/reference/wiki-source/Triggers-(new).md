@@ -1308,6 +1308,10 @@ trigger1 = InCustomState
 Returns the player's index as an integer. See [PlayerIndex](Triggers-(new)/#redirection_playerindex).
 
 
+## <a name="new_dialoguevar">DialogueVar (Nightly 691cddf)</a>
+
+**IKEMaker version note (2026-12-25):** DialogueVar(cue), line, side, playerid and skipped exist from Nightly 691cddf. Stable 1.0.0 refuses a file that uses it. See [Stable 1.0.0 and Nightly 691cddf](../../nightly-691cddf.md#dialoguevar).
+
 ## <a name="new_indialogue">InDialogue</a>  
 
 Returns 1 during ongoing dialogue initiated by [Dialogue](State-controllers-(new)/#new_dialogue) state controller.

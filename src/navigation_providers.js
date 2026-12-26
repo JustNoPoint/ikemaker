@@ -81,59 +81,74 @@ function registerNavigationProviders(vscode, context, sharedIndex, getFunctionCa
   const defSelector = { scheme: 'file', pattern: '**/*.def' };
   const definitionSelector = [selector, { language: 'ikemen-cns', scheme: 'file' }, defSelector];
   const index = sharedIndex || new WorkspaceZssIndex(vscode);
+  // State numbers, for the native providers and the Viewer's draft alike. Null when the position is not on one; no
+  // locations are ever guessed when the character's state catalog is incomplete.
+  async function stateNavigation(document, position, { references = false, includeDeclaration = false } = {}) {
+    const state = stateSymbolAt(document.getText(), document.fileName, document.languageId, position.line, position.character, { capabilities: getCapabilities(document.uri) });
+    if (!state) return null;
+    let limitation = '';
+    const catalog = await safeStateCatalog(async target => {
+      const built = await getStateCatalog(target);
+      limitation = built?.limitations?.[0] || '';
+      return built;
+    }, document);
+    if (!catalog) return { state, catalog: null, reason: limitation, locations: [] };
+    const at = items => items.map(item => stateLocation(vscode, item));
+    const locations = !references ? at(definitionsForState(catalog, state.value)) :
+      [...(includeDeclaration ? at(definitionsForState(catalog, state.value)) : []), ...at(referencesForState(catalog, state.value))];
+    return { state, catalog, reason: '', locations };
+  }
+  require('./viewer_language_service').publishStateNavigation(stateNavigation);
+  // Scoped locals and the owning character's symbols at a position. Null when there is none. Never a workspace search.
+  async function symbolNavigation(document, position, { references = false, includeDeclaration } = {}) {
+    const symbol = currentSymbol(document, position);
+    if (!symbol || !['local', 'function', 'state', 'map', 'variable', 'constant', 'resource'].includes(symbol.kind)) return null;
+    let catalog = null, entries;
+    if (symbol.kind === 'local') entries = [{ uri: document.uri, text: document.getText(), records: collectRecords(document.getText()) }];
+    else {
+      catalog = await getFunctionCatalog(document);
+      if (!catalog?.complete) return { symbol, catalog, locations: [] };
+      entries = catalog.entries;
+    }
+    const items = references ? referencesFor(entries, symbol, includeDeclaration) : definitionsFor(entries, symbol);
+    return { symbol, catalog, locations: items.map(item => location(vscode, item)) };
+  }
+  // A quoted command name and its definitions in the assigned CMD. Null when the position is not on one. A Viewer
+  // draft stands in for its own file, so a CMD that is also the drafted file is read as drafted.
+  function commandNavigation(document, position) {
+    const line = typeof document.lineAt === 'function' ? document.lineAt(position.line).text : String(document.getText()).split(/\r\n|\r|\n/)[position.line] || '';
+    const reference = commandReferenceAtPosition(line, position.character, { semicolonComments: document.languageId === 'ikemen-cns' });
+    if (!reference) return null;
+    const api = document.viewerDraft ? require('./viewer_language_service').overlayVscode(vscode, document) : vscode;
+    const catalog = resolveCommandCatalog(document.uri.fsPath, { openDocuments: api.workspace.textDocuments });
+    const locations = !catalog.complete ? [] : catalog.definitions.filter(item => item.name === reference.name).map(item => new vscode.Location(
+      vscode.Uri.file(item.file), new vscode.Range(item.line, item.start, item.line, item.start + item.length)
+    ));
+    return { reference, catalog, locations };
+  }
+  require('./viewer_language_service').publishSymbolNavigation({ find: symbolNavigation, catalog: document => getFunctionCatalog(document), command: commandNavigation });
   const definitionProvider = {
     async provideDefinition(document, position) {
       const fileReference=defFileReferenceAt(document,position);
       if(fileReference)return[new vscode.Location(vscode.Uri.file(fileReference.target),new vscode.Range(0,0,0,0))];
-      const state = stateSymbolAt(document.getText(), document.fileName, document.languageId, position.line, position.character, { capabilities: getCapabilities(document.uri) });
-      if (state) {
-        const catalog = await safeStateCatalog(getStateCatalog, document);
-        if (catalog) return definitionsForState(catalog, state.value).map(item => stateLocation(vscode, item));
-      }
-      const line = typeof document.lineAt === 'function' ? document.lineAt(position.line).text : String(document.getText()).split(/\r\n|\r|\n/)[position.line] || '';
-      const reference = commandReferenceAtPosition(line, position.character, { semicolonComments: document.languageId === 'ikemen-cns' });
-      if (reference) {
-        const catalog = resolveCommandCatalog(document.uri.fsPath, { openDocuments: vscode.workspace.textDocuments });
-        if (!catalog.complete) return [];
-        return catalog.definitions.filter(item => item.name === reference.name).map(item => new vscode.Location(
-          vscode.Uri.file(item.file), new vscode.Range(item.line, item.start, item.line, item.start + item.length)
-        ));
-      }
+      const found = await stateNavigation(document, position);
+      if (found?.catalog) return found.locations;
+      const command = commandNavigation(document, position);
+      if (command) return command.locations;
       if (document.languageId === 'ikemen-cns') return [];
+      const named = await symbolNavigation(document, position);
+      if (named) return named.locations;
       const symbol = currentSymbol(document, position);
-      if (symbol?.kind === 'local') {
-        const entry = { uri: document.uri, text: document.getText(), records: collectRecords(document.getText()) };
-        return definitionsFor([entry], symbol).map((item) => location(vscode, item));
-      }
-      if (symbol && ['function', 'state', 'map', 'variable', 'constant', 'resource'].includes(symbol.kind)) {
-        const catalog = await getFunctionCatalog(document);
-        if (!catalog?.complete) return [];
-        return definitionsFor(catalog.entries, symbol).map((item) => location(vscode, item));
-      }
       return symbol ? definitionsFor(await index.entries(), symbol).map((item) => location(vscode, item)) : [];
     }
   };
   const referenceProvider = {
     async provideReferences(document, position, options) {
-      const state = stateSymbolAt(document.getText(), document.fileName, document.languageId, position.line, position.character, { capabilities: getCapabilities(document.uri) });
-      if (state) {
-        const catalog = await safeStateCatalog(getStateCatalog, document);
-        if (catalog) {
-          const output = referencesForState(catalog, state.value).map(item => stateLocation(vscode, item));
-          if (options.includeDeclaration) output.unshift(...definitionsForState(catalog, state.value).map(item => stateLocation(vscode, item)));
-          return output;
-        }
-      }
+      const found = await stateNavigation(document, position, { references: true, includeDeclaration: options.includeDeclaration });
+      if (found?.catalog) return found.locations;
+      const named = await symbolNavigation(document, position, { references: true, includeDeclaration: options.includeDeclaration });
+      if (named) return named.locations;
       const symbol = currentSymbol(document, position);
-      if (symbol?.kind === 'local') {
-        const entry = { uri: document.uri, text: document.getText(), records: collectRecords(document.getText()) };
-        return referencesFor([entry], symbol, options.includeDeclaration).map((item) => location(vscode, item));
-      }
-      if (symbol && ['function', 'state', 'map', 'variable', 'constant', 'resource'].includes(symbol.kind)) {
-        const catalog = await getFunctionCatalog(document);
-        if (!catalog?.complete) return [];
-        return referencesFor(catalog.entries, symbol, options.includeDeclaration).map((item) => location(vscode, item));
-      }
       return symbol ? referencesFor(await index.entries(), symbol, options.includeDeclaration).map((item) => location(vscode, item)) : [];
     }
   };

@@ -120,7 +120,7 @@ const TARGET_COMMANDS = {
     tests: 'ikemen.testSessions.open', health: 'ikemen.characterHealth.open', converter: 'ikemen.cnsConverter.open', roster: 'ikemen.selectDef.openWorkspace', menus: 'ikemen.menuModes.openCreator',
     story: 'ikemen.storyDialogue.openCreator', screenpack: 'ikemen.ui.openWorkspace', stage: 'ikemen.stage.openWorkspace', recovery: 'ikemen.mutations.openHistory'
   };
-function commandForTarget(target){if(require('./interface_mode').current()==='player'){if(target==='menus')return 'ikemen.menuModes.openPlayer';if(target==='story')return 'ikemen.storyDialogue.openPlayer';}return TARGET_COMMANDS[target];}
+function commandForTarget(target){return TARGET_COMMANDS[target];}
 async function executeTarget(choice, assets, root) {
   let filename = choice.filename;
   if (choice.target === 'source') return vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(filename)), { preview: false });
@@ -136,7 +136,7 @@ async function openRelatedWork(seed, kind = '') {
   if(!owner)return;
   const {def,inherited}=owner,root=gameRoot(start||def),assets=resolveAssigned(def);
   if(inherited)for(const target of ['sff','air','snd'])assets[target]=inherited.record[target]||'';
-  let items=currentItems(kind,start,assets,root).filter(item=>!item.target||!commandForTarget(item.target)||require('./interface_capabilities').allows(commandForTarget(item.target)));
+  let items=currentItems(kind,start,assets,root);
   items=items.filter((item,index)=>item.target||items.slice(index+1).some(next=>next.target));
   if (!items.some((entry) => entry.target)) {
     const pickedDef = await chooseCharacterDef(seed?.fsPath ? seed : undefined, { title: 'Choose context for Related Work' });

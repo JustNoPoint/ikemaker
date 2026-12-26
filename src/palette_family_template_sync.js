@@ -33,7 +33,7 @@ function loadAuthority(filename, explicitMetadataFilename = '', embeddedMetadata
 function verifyAuthority(authority) { const embedded=authority.metadataEmbedded?{schema:ZONE_SCHEMA,version:ZONE_VERSION,template:{sourceByteHash:authority.byteHash,indexPlaneHash:authority.indexPlaneHash,paletteHash:authority.paletteHash,width:authority.width,height:authority.height},zones:authority.zones}:null,observed = loadAuthority(authority.filename, authority.metadataFilename, embedded); if (observed.authorityHash !== authority.authorityHash) throw new Error('Indexed template or zone metadata changed after review.'); return observed; }
 function visualSwatchCoverage(authority, options = {}) {
   if (!authority || !Number.isInteger(Number(authority.width)) || !Number.isInteger(Number(authority.height))) throw new Error('Visual swatch coverage requires an indexed template authority.');
-  const indices = Buffer.from(String(authority.indices || ''), 'base64');
+  const indices = Buffer.isBuffer(authority.indices) ? authority.indices : Buffer.from(String(authority.indices || ''), 'base64');
   if (indices.length !== Number(authority.width) * Number(authority.height)) throw new Error('Indexed template coverage evidence is incomplete.');
   const used = [...new Set(indices)].filter(index => index !== 0).sort((a,b)=>a-b);
   const assigned = [...new Set((authority.zones || []).flatMap(zone => (zone.memberIndexes || (zone.members || []).map(member => member.index)).map(Number)))].filter(index => index > 0 && index < 256).sort((a,b)=>a-b);

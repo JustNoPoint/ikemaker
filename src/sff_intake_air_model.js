@@ -102,6 +102,28 @@ function planFrames(rows, { duration = 1, x = 0, y = 0, timing = 'uniform', fram
   });
 }
 
+function intakeAirTimingChoices(ready) {
+  const admitted=admittedRows(ready), hasGif=admitted.some(row=>row.gif);
+  const timings={uniform:admitted.map(()=>1)};
+  let unavailable='';
+  if (hasGif) {
+    try {
+      const preserve=planFrames(admitted,{timing:'gif'});
+      const resample=planFrames(admitted,{timing:'gif-resample'});
+      timings.gif=preserve.map(frame=>frame.duration);
+      timings['gif-resample']=admitted.map(()=>null);
+      for (const frame of resample) timings['gif-resample'][frame.ordinal]=frame.duration;
+    } catch (error) { unavailable=error.message; }
+  }
+  const rows=admitted.map(row=>({
+    label:row.gif?.sourceFile&&Number.isInteger(row.gif.sourceOrdinal)
+      ? path.basename(row.gif.sourceFile)+' · frame '+(row.gif.sourceOrdinal+1) : row.label,
+    identity:row.group+','+row.index,
+    ...(row.gif?{delayMs:row.gif.delayMs}: {})
+  }));
+  return {rows,timings,hasGif,timingUnavailable:unavailable};
+}
+
 function assertGeneratedResult(result, action, existingCount, frames, loopAt) {
   const found = parseSource(result).filter(item => item.number === action);
   const actual = found[0]?.frames.slice(existingCount);
@@ -220,4 +242,4 @@ function verifyIntakeAirAdmission(plan, built, readFile = fs.readFileSync) {
   return verifyIntakeAirCandidate(plan, built, readFile(plan.sffPath));
 }
 
-module.exports = { planIntakeAir, applyIntakeAir, verifyIntakeAirCandidate, verifyIntakeAirAdmission };
+module.exports = { intakeAirTimingChoices, planIntakeAir, applyIntakeAir, verifyIntakeAirCandidate, verifyIntakeAirAdmission };

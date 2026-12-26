@@ -71,6 +71,66 @@ class SndTransferHost{
     await quick.mode.open({source,destination:endpointForFile(destination),sessionId:crypto.randomUUID()});
     return quick.pickQuickRows();
   }
+  async importProjectGroup({destination,destinationGroup,destinationArchive,ownerDefs,assertDestination}){
+    const assertDestinationReady=()=>{
+      if(this.mode.snapshot().active) throw Error('Finish the current SND Transfer before importing a project group.');
+      assertDestination();
+    };
+    assertDestinationReady();
+    const gate=sndDestinationDuplicateGate(destinationArchive);
+    if(gate) throw Error(gate.summary);
+    if(destinationArchive.issues.length || destinationArchive.entries.length!==destinationArchive.declaredCount) {
+      throw Error('Resolve structural or unreadable WAV issues in the Destination SND before importing.');
+    }
+    if(destinationGroup<0 || destinationGroup>2147483647) throw Error('Choose a nonnegative Destination group for SND Transfer.');
+    const project=await require('./snd_project_group_source').pickProjectSoundGroup(vscode,destination,ownerDefs,assertDestinationReady);
+    if(!project) return;
+    const source=project.archive;
+    const rows=project.rows.map(row=>({identity:row.identity,physicalIndex:row.archiveIndex,
+      targetId:destinationGroup+','+row.index,conflictPolicy:'ask'}));
+    const queued=await require('./air_snd_quick_identities').queuedIdentities('snd',rows,
+      destinationArchive.entries.map(row=>row.identity),vscode.window);
+    if(!queued) return;
+    project.assertCurrent();
+    if([...queued.values()].every(item=>item.outcome==='skip')) return vscode.window.showInformationMessage('All sounds in the source group were skipped.');
+    const mapping=rows.map(row=>{
+      const decision=queued.get(row.physicalIndex);
+      return {label:row.identity+' (source row '+(row.physicalIndex+1)+')',
+        description:decision.outcome==='skip'?'Skip':decision.id+' · '+(decision.outcome==='replace'?
+          'Replace Destination row '+(decision.destinationPhysicalIndex+1):'Add')};
+    });
+    if(mapping.length>50) {
+      const next={label:'Continue to build review',description:mapping.length+' exact physical sound mappings'};
+      const proceed=await vscode.window.showQuickPick([next,...mapping],{
+        title:'Review the complete source-to-Destination sound mapping',matchOnDescription:true,
+        placeHolder:'Inspect or search all rows. Select Continue to build review when ready.'
+      });
+      if(proceed!==next) return;
+      project.assertCurrent();
+    }
+    const outcomes=[...queued.values()];
+    const scope=[project.defPath,source.filename+' · source group '+project.sourceGroup,
+      destination+' · Destination group '+destinationGroup,
+      'All '+rows.length+' physical source entries were reviewed, including duplicates.',
+      ['add','replace','skip'].map(outcome=>outcomes.filter(item=>item.outcome===outcome).length+' '+outcome).join(' · '),
+      ...mapping.slice(0,50).map(row=>row.label+' → '+row.description),
+      ...(mapping.length>50?['… and '+(mapping.length-50)+' more mappings listed in the complete review.']:[]),
+      'Only the Destination SND changes on adoption. The source, character code, project profiles, custom names and SndMaker manifests stay as they are. Review any calls that depend on changed IDs or replaced sounds.'].join('\n');
+    const review=await vscode.window.showWarningMessage('Review importing sound group '+project.sourceGroup+' into '+destinationGroup+'?',
+      {modal:true,detail:scope},'Build Private Candidate');
+    if(review!=='Build Private Candidate') return;
+    project.assertCurrent();
+    const quick=new SndTransferHost({...this.services,compact:true,projectGroupGuard:project.assertCurrent});
+    try{
+      const session=await quick.mode.open({source:endpointForFile(source.filename,'',path.basename(source.filename)),
+        destination:endpointForFile(destination),sessionId:crypto.randomUUID()});
+      project.assertCurrent();
+      quick.mode.setSelection('source',sndTransferSelectionItems(source,rows.map(row=>row.physicalIndex)),session.handles.source.id);
+      return await quick.copySelected('source',queued);
+    } finally {
+      await quick.exit();
+    }
+  }
   async pickQuickRows(){
     const snapshot=this.mode.snapshot(),{source,destination}=snapshot.session;
     const archive=readSnd(source.fileIdentity);
@@ -111,7 +171,15 @@ let handleId='';const callbacks={...options.callbacks,closed:id=>{const exact=id
       if(choice.outcome==='replace')return {id:item.id,action:'replace-existing',group,index,destinationPhysicalIndex:choice.destinationPhysicalIndex};
       return choice.id===item.identity?{id:item.id,action:'preserve-identity'}:{id:item.id,action:'manual-identity',group,index};
     }):await this.decisionsFor(analysis);if(!decisions)return null;const resolution=planSndTransferResolution({analysis,destinationArchive,decisions});if(resolution.status!=='ready')return{status:'blocked',reviewFingerprint:analysis.analysisIdentity,summary:`${resolution.unresolved.length} sound conflict decision(s) remain unresolved.`};this.reviews.set(request.requestIdentity,{analysis,resolution,sourceArchive,destinationArchive,boundary:request.boundary});return{status:'ready',reviewFingerprint:resolution.planIdentity,summary:`${resolution.items.filter(item=>item.action!=='skip').length} exact sound occurrence(s) reviewed for a private SndMaker candidate.`};}
-  async executeReviewed(requestIdentity){const review=this.reviews.get(requestIdentity),snapshot=this.mode.snapshot(),destinationRef=snapshot.handles?.destination,destinationHandle=destinationRef&&this.handles.get(destinationRef.id);if(!review||!snapshot.active||!destinationHandle)throw new Error('The ready SND Transfer review or Destination endpoint is no longer available.');const packageRoot=fs.mkdtempSync(path.join(os.tmpdir(),'ikemaker-snd-transfer-')),prepared=prepareSndTransferBuild({packageRoot,analysis:review.analysis,resolution:review.resolution,sourceArchive:review.sourceArchive,destinationArchive:review.destinationArchive,boundary:review.boundary}),executable=this.services.executable?this.services.executable(destinationHandle.filename):require('./bundled_tools').resolveProjectTool(vscode.workspace.getConfiguration('ikemenZss',vscode.Uri.file(destinationHandle.filename)).get('sndMakerPath','sndmaker.exe'),destinationHandle.filename,'sndmaker.exe');const executed=await executeSndTransferPackage(prepared,{destination:destinationHandle.filename,destinationFingerprint:review.analysis.destinationFingerprint,executable,confirmAdoption:async summary=>(await vscode.window.showWarningMessage(`Adopt reviewed SND Transfer candidate with ${summary.soundCount} sound(s)?`,{modal:true,detail:`Candidate: ${summary.candidateHash}\nDestination: ${destinationHandle.filename}\nA durable backup is created before adoption.`},'Adopt Candidate'))==='Adopt Candidate'});if(executed.cancelled){this.reviews.delete(requestIdentity);this.mode.cancelReview();return executed}if(executed.receiptWarning)await vscode.window.showWarningMessage(executed.receiptWarning);const details=review.resolution.items.map(item=>({id:item.id,status:item.action==='skip'?'skipped':item.action==='replace'?'replaced':'added',destinationId:item.action==='skip'?undefined:`${item.destinationGroup},${item.destinationIndex}`,message:item.action==='skip'?'Skipped by review.':item.action==='replace'?'Replaced the exact reviewed Destination occurrence.':'Added through the reviewed SndMaker candidate.'})),mappings=review.resolution.items.filter(item=>item.action!=='skip').map(item=>({sourceId:item.id,sourceContentFingerprint:item.contentFingerprint,destinationId:`${item.destinationGroup},${item.destinationIndex}`,destinationContentFingerprint:item.contentFingerprint})),destination=endpointForFile(destinationHandle.filename,destinationHandle.entityIdentity,path.basename(destinationHandle.filename)),result=this.mode.finalizeAssemblyResult(requestIdentity,details,destination,mappings);this.reviews.delete(requestIdentity);try{if(this.services.compact){const viewer=require('./snd_viewer'),owner=viewer.resolveSndHistoryOwner(destinationHandle.filename);if(owner)await viewer.populate(owner.panel,destinationHandle.filename,owner.session);}else await require('./snd_viewer').populate(destinationHandle.panel,destinationHandle.filename,{transferPinned:true,transferRole:'destination',transferSessionId:snapshot.session.sessionId,transferCallbacks:destinationHandle.transferCallbacks,entityIdentity:destinationHandle.entityIdentity});return{...result,execution:executed}}catch(error){await vscode.window.showWarningMessage(`SND Transfer was adopted and recorded, but the Destination viewer could not refresh: ${error.message}`);return{...result,execution:executed,viewerRefresh:'failed'}}}
+  async executeReviewed(requestIdentity){const review=this.reviews.get(requestIdentity),snapshot=this.mode.snapshot(),destinationRef=snapshot.handles?.destination,destinationHandle=destinationRef&&this.handles.get(destinationRef.id);if(!review||!snapshot.active||!destinationHandle)throw new Error('The ready SND Transfer review or Destination endpoint is no longer available.');this.services.projectGroupGuard?.();const packageRoot=fs.mkdtempSync(path.join(os.tmpdir(),'ikemaker-snd-transfer-')),prepared=prepareSndTransferBuild({packageRoot,analysis:review.analysis,resolution:review.resolution,sourceArchive:review.sourceArchive,destinationArchive:review.destinationArchive,boundary:review.boundary}),executable=this.services.executable?this.services.executable(destinationHandle.filename):require('./bundled_tools').resolveProjectTool(vscode.workspace.getConfiguration('ikemenZss',vscode.Uri.file(destinationHandle.filename)).get('sndMakerPath','sndmaker.exe'),destinationHandle.filename,'sndmaker.exe');const executed=await executeSndTransferPackage(prepared,{destination:destinationHandle.filename,destinationFingerprint:review.analysis.destinationFingerprint,executable,confirmAdoption:async summary=>{
+      this.services.projectGroupGuard?.();
+      const text='Candidate: '+summary.candidateHash+'\nDestination: '+destinationHandle.filename+
+        '\nA durable backup is created before adoption.';
+      const approved=(await vscode.window.showWarningMessage('Adopt reviewed SND Transfer candidate with '+summary.soundCount+' sound(s)?',
+        {modal:true,detail:text},'Adopt Candidate'))==='Adopt Candidate';
+      if(approved) this.services.projectGroupGuard?.();
+      return approved;
+    }});if(executed.cancelled){this.reviews.delete(requestIdentity);this.mode.cancelReview();return executed}if(executed.receiptWarning)await vscode.window.showWarningMessage(executed.receiptWarning);const details=review.resolution.items.map(item=>({id:item.id,status:item.action==='skip'?'skipped':item.action==='replace'?'replaced':'added',destinationId:item.action==='skip'?undefined:`${item.destinationGroup},${item.destinationIndex}`,message:item.action==='skip'?'Skipped by review.':item.action==='replace'?'Replaced the exact reviewed Destination occurrence.':'Added through the reviewed SndMaker candidate.'})),mappings=review.resolution.items.filter(item=>item.action!=='skip').map(item=>({sourceId:item.id,sourceContentFingerprint:item.contentFingerprint,destinationId:`${item.destinationGroup},${item.destinationIndex}`,destinationContentFingerprint:item.contentFingerprint})),destination=endpointForFile(destinationHandle.filename,destinationHandle.entityIdentity,path.basename(destinationHandle.filename)),result=this.mode.finalizeAssemblyResult(requestIdentity,details,destination,mappings);this.reviews.delete(requestIdentity);try{if(this.services.compact){const viewer=require('./snd_viewer'),owner=viewer.resolveSndHistoryOwner(destinationHandle.filename);if(owner)await viewer.populate(owner.panel,destinationHandle.filename,owner.session);}else await require('./snd_viewer').populate(destinationHandle.panel,destinationHandle.filename,{transferPinned:true,transferRole:'destination',transferSessionId:snapshot.session.sessionId,transferCallbacks:destinationHandle.transferCallbacks,entityIdentity:destinationHandle.entityIdentity});return{...result,execution:executed}}catch(error){await vscode.window.showWarningMessage(`SND Transfer was adopted and recorded, but the Destination viewer could not refresh: ${error.message}`);return{...result,execution:executed,viewerRefresh:'failed'}}}
   async copySelected(role='source',queued){try{if(role!=='source')throw new Error('Copy Selected is available only from the Source endpoint.');const result=await this.mode.reviewSelection('copy-selected',{},queued?input=>this.buildReview(input,queued):undefined);if(result.status!=='ready')return result;return await this.executeReviewed(result.request.requestIdentity)}catch(error){await vscode.window.showErrorMessage(`SND Transfer: ${error.message}`);return null}}
   async dropSelected(role,destinationHandleId,authority,boundary){try{if(role!=='destination')throw new Error('Transfer drops are accepted only by the Destination endpoint.');const snapshot=this.mode.snapshot(),sourceHandle=this.handles.get(snapshot.handles?.source?.id),destinationHandle=this.handles.get(snapshot.handles?.destination?.id);if(!sourceHandle||!destinationHandle||destinationHandle.id!==destinationHandleId)throw new Error('A Transfer endpoint changed before the drop.');const indices=exactDragAuthority(snapshot,sourceHandle.id,authority),sourceArchive=readSnd(sourceHandle.filename),destinationArchive=readSnd(destinationHandle.filename),selection=sndTransferSelectionItems(sourceArchive,indices),resolved=exactDestinationBoundary(destinationArchive,boundary);this.mode.setSelection('source',selection,sourceHandle.id);const result=await this.mode.reviewSelection('drag-drop',{boundary:resolved});if(result.status!=='ready')return result;return await this.executeReviewed(result.request.requestIdentity)}catch(error){await vscode.window.showErrorMessage(`SND Transfer drop: ${error.message}`);return null}}
   async swapSides(){try{return await this.mode.swapSides()}catch(error){await vscode.window.showErrorMessage(`Could not swap SND Transfer sides: ${error.message}`);return null}}

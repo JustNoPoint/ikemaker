@@ -26,6 +26,8 @@ const OPERATIONS = {
     echo: 'Echo',
     trimSilence: 'Trim Silence',
     trimSelection: 'Trim to Selection',
+    removeSelection: 'Remove Selected',
+    fillSilence: 'Fill Silence',
     insertSilence: 'Insert Silence',
     resample: 'Resample',
     bitDepth: 'Change Bit Depth',
@@ -179,6 +181,10 @@ function pitchFilter(info, factor) {
         `atrim=end_sample=${info.frames}`].join(',');
 }
 
+function resampleDitherApplies(info, rate, options) {
+    return Number(options.resampleDither)===1 && rate!==info.sampleRate && (info.effectiveFormat??info.format)===1;
+}
+
 async function externalOne(bytes, info, operation, options) {
     const factor = ['pitch','tempo','speed'].includes(operation) ? timeFactor(operation, options) : 1,
         rate = ['resample','downsample'].includes(operation)?number(options.rate, 22050, 4000, 192000):info.sampleRate,
@@ -200,13 +206,21 @@ async function externalOne(bytes, info, operation, options) {
             ? 'aresample=osf=' + ({8:'u8',16:'s16',24:'s32'})[bits] + ':output_sample_bits=' + bits + ':dither_method=triangular'
             : 'anull';
     }
+    const dither = operation==='resample' && resampleDitherApplies(info,outputRate,options);
+    // Resample in float, then apply TPDF at the final integer quantizer. This also
+    // uses the real precision of extensible WAVs with fewer valid bits than storage bits.
+    const rawFormat = dither ? 'f64le' : outputFloat ? (outputBits===64 ? 'f64le' : 'f32le') :
+        ({8:'u8',16:'s16le',24:'s24le',32:'s32le'})[outputBits];
+    if (dither) filter += ':osf=dbl:tsf=dblp';
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ikemaker-audio-'));
     try {
         const input = path.join(directory, 'original.wav'),
             output = path.join(directory, 'processed.raw');
         fs.writeFileSync(input, bytes);
         await new Promise((resolve, reject) => {
-            const child = spawn(options.ffmpeg || 'ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', input, '-af', filter, '-ar', String(outputRate), '-c:a', outputFloat?(outputBits===64?'pcm_f64le':'pcm_f32le'):outputBits === 8 ? 'pcm_u8' : outputBits === 24 ? 'pcm_s24le' :outputBits===32?'pcm_s32le': 'pcm_s16le', '-f', outputFloat?(outputBits===64?'f64le':'f32le'):outputBits === 8 ? 'u8' : outputBits === 24 ? 's24le' :outputBits===32?'s32le': 's16le', output], {
+            const child = spawn(options.ffmpeg || 'ffmpeg',
+                ['-v','error','-nostdin','-y','-i',input,'-af',filter,'-ar',String(outputRate),
+                    '-c:a','pcm_'+rawFormat,'-f',rawFormat,output], {
                 windowsHide: true,
                 stdio: ['ignore', 'ignore', 'pipe'],
                 signal: options.signal
@@ -230,13 +244,19 @@ async function externalOne(bytes, info, operation, options) {
                 else resolve();
             });
         });
-        if (fs.statSync(output).size > 64 * 1024 * 1024) throw Error('Processed sound exceeds 64 MB.');
-        const raw = fs.readFileSync(output),
-            width = outputBits / 8;
-        if (raw.length % (width * info.channels)) throw Error('Processed samples have invalid alignment.');
-        const samples = Float64Array.from({
-            length: raw.length / width
-        }, (_, i) => outputFloat?(outputBits===64?raw.readDoubleLE(i*width):raw.readFloatLE(i*width)):width === 1 ? (raw[i] - 128) / 128 : raw.readIntLE(i * width, width) / 2 ** (outputBits - 1));
+        const width = dither ? 8 : outputBits/8, bytesOnDisk = fs.statSync(output).size;
+        if (bytesOnDisk % (width*info.channels)) throw Error('Processed samples have invalid alignment.');
+        const sampleCount = bytesOnDisk/width;
+        if (sampleCount*outputBits/8 > 64*1024*1024) throw Error('Processed sound exceeds 64 MB.');
+        if (sampleCount > 20000000) throw Error('Processed audio exceeds 20 million samples.');
+        const raw = fs.readFileSync(output);
+        const step = dither ? 2 ** (1-(info.validBitsPerSample || outputBits)) : 0;
+        const samples = Float64Array.from({length:sampleCount},(_,i)=>{
+            const at = i*width;
+            if (dither) return raw.readDoubleLE(at)+(Math.random()-Math.random())*step;
+            if (outputFloat) return outputBits===64 ? raw.readDoubleLE(at) : raw.readFloatLE(at);
+            return width===1 ? (raw[i]-128)/128 : raw.readIntLE(at,width)/2 ** (outputBits-1);
+        });
         return encodeFor(samples,outputRate,info.channels,{...info,bitsPerSample:outputBits,effectiveFormat:outputFloat?3:1,validBitsPerSample:operation==='bitDepth'?outputBits:info.validBitsPerSample})
     } finally {
         fs.rmSync(directory, {
@@ -247,6 +267,12 @@ async function externalOne(bytes, info, operation, options) {
 }
 
 function processWhole(bytes, operation, options = {}) {
+    if (operation === 'trimSilence') {
+        const source = pcm(bytes), {start,end} = trimSilenceRange(source,options);
+        if (start===0 && end===source.frames) return bytes;
+        return rebuildPcm(bytes,source,bytes.subarray(source.dataOffset+start*source.blockAlign,
+            source.dataOffset+end*source.blockAlign));
+    }
     const result = renderWhole(bytes, operation, options);
     // encode() writes standard PCM. Restore the source container when it carries
     // extra chunks, preserving their order, padding, and the PCM format extension.
@@ -304,20 +330,6 @@ function renderWhole(bytes, operation, options = {}) {
         } = sampleRange(info, options);
         samples = samples.slice(start * c, end * c);
     }
-    if (operation === 'trimSilence') {
-        const threshold = 10 ** (number(options.thresholdDb, -50, -100, 0) / 20),
-            silent = i => {
-                for (let j = 0; j < c; j++)
-                    if (Math.abs(samples[i * c + j]) > threshold) return false;
-                return true
-            };
-        let start = 0,
-            end = n;
-        while (start < end && silent(start)) start++;
-        while (end > start && silent(end - 1)) end--;
-        if (start === end) throw Error('The entire sound is below the silence threshold.');
-        samples = samples.slice(start * c, end * c)
-    }
     if (operation === 'insertSilence') {
         const leading = options.leadingSeconds !== undefined ? Math.round(number(options.leadingSeconds, 0, 0, 60) * info.sampleRate) : options.position === 'end' ? 0 : amount;
         const trailing = options.trailingSeconds !== undefined ? Math.round(number(options.trailingSeconds, 0, 0, 60) * info.sampleRate) : options.position === 'start' ? 0 : amount;
@@ -358,10 +370,69 @@ function renderWhole(bytes, operation, options = {}) {
 }
 
 const RANGE_OPERATIONS = new Set(['volume', 'normalize', 'loudness', 'fadeIn', 'fadeOut', 'pitch', 'tempo', 'speed', 'reverse', 'echo']);
+const EXPLICIT_RANGE_OPERATIONS = new Set(['removeSelection', 'fillSilence']);
+
+function trimSilenceRange(info, options) {
+    const retainedFrames = (value, edge) => {
+        if (value === undefined) return 0;
+        if (!((typeof value === 'number' || typeof value === 'string' && value.trim()) &&
+            Number.isFinite(Number(value)) && Number(value)>=0 && Number(value)<=60)) {
+            throw Error('Enter '+edge+' silence to keep from 0 to 60 seconds.');
+        }
+        return Math.floor(Number(value)*info.sampleRate);
+    };
+    const leading = retainedFrames(options.leadingSeconds, 'leading');
+    const trailing = retainedFrames(options.trailingSeconds, 'trailing');
+    const threshold = 10 ** (number(options.thresholdDb, -50, -100, 0) / 20);
+    const silent = frame => {
+        for (let channel=0; channel<info.channels; channel++) {
+            if (Math.abs(info.samples[frame*info.channels+channel])>threshold) return false;
+        }
+        return true;
+    };
+    let first = 0, last = info.frames;
+    while (first<last && silent(first)) first++;
+    while (last>first && silent(last-1)) last--;
+    if (first===last) throw Error('The entire sound is below the silence threshold.');
+    const start = Math.max(0,first-leading), end = Math.min(info.frames,last+trailing);
+    return { start,end,leadingKept:first-start,trailingKept:end-last };
+}
 
 function processWav(bytes, operation, options = {}) {
+    if (EXPLICIT_RANGE_OPERATIONS.has(operation)) {
+        const source = pcm(bytes);
+        const { start, end } = explicitSampleRange(source, options);
+        const first = source.dataOffset + start * source.blockAlign;
+        const last = source.dataOffset + end * source.blockAlign;
+        if (operation === 'fillSilence') {
+            const silence = source.bitsPerSample === 8 && (source.effectiveFormat ?? source.format) === 1 ? 0x80 : 0;
+            if (bytes.subarray(first,last).every(value=>value===silence)) return bytes;
+            // The interleaved range covers complete frames. Keep every byte outside it, including RIFF chunks and padding.
+            return Buffer.from(bytes).fill(silence, first, last);
+        }
+        if (start === 0 && end === source.frames) throw Error('Remove Selected would leave no samples. Choose a smaller range.');
+        const before = bytes.subarray(source.dataOffset, first);
+        const after = bytes.subarray(last, source.dataOffset + source.dataSize);
+        // Keep the original interleaved sample bytes on both sides of the cut.
+        return rebuildPcm(bytes, source, Buffer.concat([before, after]));
+    }
     if (options.range === true && RANGE_OPERATIONS.has(operation)) return processRange(bytes, operation, options);
     return processWhole(bytes, operation, options);
+}
+
+function explicitSampleRange(source, options) {
+    const seconds = which => {
+        const frame = options[which + 'Frame'];
+        if (frame !== undefined) {
+            if (!Number.isSafeInteger(frame) || frame < 0 || frame > source.frames) throw Error('Exact frame position is outside the sound.');
+            return frame / source.sampleRate;
+        }
+        const value = options[which];
+        if ((typeof value === 'number' || typeof value === 'string' && value.trim()) && Number.isFinite(Number(value))) return Number(value);
+        throw Error('Set both selection start and end.');
+    };
+    if (!(seconds('end') > seconds('start'))) throw Error('Choose a nonempty selected range.');
+    return sampleRange(source, options);
 }
 
 function rebuildPcm(bytes, info, data) {
@@ -475,7 +546,12 @@ async function prepare(archive, indices, operation, options = {}) {
         if (operation === 'downsample' && entry.wav.sampleRate <= number(options.rate, 22050, 4000, 192000)) continue;
         if (operation === 'mono' && entry.wav.channels === 1) continue;
         const original = soundBuffer(archive, entry);
-        const bytes = await processWav(original, operation, options);
+        let bytes;
+        try { bytes = await processWav(original, operation, options); }
+        catch (error) {
+            if (EXPLICIT_RANGE_OPERATIONS.has(operation) || operation==='trimSilence') throw Error(entry.identity + ' · ' + error.message, { cause:error });
+            throw error;
+        }
         if (bytes === original) continue;
         totalOutput += bytes.length;
         if (totalOutput > 64 * 1024 * 1024) throw Error('Processed WAV outputs exceed 64 MB.');
@@ -484,17 +560,30 @@ async function prepare(archive, indices, operation, options = {}) {
             stats = encodingStats.get(bytes) || {
                 clippedSamples: 0
             };
-        let expectedFrames;
+        let expectedFrames, editedRange, retainedRange;
+        if (operation==='trimSilence') {
+            retainedRange=trimSilenceRange(before,options);
+            expectedFrames=retainedRange.end-retainedRange.start;
+        }
         if (operation === 'pitch') expectedFrames = before.frames;
+        if (EXPLICIT_RANGE_OPERATIONS.has(operation)) {
+            editedRange = explicitSampleRange(before, options);
+            expectedFrames = operation === 'fillSilence' ? before.frames : before.frames - (editedRange.end - editedRange.start);
+        }
         if (operation === 'tempo' || operation === 'speed') {
             const range = options.range === true ? sampleRange(before, options) : { start: 0, end: before.frames };
             const affected = range.end - range.start;
             expectedFrames = before.frames - affected + Math.round(affected / timeFactor(operation, options));
         }
+        const retention = retainedRange ?
+            'retained original frames '+retainedRange.start+'–'+retainedRange.end+' (end exclusive), including '+retainedRange.leadingKept+
+            ' leading and '+retainedRange.trailingKept+' trailing silent frames' : '';
         reports.push({
             identity: entry.identity,
             inputEncoding:wavFormats.label(before),outputEncoding:wavFormats.label(after),engineNotice:wavFormats.engineNotice(after),
-            status: operation === 'loudness' ? (loudness.peak(before.samples) === 0 ? 'silent' : before.samples.length === after.samples.length && before.samples.every((x, i) => x === after.samples[i]) ? 'already-loud/no change' : 'processed') : 'processed',
+            status: operation==='resample' ? (resampleDitherApplies(before,after.sampleRate,options) ? 'resampled with triangular (TPDF) dither' :
+                (before.effectiveFormat??before.format)===3 ? 'resampled as floating point; dither does not apply' : 'resampled with dither off') : retention || (editedRange ? `${operation==='fillSilence'?'silenced':'removed'} frames ${editedRange.start}–${editedRange.end} (end exclusive)` :
+                operation === 'loudness' ? (loudness.peak(before.samples) === 0 ? 'silent' : before.samples.length === after.samples.length && before.samples.every((x, i) => x === after.samples[i]) ? 'already-loud/no change' : 'processed') : 'processed'),
             inputLufs: loudness.lufs(before.samples, before.sampleRate, before.channels),
             outputLufs: loudness.lufs(after.samples, after.sampleRate, after.channels),
             inputPeak: loudness.peak(before.samples),
@@ -518,6 +607,7 @@ module.exports = {
     FFMPEG_OPERATIONS,
     OPERATIONS,
     RANGE_OPERATIONS,
+    EXPLICIT_RANGE_OPERATIONS,
     processRange,
     hash,
     pcm,

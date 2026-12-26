@@ -60,8 +60,33 @@ class PaletteWorkspaceService {
     if (Object.prototype.hasOwnProperty.call(options, 'returnContext')) context.returnContext = cloneEvidence(options.returnContext);
     return Object.keys(context).length ? this.updateSource(filename, current.revision, { context }) : current;
   }
-  refreshSource(filename,options={}) { const current = this.sourceSnapshot(filename), observed = current.sources.map(source => options.exact===true?fileEvidence(source.filename, false):fastEvidence(source)), changed = observed.length !== current.sources.length || observed.some((source,index) => !source.exists || source.byteHash !== current.sources[index].byteHash || source.byteLength !== current.sources[index].byteLength), retainedDraft = current.preview.dirty || (current.organizer?.semanticEntries || []).length > 0 || current.context.kind === 'collective-source'; const stale = changed && retainedDraft; return this.updateSource(filename, current.revision, { sources: stale ? current.sources : observed, stale, staleReasons: stale ? ['source'] : [], applyAllowed: !stale, preview: stale ? { stale: true } : {} }); }
+  refreshSource(filename,options={}) {
+    const current = this.sourceSnapshot(filename);
+    const observed = current.sources.map(source => options.exact===true?fileEvidence(source.filename, false):fastEvidence(source));
+    const changed = observed.length !== current.sources.length || observed.some((source,index) => !source.exists || source.byteHash !== current.sources[index].byteHash || source.byteLength !== current.sources[index].byteLength);
+    const retainedDraft = current.preview.dirty || (current.organizer?.semanticEntries || []).length > 0 || current.context.kind === 'collective-source';
+    const stale = changed && retainedDraft;
+    const collectiveMetadata = current.context.kind === 'collective-source' && Boolean(current.organizer?.templateBankDraft || current.organizer?.templateSource?.exactBankOnly);
+    const sources = stale ? current.sources : (collectiveMetadata ? observed.map((source,index) => {
+      const prior = current.sources[index];
+      return prior && path.resolve(prior.filename) === path.resolve(source.filename) && prior.byteHash === source.byteHash && prior.byteLength === source.byteLength ? { ...prior, ...source } : source;
+    }) : observed);
+    return this.updateSource(filename, current.revision, { sources, stale, staleReasons: stale ? ['source'] : [], applyAllowed: !stale, preview: stale ? { stale: true } : {} });
+  }
   assertSourceApplicable(filename) { const session = this.refreshSource(filename,{exact:true}); if (!session.applyAllowed) throw new Error('Palette Workspace source draft is stale (source changed). Review it again before export or Apply.'); return session; }
+  assertExactSourceUnchanged(filename) {
+    const session = this.sourceSnapshot(filename);
+    if (!session.applyAllowed || session.stale || !session.sources.length) throw new Error('Palette Workspace source draft is stale (source changed). Review it again before export or Apply.');
+    const changed = session.sources.some(source => {
+      const observed = fileEvidence(source.filename, false);
+      return !observed.exists || observed.byteHash !== source.byteHash || observed.byteLength !== source.byteLength;
+    });
+    if (changed) {
+      this.assertSourceApplicable(filename);
+      throw new Error('Palette Workspace source changed on disk. Review the source again before saving the sprite bank.');
+    }
+    return session;
+  }
   assertSourceApplicableQuiet(filename) { const current=this.sourceSnapshot(filename);if(!current.applyAllowed)throw new Error('Palette Workspace source draft is stale (source changed). Review it again before export or Apply.');const observed=current.sources.map(fastEvidence),changed=observed.length!==current.sources.length||observed.some((source,index)=>!source.exists||source.byteHash!==current.sources[index].byteHash||source.byteLength!==current.sources[index].byteLength);if(!changed)return current;const retainedDraft=current.preview.dirty||(current.organizer?.semanticEntries||[]).length>0||current.context.kind==='collective-source',next=this.updateSource(filename,current.revision,{sources:retainedDraft?current.sources:observed,stale:retainedDraft,staleReasons:retainedDraft?['source']:[],applyAllowed:!retainedDraft,preview:retainedDraft?{stale:true}:{}});if(!next.applyAllowed)throw new Error('Palette Workspace source draft is stale (source changed). Review it again before export or Apply.');return next; }
   select(filename, value = {}) { return this.mutate(filename, { selection: value }); }
   preview(filename, value = {}) {
@@ -99,11 +124,25 @@ class PaletteWorkspaceService {
     const current = this.snapshot(filename), observedTarget = targetEvidence(filename), observedPlan = planEvidence(filename), reasons = [];
     if (current.target.byteHash !== observedTarget.byteHash || current.target.byteLength !== observedTarget.byteLength) reasons.push('target');
     if (current.plan?.byteHash !== observedPlan.byteHash || current.plan?.exists !== observedPlan.exists) reasons.push('plan');
-    for (const source of current.sources || []) { const observed = fileEvidence(source.filename, false); if (observed.exists !== source.exists || observed.byteHash !== source.byteHash) reasons.push('source'); }
+    let sourcesUnchanged = true;
+    for (const source of current.sources || []) {
+      const observed = fileEvidence(source.filename, false);
+      if (observed.exists !== source.exists || observed.byteHash !== source.byteHash) reasons.push('source');
+      if (options.skipUnchanged && !sameEvidence(source, observed)) sourcesUnchanged = false;
+    }
+    if (options.skipUnchanged && !options.facts && current.applyAllowed && !current.stale
+      && !current.staleReasons.length && !reasons.length && sourcesUnchanged
+      && sameEvidence(current.target, observedTarget) && sameEvidence(current.plan, observedPlan)) {
+      return current;
+    }
     const stale = reasons.length > 0 && current.preview.dirty;
     return this.update(filename, current.revision, { target: options.acceptTarget || !current.preview.dirty ? observedTarget : current.target, plan: options.acceptPlan ? observedPlan : current.plan, facts: options.facts, stale, staleReasons: reasons, applyAllowed: !stale, preview: stale ? { stale: true } : {} });
   }
-  assertApplicable(filename) { const session = this.refresh(filename); if (!session.applyAllowed) throw new Error(`Palette Workspace draft is stale (${session.staleReasons.join(', ')} changed). Preview/review it again before Apply.`); return session; }
+  assertApplicable(filename, { skipUnchanged = false } = {}) {
+    const session = this.refresh(filename, { skipUnchanged });
+    if (!session.applyAllowed) throw new Error(`Palette Workspace draft is stale (${session.staleReasons.join(', ')} changed). Preview/review it again before Apply.`);
+    return session;
+  }
 }
 
 function cloneEvidence(value) { return value == null ? value : JSON.parse(JSON.stringify(value)); }

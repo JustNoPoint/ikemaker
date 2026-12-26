@@ -192,4 +192,4 @@ function resolveAirTransfer(input) {
   return deepFreeze({ schema: SCHEMA, version: VERSION, status, ...projection, planIdentity: sha(canonical(projection)), outputText, effects: EFFECTS });
 }
 
-module.exports = { SCHEMA, VERSION, MAX_PATCH_BYTES, resolveAirTransfer, applyPatches };
+module.exports = { SCHEMA, VERSION, MAX_PATCH_BYTES, resolveAirTransfer, applyPatches, remapFrames };

@@ -15,6 +15,10 @@ The browser extension currently provides:
 - Reviewed ZSS controller insertion with required and selected optional values.
 - Portable ZSS controller/trigger, CNS controller, and Lua API completion plus
   bundled hover descriptions.
+- Dialogue, VictoryQuote, [Quotes] and screenpack key completion, hover and
+  Problems for the engine target in the project registry. Without a registry the
+  target is Stable 1.0.0. The other catalogs list IKEMEN 1.0. The target itself is
+  changed in the desktop app.
 - A read-only portable ZSS/CNS/Lua structure report.
 - A deliberately smaller, read-only current-file ZSS review that labels itself
   as non-equivalent to the complete desktop analyzer.

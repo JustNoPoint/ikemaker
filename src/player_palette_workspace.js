@@ -119,15 +119,55 @@ function activeCharacterDef() {
   return unique.length === 1 ? candidates.find(filename => (process.platform === 'win32' ? filename.toLowerCase() : filename) === unique[0]) || '' : '';
 }
 
+// Without a named file the Workshop takes the archive in front, with the character that this viewer itself uses.
+// An archive without a character stays without one: an earlier character is never used in its place.
+function workshopSource() {
+  const registry = require('./authoring_context_registry'), front = registry.frontViewer(), context = registry.currentContext();
+  const editor = vscode.window.activeTextEditor?.document, text = editor?.uri?.scheme === 'file' ? editor.fileName : '';
+  if (text && front?.panel?.active !== true && context?.panel?.active !== true) {
+    if (/\.def$/i.test(text) && isCharacterDef(text)) return { file: assignedSff(text), options: { ownerDef: path.resolve(text) } };
+    if (!context || !registry.contextOwnsFile(context, text)) return null;
+  } else if (front) {
+    const owners = front.authoringOwnerDef ? [front.authoringOwnerDef] : require('./character_view_policy').characterPanelOwners(front.panel);
+    if (/\.sff$/i.test(front.filename)) return { file: front.filename, options: owners.length === 1 ? { ownerDef: owners[0] } : {} };
+    if (owners.length === 1) return { file: assignedSff(owners[0]), options: { ownerDef: owners[0] } };
+    if (!front.characterKey) return null;
+  }
+  const def = activeCharacterDef();
+  return def ? { file: assignedSff(def), options: { ownerDef: def } } : null;
+}
+
+// Color separation always works on an SFF, so the general palette choices are skipped.
+async function openColorSeparation() {
+  const open = workshopSource();
+  let source = open?.file;
+  if (!source) {
+    const picked = await vscode.window.showOpenDialog({ title: 'Choose an SFF or its DEF for color separation', canSelectMany: false, canSelectFiles: true, canSelectFolders: false, filters: { 'SFF or IKEMEN definition': ['sff', 'def'] } });
+    if (!picked?.[0]) return;
+    source = picked[0].fsPath;
+  }
+  const panel = await openCanonicalPaletteWorkspace(vscode.Uri.file(source), open?.options || {}); if (!panel?.webview) return panel;
+  const sff = /\.def$/i.test(source) ? assignedSff(source) : source, { sessionId, revision } = require('./palette_workspace_service').paletteWorkspaceService().snapshot(sff);
+  await panel.webview.postMessage({ type: 'paletteWorkshopTask', task: 'cs', sessionId, revision });
+  return panel;
+}
+
 async function openCanonicalPaletteWorkspace(uri, options = {}) {
   const suppliedPath = uri?.fsPath || uri?.path || '';
   const extension = path.extname(suppliedPath).toLowerCase();
+  if (options.exactCharacterSourceGuard !== undefined) {
+    if (extension !== '.def' || uri?.scheme !== 'file' || typeof options.exactCharacterSourceGuard !== 'function' || !options.exactCharacterSourceGuard()) {
+      throw Error('Reopen the exact Character DEF before opening Palette Workshop.');
+    }
+    return paletteWorkspaceController().reviewWorkshopEntity(suppliedPath,options.exactCharacterSourceGuard);
+  }
   if (options.assignedAct === true) return paletteWorkspaceController().openSourceWorkspace(uri, { section:'sources-preflight', origin:{ assignedAct:true }, assetOpenMode: options.assetOpenMode, keepTextHeader: options.keepTextHeader });
   if (/\.ikpalette\.json$/i.test(suppliedPath)) return paletteWorkspaceController().openScratchWorkspace(uri, options);
   if (extension === '.sff') return openSffPaletteWorkspace(suppliedPath, options);
   if (extension === '.act' || extension === '.png') return paletteWorkspaceController().openSourceWorkspace(uri, { section: options.section || 'sources-preflight', origin: { compatibilityAlias: options.compatibilityAlias || null } });
   if (extension === '.def') { const document=parseDef(fs.readFileSync(suppliedPath,'utf8'),suppliedPath);return openSffPaletteWorkspace(assignedSff(suppliedPath,document), !['stage','screenpack','lifebar'].includes(kind(document))&&isCharacterDef(suppliedPath,document)?{...options,ownerDef:path.resolve(suppliedPath)}:options); }
-  const contextualDef = activeCharacterDef(); if (contextualDef) return openSffPaletteWorkspace(assignedSff(contextualDef), {...options,ownerDef:contextualDef});
+  if (options.workshopTask === 'cs' && !suppliedPath) return openColorSeparation();
+  const source = workshopSource(); if (source) return openSffPaletteWorkspace(source.file, { ...options, ...source.options });
   const target = await vscode.window.showQuickPick([
     { label: 'Create a standalone palette template image…', description: 'Use PNG artwork for any character without closing or changing the character that is currently open.', action: 'template' },
     { label: 'Create a new palette…', description: 'Start a lossless 256-color RGBA palette with transparent index 0 locked.', action: 'scratch' },
@@ -171,6 +211,10 @@ function registerPlayerPaletteWorkspace(context) {
     vscode.commands.registerCommand('ikemen.palette.createTemplate', async (_uri, options) => {
       try { return await paletteWorkspaceController().openStandaloneTemplateWorkspace(options || {}); }
       catch (error) { vscode.window.showErrorMessage(`Palette Template: ${error.message}`); return undefined; }
+    }),
+    vscode.commands.registerCommand('ikemen.palette.resumeImageSession', async uri => {
+      try { return await paletteWorkspaceController().resumeImageSession(uri); }
+      catch (error) { vscode.window.showErrorMessage(`Image session: ${error.message}`); return undefined; }
     }),
     vscode.commands.registerCommand('ikemen.palette.focusWorkshopTool', (uri, options) => paletteWorkspaceController().focusTargetTool(uri, options || {})),
     vscode.commands.registerCommand('ikemen.palette.companionControl', (uri, action) => paletteWorkspaceController().invokeCompanionControl(uri, action || {})),

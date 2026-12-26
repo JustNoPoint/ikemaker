@@ -3,6 +3,7 @@
 // disposable root; source paths are never destinations.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {parseDef,unquote}=require('./def_model');
+const {safeMediaPath}=require('./gif_video_attachment');
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const inside=(root,file)=>{const rel=path.relative(root,file);return rel!==''&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel)};
 function snapshotStage({root,filename,sourceText,documents=[],maxFiles=512,maxBytes=256*1024*1024}){
@@ -17,7 +18,7 @@ function snapshotStage({root,filename,sourceText,documents=[],maxFiles=512,maxBy
   const candidates=[path.dirname(owner),root,path.join(root,'data')].flatMap(base=>{const direct=path.resolve(base,reference);return defaultDirectory&&!reference.toLowerCase().startsWith(defaultDirectory.toLowerCase()+'/')?[direct,path.resolve(base,defaultDirectory,reference)]:[direct]});
   // Compiler fallback searches every original CNS location before any .zss
   // alternative. Preserve that order when both forms exist.
-  for(const candidate of role==='code'?[...candidates,...candidates.map(file=>file+'.zss')]:candidates){if(!inside(root,candidate))continue;if(fs.existsSync(candidate)&&fs.statSync(candidate).isFile()){const real=fs.realpathSync(candidate);if(!inside(root,real))throw Error('Dependency symlink escapes the declared project root: '+reference);return real;}}
+  for(const candidate of role==='code'?[...candidates,...candidates.map(file=>file+'.zss')]:candidates){if(!inside(root,candidate))continue;if(fs.existsSync(candidate)&&fs.statSync(candidate).isFile()){const real=fs.realpathSync(candidate);if(!inside(root,real))throw Error('Dependency symlink escapes the declared project root: '+reference);if(defaultDirectory==='video'&&real.toLowerCase()!==candidate.toLowerCase())throw Error('Stage WebM dependency uses a path alias that cannot be copied into the disposable run.');return real;}}
   throw Error('Unresolved declared dependency '+reference+' in '+path.relative(root,owner));
  }
  function visit(file,role){
@@ -27,11 +28,21 @@ function snapshotStage({root,filename,sourceText,documents=[],maxFiles=512,maxBy
   if(diskBytes>maxBytes-diskTotal||(drafts.has(key)&&drafts.get(key).length>maxBytes-total))throw Error('Disposable dependency graph exceeds byte budget.');diskTotal+=diskBytes;
   const disk=fs.readFileSync(file),bytes=drafts.get(key)||disk;total+=bytes.length;if(total>maxBytes)throw Error('Disposable dependency graph exceeds byte budget.');
   const node={filename:file,relative:path.relative(root,file).replace(/\\/g,'/'),role,bytes:Buffer.from(bytes),sha256:sha(bytes),diskSha256:sha(disk),diskBytes,dirty:sha(bytes)!==sha(disk),references:[]};visited.set(key,node);files.push(node);
-  if(!/\.(?:def|cns|cmd|zss|st|air|const)$/i.test(file))return node;
+  if(role!=='stage'&&!/\.(?:def|cns|cmd|zss|st|air|const)$/i.test(file))return node;
   const text=bytes.toString('utf8');if(text.includes('\ufffd'))throw Error('Dependency source must be valid UTF-8: '+node.relative);
   const doc=parseDef(text,file);
-  for(const section of doc.sections)for(const entry of section.entries){
-   let nextRole='';const k=entry.normalized,s=section.normalized.replace(/^[a-z]{2}\./,'');
+  for(const section of doc.sections){
+   const s=section.normalized.replace(/^[a-z]{2}\./,'');
+   const video=role==='stage'&&/^bg(?:\s|$)/.test(s)&&/^v/i.test(unquote(section.entries.find(item=>item.normalized==='type')?.value));
+   if(video){
+    const paths=section.entries.filter(item=>item.normalized==='path');
+    const reference=unquote(paths[0]?.value).replace(/\\/g,'/');
+    if(paths.length!==1||!safeMediaPath(reference))throw Error('Stage video requires one safe relative WebM path for a disposable rebuild.');
+    const child=visit(resolve(file,reference,'binary','video'),'binary');
+    node.references.push({line:paths[0].line,key:'path',target:child.relative});
+   }
+   for(const entry of section.entries){
+   let nextRole='';const k=entry.normalized;
    if(role==='stage'){
     if(s==='info'&&/^round\d+def$/.test(k))nextRole='stage';
     else if(s==='info'&&require('./stage_attached_declarations').isAttachedDeclaration(k))nextRole='character';
@@ -42,6 +53,7 @@ function snapshotStage({root,filename,sourceText,documents=[],maxFiles=512,maxBy
    }else if(role==='character'&&s==='files'&&/^(?:cmd|cns|st\d*|stcommon|common|sprite|anim|sound|pal\d+|font\d+|movelist\d*)$/.test(k))nextRole=/^(?:sprite|sound|pal\d+|font\d+|movelist\d*)$/.test(k)?'binary':'code';
    if(role==='character'&&s==='shaders'&&unquote(entry.value))throw Error('Attached-character shader resource graph is unresolved.');
    if(nextRole&&unquote(entry.value)){const reference=/^font\d+$/.test(k)?entry.value.split(',')[0]:entry.value,defaultDirectory=role==='stage'&&s==='info'?'stages':/^font\d+$/.test(k)?'font':'',dependency=resolve(file,reference,nextRole,defaultDirectory),child=visit(dependency,nextRole);node.references.push({line:entry.line,key:k,target:child.relative});}
+   }
   }
   for(const match of text.matchAll(/^\s*#include\s+["']([^"']+)["']/gm)){const child=visit(resolve(file,match[1],'code'),'code');node.references.push({include:match[1],target:child.relative});}
   // Includes are preserved by retaining the project tree. Dynamic Lua/file loads

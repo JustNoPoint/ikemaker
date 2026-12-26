@@ -237,6 +237,8 @@ edge = 0, 0
 
 ## <a name="new_dialogue">Dialogue</a>  
 
+**IKEMaker version note (2026-12-25):** This section describes Stable 1.0.0 and nightlies before 691cddf. From Nightly 691cddf the tokens use `<name:value>`, players are set with speakerX, and the tokens listed below are dropped from the text. See [Stable 1.0.0 and Nightly 691cddf](../../nightly-691cddf.md#dialogue).
+
 Assigns dialogue data to be displayed either right before the lifebar calls the fight during first round (last frame of  RoundState = 1) or at the last active frame of the final round (RoundState = 4, right before screen starts fading out). If more than 1 player calls this sctrl, who will end up initiating dialogue is chosen randomly.
 
 **Required parameters:**  

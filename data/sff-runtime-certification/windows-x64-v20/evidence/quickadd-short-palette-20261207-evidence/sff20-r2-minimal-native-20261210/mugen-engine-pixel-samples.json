@@ -1,0 +1,84 @@
+[
+  {
+    "run": "load",
+    "fileSha256": "304444c6f4c3d073cfbe155c0e55c84d7d18c0f46d384cc0b789c4c93c948a39",
+    "rendererSize": [
+      1280,
+      720
+    ],
+    "leftUnmasked": {
+      "xy": [
+        520,
+        105
+      ],
+      "rgb": [
+        0,
+        254,
+        0
+      ]
+    },
+    "rightMasked": {
+      "xy": [
+        800,
+        105
+      ],
+      "rgb": [
+        255,
+        0,
+        255
+      ]
+    },
+    "backgroundReference": {
+      "xy": [
+        855,
+        105
+      ],
+      "rgb": [
+        255,
+        0,
+        255
+      ]
+    }
+  },
+  {
+    "run": "reopen",
+    "fileSha256": "bf0696fdd24ccecb857659ff6a6f6d014c17664dd171f368b198f723d848c78f",
+    "rendererSize": [
+      1280,
+      720
+    ],
+    "leftUnmasked": {
+      "xy": [
+        520,
+        105
+      ],
+      "rgb": [
+        0,
+        254,
+        0
+      ]
+    },
+    "rightMasked": {
+      "xy": [
+        800,
+        105
+      ],
+      "rgb": [
+        255,
+        0,
+        255
+      ]
+    },
+    "backgroundReference": {
+      "xy": [
+        855,
+        105
+      ],
+      "rgb": [
+        255,
+        0,
+        255
+      ]
+    }
+  }
+]

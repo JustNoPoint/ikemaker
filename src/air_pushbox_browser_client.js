@@ -21,7 +21,7 @@ const markup = `<section id="pushboxesPanel" hidden role="tabpanel" aria-labelle
     <span id="pushCatalogContext" class="muted"></span>
   </div>
   <p id="pushCatalogStatus" role="status" aria-live="polite"></p>
-  <details open><summary>Constants baselines</summary><div id="pushCatalogConstants" class="push-catalog-baselines"></div></details>
+  <details id="pushCatalogConstantsDetails" open><summary>Constants baselines</summary><div id="pushCatalogConstants" class="push-catalog-baselines"></div></details>
   <div id="pushCatalogFrameDrafts"></div>
   <div id="pushCatalogProfiles" aria-label="Reusable profiles"></div>
 </section>`;
@@ -30,6 +30,15 @@ function clientScript() {
   return `
   const pushboxesPanel=document.getElementById('pushboxesPanel'),pushCatalogProfiles=document.getElementById('pushCatalogProfiles'),pushCatalogConstants=document.getElementById('pushCatalogConstants'),pushCatalogStatus=document.getElementById('pushCatalogStatus'),pushCatalogOwner=document.getElementById('pushCatalogOwner');
   let pushCatalog=null,pushCatalogBusy=false,pushCatalogRevision=0,pushCatalogVisible=false;
+  const constantsDetails=document.getElementById('pushCatalogConstantsDetails');
+  let expandedProfiles=sameAir&&Array.isArray(saved.pushOpenProfiles)?new Set(saved.pushOpenProfiles):null;
+  let frameDraftsOpen=sameAir&&saved.pushFrameDraftsOpen===true;
+  constantsDetails.open=!sameAir||saved.pushConstantsOpen!==false;
+  function persistPushView(){
+    vscode.setState({...vscode.getState(),pushOpenProfiles:expandedProfiles?[...expandedProfiles]:null,pushConstantsOpen:constantsDetails.open,pushFrameDraftsOpen:frameDraftsOpen});
+    persist();
+  }
+  constantsDetails.addEventListener('toggle',persistPushView);
   function requestPushCatalog(type,extra={}){
     if(pushCatalogBusy)return;
     pushCatalogBusy=true;
@@ -59,7 +68,6 @@ function clientScript() {
   }
   function renderPushCatalog(){
     if(!pushCatalog)return;
-    const expanded=new Set([...pushCatalogProfiles.querySelectorAll('details[open]')].map(node=>node.dataset.profile));
     pushCatalogProfiles.replaceChildren();pushCatalogConstants.replaceChildren();
     document.getElementById('pushCatalogContext').textContent=[pushCatalog.ownerLabel,pushCatalog.target].filter(Boolean).join(' · ');
     for(const baseline of pushCatalog.constants){
@@ -83,14 +91,16 @@ function clientScript() {
     const frameDrafts=document.getElementById('pushCatalogFrameDrafts');frameDrafts.replaceChildren();
     if(pushCatalog.frameDrafts?.length){
       const details=document.createElement('details'),summary=document.createElement('summary');
-      summary.textContent='Saved frame drafts';details.append(summary);frameDrafts.append(details);
+      summary.textContent='Saved frame drafts';details.open=frameDraftsOpen;details.append(summary);frameDrafts.append(details);
+      details.addEventListener('toggle',()=>{if(details.isConnected){frameDraftsOpen=details.open;persistPushView()}});
       for(const item of pushCatalog.frameDrafts)catalogText(details,item.geometry+' · '+item.uses.map(use=>'Action '+use.action+' element '+use.element+(use.status==='review'?' needs review':'')).join(', '),'muted');
     }
     for(const profile of pushCatalog.profiles){
       const card=document.createElement('details'),heading=document.createElement('summary');
-      card.dataset.profile=profile.profileId;card.open=expanded.has(profile.profileId)||pushCatalog.profiles.length===1;
+      card.dataset.profile=profile.profileId;card.open=expandedProfiles?expandedProfiles.has(profile.profileId):pushCatalog.profiles.length===1;
       heading.textContent=profile.name+' · '+profile.description+' · '+(profile.uses.length===1?'1 use':profile.uses.length+' uses');
       card.append(heading);pushCatalogProfiles.append(card);
+      card.addEventListener('toggle',()=>{if(card.isConnected){expandedProfiles=new Set([...pushCatalogProfiles.querySelectorAll('details[open]')].map(node=>node.dataset.profile));persistPushView()}});
       if(shapes.get(profile.description)>1)catalogText(card,'Geometry shared by '+shapes.get(profile.description)+' distinct profiles.','muted');
       if(profile.poseHint)catalogText(card,'Pose: '+profile.poseHint,'muted');
       const profileActions=catalogText(card,'','push-catalog-actions');
@@ -132,15 +142,16 @@ function clientScript() {
     pushCatalogStatus.textContent=message.error||message.status||message.catalog?.reason||'';
     updatePushCatalogButtons();
   });
-  const otherPrimary=renderPrimary;
-  renderPrimary=()=>{
-    otherPrimary();
+  function syncPushCatalogVisibility(){
     const visible=primaryView==='pushboxes';
     pushboxesPanel.hidden=!visible;
+    pushboxesPanel.classList.toggle('hidden',!visible);
     if(visible&&!pushCatalogVisible)requestPushCatalog('pushCatalogSnapshot');
     pushCatalogVisible=visible;
-  };
-  if(primaryView==='pushboxes'){pushCatalogVisible=true;pushboxesPanel.hidden=false;requestPushCatalog('pushCatalogSnapshot')}
+  }
+  const otherPrimary=renderPrimary;
+  renderPrimary=()=>{otherPrimary();syncPushCatalogVisibility()};
+  syncPushCatalogVisibility();
   const otherBusy=globalThis.ikemenIsBusy;
   globalThis.ikemenIsBusy=()=>pushCatalogBusy||otherBusy?.()===true;
   `;

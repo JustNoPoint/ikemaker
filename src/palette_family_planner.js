@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const domain = require('./palette_domain_model');
 const { parseSffBuffer, resolvedPalette, paletteRgba, spritePng } = require('./sff_reader');
 const { readIndexedPng } = require('./palette_indexed_png');
+const { paletteInventoryHash } = require('./palette_matrix_model');
 
 const INVENTORY_SCHEMA = 'ikemaker.palette-family-inventory';
 const PLAN_SCHEMA = 'ikemaker.palette-family-expansion-plan';
@@ -69,6 +70,18 @@ function inventoryFromArchive(archive, evidence) {
   return normalizeInventory({ schema: INVENTORY_SCHEMA, version: VERSION, archive: { filename: evidence.filename, byteHash: evidence.byteHash, byteLength: evidence.byteLength, sffVersion }, palettes, imageDataOwners: [...dataClusters.values()] });
 }
 function inventoryFromSff(filename) { const file = exactFile(filename), archive = parseSffBuffer(file.bytes, file.filename), inventory = inventoryFromArchive(archive, file), after = exactFile(file.filename); if (after.byteHash !== file.byteHash || after.byteLength !== file.byteLength) throw new Error('The SFF changed while palette-family inventory was assembled.'); return inventory; }
+function namedMappingInventoryHash(inventory) {
+  // Family inventory requires readable palette colors. Its unavailable field
+  // describes sprite index evidence, which is checked separately during planning.
+  return paletteInventoryHash(inventory.palettes.map(palette => ({
+    physicalIndex: palette.physicalIndex,
+    group: palette.coordinate.group,
+    number: palette.coordinate.number,
+    link: palette.link,
+    effectiveColorHash: palette.colorsHash,
+    unavailable: ''
+  })));
+}
 function normalizeProfile(value = {}) {
   const allowedSffVersions = [...new Set((value.allowedSffVersions || ['2.0', '2.1']).map(String))], maximumPaletteSlots = Number(value.maximumPaletteSlots ?? 256);
   if (!allowedSffVersions.length || allowedSffVersions.some(version => !['2.0', '2.1'].includes(version)) || !Number.isInteger(maximumPaletteSlots) || maximumPaletteSlots < 1 || maximumPaletteSlots > 256) throw new Error('Palette-family compatibility profile is invalid.');
@@ -81,12 +94,13 @@ function planPaletteFamily(input) {
   if (!['source', 'destination', 'both'].includes(scope)) throw new Error('Palette-family scope must be source, destination, or both.');
   if (!Number.isInteger(requiredNewSlots) || requiredNewSlots < 0 || requiredNewSlots > 255) throw new Error('Required new palette slots must be an integer from 0 through 255.');
   const blockers = [], warnings = [], reviewItems = [], pairs = [], selectedGroups = new Set((input.namedMappingIds || []).map(String)), groups = new Map(archive.remapPalGroups.map(group => [group.id, group]));
+  const reviewedPaletteInventory = selectedGroups.size ? namedMappingInventoryHash(inventory) : '';
   for (const groupId of selectedGroups) {
     const group = groups.get(groupId);
     if (!group || group.enabled === false) { blockers.push({ code: 'MAPPING_MISSING_OR_DISABLED', groupId, message: `Named RemapPal mapping ${groupId} is missing or disabled.` }); continue; }
     if (!group.rangeMappings.length) { blockers.push({ code: 'MAPPING_UNMAPPED', groupId, message: `Named RemapPal group “${group.name}” has no directed range mapping.` }); continue; }
     if (!group.reviewedInventoryHash) blockers.push({ code: 'MAPPING_NOT_REVIEWED', groupId, message: `Named RemapPal mapping “${group.name}” is not bound to reviewed inventory evidence.` });
-    else if (group.reviewedInventoryHash !== inventory.inventoryHash) blockers.push({ code: 'STALE_MAPPING_EVIDENCE', groupId, message: `Named RemapPal mapping “${group.name}” was reviewed against another palette inventory.` });
+    else if (group.reviewedInventoryHash !== reviewedPaletteInventory) blockers.push({ code: 'STALE_MAPPING_EVIDENCE', groupId, message: `Named RemapPal mapping “${group.name}” was reviewed against another palette inventory.` });
     group.rangeMappings.forEach((mapping, rangeIndex) => domain.expandRemapPalRange(mapping).forEach((pair, pairOffset) => pairs.push({ ...pair, provenance: { kind: 'named', groupId, groupName: group.name, rangeIndex, pairOffset } })));
   }
   (input.explicitRangeMappings || []).map(domain.normalizeRemapPalRange).forEach((mapping, rangeIndex) => domain.expandRemapPalRange(mapping).forEach((pair, pairOffset) => pairs.push({ ...pair, provenance: { kind: 'explicit', rangeIndex, pairOffset } })));
@@ -101,7 +115,8 @@ function planPaletteFamily(input) {
     if (matches.length > 1) { blockers.push({ code: 'PALETTE_COORDINATE_AMBIGUOUS', coordinate, physicalIndexes: matches.map(item => item.physicalIndex), message: `Palette ${key(coordinate)} resolves to multiple physical palettes.` }); return; }
     const palette = matches[0], existing = selected.get(palette.physicalIndex), provenance = { role, ...pair.provenance, counterpart: role === 'source' ? pair.destination : pair.source };
     if (existing) { existing.provenance.push(provenance); duplicateEvidence.push({ physicalIndex: palette.physicalIndex, coordinate: palette.coordinate, role, message: `Palette ${key(coordinate)} was selected more than once and is included once.` }); }
-    else selected.set(palette.physicalIndex, { ...palette, provenance: [provenance], linked: palette.effectiveOwnerPhysicalIndex !== palette.physicalIndex || palette.link !== null });
+    // The reader follows a link only when the row has no data. A stored row can also carry raw link 0.
+    else selected.set(palette.physicalIndex, { ...palette, provenance: [provenance], linked: palette.effectiveOwnerPhysicalIndex !== palette.physicalIndex });
   };
   for (const pair of pairs) { if (scope !== 'destination') add(pair.source, 'source', pair); if (scope !== 'source') add(pair.destination, 'destination', pair); }
   const owners = new Map();
@@ -129,4 +144,4 @@ function verifyPlanBinding(plan, input) {
   return plan;
 }
 
-module.exports = { INVENTORY_SCHEMA, PLAN_SCHEMA, VERSION, sha, normalizeInventory, inventoryFromArchive, inventoryFromSff, normalizeProfile, planPaletteFamily, verifyPlanBinding };
+module.exports = { INVENTORY_SCHEMA, PLAN_SCHEMA, VERSION, sha, normalizeInventory, inventoryFromArchive, inventoryFromSff, namedMappingInventoryHash, normalizeProfile, planPaletteFamily, verifyPlanBinding };

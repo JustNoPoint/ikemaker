@@ -94,8 +94,8 @@ function nearestCommandContexts(filename, io = fs) {
 
 function resolveCommandCatalog(filename, options = {}) {
   const io = options.io || fs, contexts = nearestCommandContexts(filename, io);
-  if (!contexts.length) return { resolved: false, complete: false, names: [], definitions: [], files: [], owners: [] };
-  const files = [...new Set(contexts.map(context => path.resolve(context.commandFile)))], names = new Set(), definitions = [];
+  if (!contexts.length) return { resolved: false, complete: false, names: [], definitions: [], files: [], owners: [], sources: [] };
+  const files = [...new Set(contexts.map(context => path.resolve(context.commandFile)))], names = new Set(), definitions = [], sources = [];
   let complete = true;
   for (const commandFile of files) {
     let text;
@@ -104,6 +104,7 @@ function resolveCommandCatalog(filename, options = {}) {
       if (open && typeof open.getText === 'function') text = open.getText();
       else if (io.existsSync(commandFile)) text = io.readFileSync(commandFile, 'utf8');
       else { complete = false; continue; }
+      sources.push({ filename: commandFile, text }); // What the definition positions were read from.
       const parsed = parseCommands(text, commandFile);
       for (const command of parsed.commands) if (command.name) {
         names.add(command.name);
@@ -114,7 +115,7 @@ function resolveCommandCatalog(filename, options = {}) {
       }
     } catch (_) { complete = false; }
   }
-  return { resolved: true, complete, names: [...names], definitions, files, owners: contexts.map(context => context.filename) };
+  return { resolved: true, complete, names: [...names], definitions, files, owners: contexts.map(context => context.filename), sources };
 }
 
 module.exports = { sameFile, commandReferencesInLine, commandReferenceAtPosition, directlyAssigns, nearestCommandContexts, resolveCommandCatalog };

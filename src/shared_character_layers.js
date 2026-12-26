@@ -55,16 +55,18 @@ function saveChanges(panel,file,value,edits){
   }
   write(file,layout);
 }
-async function reorder(api,panel,file,message){
+async function reorder(api,panel,file,message,isCurrent){
   const binding=panels.get(panel);if(!file||binding?.key!==key(file)||!validOrder(message.order))return;
   const frame=/^\d{1,5},\d{1,5}$/.test(message.frame)?message.frame:null;
   const options=[{label:'All frames',detail:'Use this order throughout the SFF and AIR.'}];
   if(frame)options.push({label:'Only this sprite frame',detail:'Use this order wherever sprite '+frame+' appears in either viewer.',frame});
   const picked=await api.window.showQuickPick(options,{title:'Apply layer order to…'});
-  if(!picked||panels.get(panel)?.key!==binding.key)return;
+  if(panels.get(panel)?.key!==binding.key||(isCurrent&&!isCurrent()))return;
+  if(!picked)return 'canceled';
   const layout=read(file);
   if(picked.frame)layout.frames[frame]=message.order;
   else {layout.order=message.order;layout.frames={};}
   write(file,layout);
+  return 'accepted';
 }
 module.exports={bind,linkBank,saveChanges,reorder};

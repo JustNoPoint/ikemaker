@@ -1,0 +1,766 @@
+{
+  "kind": "ikemaker-sff-runtime-certification-results",
+  "version": 2,
+  "fixtureManifestSha256": "450c56d86f965b600c9fbdaf8c96572bd82102d2b82c54884667b33075502041",
+  "writerProfile": "sff-v2.0-raw8-compare-only",
+  "adoptionAllowed": false,
+  "gatePolicy": {
+    "requiredPlatforms": [
+      "windows-x64",
+      "linux-x64"
+    ],
+    "optionalPlatforms": [
+      "macos-arm64",
+      "macos-x64"
+    ],
+    "requiredChecks": [
+      "load",
+      "reopen",
+      "identityTable",
+      "renderComparison",
+      "transparency",
+      "linkedData"
+    ]
+  },
+  "platforms": [
+    {
+      "platformId": "windows-x64",
+      "required": true,
+      "tester": "Codex Sol, native Windows desktop",
+      "testedAt": "2026-12-10T13:53:46.029Z",
+      "osVersion": "Windows 10.0.26300 x64, NVIDIA OpenGL 3.3.0 driver 610.88",
+      "architecture": "x64",
+      "ikemenBuild": "Official IKEMEN GO Windows v1.0.0, build banner 2026.09.12, revision 81c6da71d689625e20db79586815b695da00dd6d, executable SHA256 c869a7fb0112257a6a581fa2d66ca76a9860b5b6ec500be38f8e480f6bf79cf7",
+      "fixtures": [
+        {
+          "fixtureId": "empty",
+          "fixtureByteHash": "18c863605a6f2ecee9c77179d92424caf0f09b08e5e937b0e37c64d682ff7456",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "minimal",
+          "fixtureByteHash": "f8b52d4d4189fded939f8e409075c132f31fd585c2e49b5314fc11b4bd8e08a2",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "signed-boundaries",
+          "fixtureByteHash": "0f72241a1983a60b9cc1aecfa4160ea40cf49b6dde9a562141db5a04747bb5a9",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "direct-links",
+          "fixtureByteHash": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "repeated-identities",
+          "fixtureByteHash": "2dfd3183be8db4d19d6c916b367b6a60bb083ad370697c5d87de7af31092fe06",
+          "checks": {
+            "load": "pass",
+            "reopen": "pass",
+            "identityTable": "pending",
+            "renderComparison": "pass",
+            "transparency": "pass",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [
+              {
+                "id": "ikemen-load.invocation.json",
+                "sha256": "f9593dd36b981a74dd02c108d0460eff956284bdbcd7b0cd097d00cf4f076e7e",
+                "description": "Exact stock engine, stage and fixture pins in a fresh process"
+              },
+              {
+                "id": "ikemen-load-render-0.jpg",
+                "sha256": "53cdd71676a985b12adcaf3825fc572bce8b13b394d3d32ed5383b02b1847305",
+                "description": "Stable native match after the intro"
+              },
+              {
+                "id": "ikemen-load.stderr.txt",
+                "sha256": "edbf603f55cc60b555243b11012c4bd316f8528e21a8cc3f6298c004cc631144",
+                "description": "Native build and duplicate key warning for physical index 1"
+              }
+            ],
+            "reopen": [
+              {
+                "id": "ikemen-reopen.invocation.json",
+                "sha256": "8c6834ea5da1ebb5bad251865cbcfb842543bd0c18f559f901a22ab03e8f8a0d",
+                "description": "Exact stock engine, stage and fixture pins in a fresh process"
+              },
+              {
+                "id": "ikemen-reopen-render-0.jpg",
+                "sha256": "a5f6003c1bbbee20e03393a913d2c265a9dc9ef534bb6fe5d7ca507dcd660a6e",
+                "description": "Stable native match after the intro"
+              },
+              {
+                "id": "ikemen-reopen.stderr.txt",
+                "sha256": "edbf603f55cc60b555243b11012c4bd316f8528e21a8cc3f6298c004cc631144",
+                "description": "Native build and duplicate key warning for physical index 1"
+              }
+            ],
+            "identityTable": [],
+            "renderComparison": [
+              {
+                "id": "render-layout.json",
+                "sha256": "7ce9d7bee174be5814c90abaa508e70158499966c626282d09164ee0371546b8",
+                "description": "Different predicted positions, palettes and geometry for each physical row under both masks"
+              },
+              {
+                "id": "ikemen-load-render-0.jpg",
+                "sha256": "53cdd71676a985b12adcaf3825fc572bce8b13b394d3d32ed5383b02b1847305",
+                "description": "Green first-row discriminator and no observed masked pattern on load"
+              },
+              {
+                "id": "ikemen-reopen-render-0.jpg",
+                "sha256": "a5f6003c1bbbee20e03393a913d2c265a9dc9ef534bb6fe5d7ca507dcd660a6e",
+                "description": "Same first-row discriminator and masked absence after reopening"
+              },
+              {
+                "id": "ikemen-load.stderr.txt",
+                "sha256": "edbf603f55cc60b555243b11012c4bd316f8528e21a8cc3f6298c004cc631144",
+                "description": "Runtime reports physical index 1 ignored"
+              },
+              {
+                "id": "ikemen-reopen.stderr.txt",
+                "sha256": "edbf603f55cc60b555243b11012c4bd316f8528e21a8cc3f6298c004cc631144",
+                "description": "Fresh-process runtime also reports physical index 1 ignored"
+              }
+            ],
+            "transparency": [
+              {
+                "id": "render-layout.json",
+                "sha256": "7ce9d7bee174be5814c90abaa508e70158499966c626282d09164ee0371546b8",
+                "description": "Different predicted positions, palettes and geometry for each physical row under both masks"
+              },
+              {
+                "id": "ikemen-load-render-0.jpg",
+                "sha256": "53cdd71676a985b12adcaf3825fc572bce8b13b394d3d32ed5383b02b1847305",
+                "description": "Green first-row discriminator and no observed masked pattern on load"
+              },
+              {
+                "id": "ikemen-reopen-render-0.jpg",
+                "sha256": "a5f6003c1bbbee20e03393a913d2c265a9dc9ef534bb6fe5d7ca507dcd660a6e",
+                "description": "Same first-row discriminator and masked absence after reopening"
+              },
+              {
+                "id": "ikemen-load.stderr.txt",
+                "sha256": "edbf603f55cc60b555243b11012c4bd316f8528e21a8cc3f6298c004cc631144",
+                "description": "Runtime reports physical index 1 ignored"
+              },
+              {
+                "id": "ikemen-reopen.stderr.txt",
+                "sha256": "edbf603f55cc60b555243b11012c4bd316f8528e21a8cc3f6298c004cc631144",
+                "description": "Fresh-process runtime also reports physical index 1 ignored"
+              }
+            ],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": "Separate file evidence confirms both duplicate rows physically exist in order. Effective stage lookup of 3,7 selects physical row 0, supported by its unique unmasked green 1x1 motif and native warnings ignoring index 1. The same selected row contributes no opaque pixels with masking enabled; the zero-alpha expected image agrees visually. Native ordered enumeration, unused palette contents and exact JPEG-derived RGB are unverified. No linked archive data.",
+          "physicalFileReadback": {
+            "id": "physical-row-readback.json",
+            "sha256": "5855badc9cca67146dc0592aad32975dd23430ece47477facdded62df0dc72d5",
+            "description": "Independent RAW8 table and palette payload verification in physical order; no native enumeration claim"
+          },
+          "effectiveLookupPhysicalIndex": 0,
+          "maskedOpacity": "no opaque pixels observed"
+        },
+        {
+          "fixtureId": "reserved-group-negative",
+          "fixtureByteHash": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "platformId": "linux-x64",
+      "required": true,
+      "tester": "",
+      "testedAt": "",
+      "osVersion": "",
+      "architecture": "x64",
+      "ikemenBuild": "",
+      "fixtures": [
+        {
+          "fixtureId": "empty",
+          "fixtureByteHash": "18c863605a6f2ecee9c77179d92424caf0f09b08e5e937b0e37c64d682ff7456",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "minimal",
+          "fixtureByteHash": "f8b52d4d4189fded939f8e409075c132f31fd585c2e49b5314fc11b4bd8e08a2",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "signed-boundaries",
+          "fixtureByteHash": "0f72241a1983a60b9cc1aecfa4160ea40cf49b6dde9a562141db5a04747bb5a9",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "direct-links",
+          "fixtureByteHash": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "repeated-identities",
+          "fixtureByteHash": "2dfd3183be8db4d19d6c916b367b6a60bb083ad370697c5d87de7af31092fe06",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "reserved-group-negative",
+          "fixtureByteHash": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "platformId": "macos-arm64",
+      "required": false,
+      "tester": "",
+      "testedAt": "",
+      "osVersion": "",
+      "architecture": "arm64",
+      "ikemenBuild": "",
+      "fixtures": [
+        {
+          "fixtureId": "empty",
+          "fixtureByteHash": "18c863605a6f2ecee9c77179d92424caf0f09b08e5e937b0e37c64d682ff7456",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "minimal",
+          "fixtureByteHash": "f8b52d4d4189fded939f8e409075c132f31fd585c2e49b5314fc11b4bd8e08a2",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "signed-boundaries",
+          "fixtureByteHash": "0f72241a1983a60b9cc1aecfa4160ea40cf49b6dde9a562141db5a04747bb5a9",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "direct-links",
+          "fixtureByteHash": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "repeated-identities",
+          "fixtureByteHash": "2dfd3183be8db4d19d6c916b367b6a60bb083ad370697c5d87de7af31092fe06",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "reserved-group-negative",
+          "fixtureByteHash": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "platformId": "macos-x64",
+      "required": false,
+      "tester": "",
+      "testedAt": "",
+      "osVersion": "",
+      "architecture": "x64",
+      "ikemenBuild": "",
+      "fixtures": [
+        {
+          "fixtureId": "empty",
+          "fixtureByteHash": "18c863605a6f2ecee9c77179d92424caf0f09b08e5e937b0e37c64d682ff7456",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "minimal",
+          "fixtureByteHash": "f8b52d4d4189fded939f8e409075c132f31fd585c2e49b5314fc11b4bd8e08a2",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "signed-boundaries",
+          "fixtureByteHash": "0f72241a1983a60b9cc1aecfa4160ea40cf49b6dde9a562141db5a04747bb5a9",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "direct-links",
+          "fixtureByteHash": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "repeated-identities",
+          "fixtureByteHash": "2dfd3183be8db4d19d6c916b367b6a60bb083ad370697c5d87de7af31092fe06",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        },
+        {
+          "fixtureId": "reserved-group-negative",
+          "fixtureByteHash": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+          "checks": {
+            "load": "pending",
+            "reopen": "pending",
+            "identityTable": "pending",
+            "renderComparison": "pending",
+            "transparency": "pending",
+            "linkedData": "pending"
+          },
+          "checkEvidence": {
+            "load": [],
+            "reopen": [],
+            "identityTable": [],
+            "renderComparison": [],
+            "transparency": [],
+            "linkedData": []
+          },
+          "optionalDataChecks": {
+            "decodedIndexes": "pending",
+            "paletteBytes": "pending"
+          },
+          "notes": ""
+        }
+      ],
+      "notes": ""
+    }
+  ]
+}

@@ -79,6 +79,7 @@ async function save({
   context,
   options,
   validate = () => {},
+  beforeCommit,
 }) {
   const filename = archive.filename,
     sourceHash = hash(archive.buffer);
@@ -97,6 +98,7 @@ async function save({
     );
     if (!options) return;
   }
+  assertSource();
   const result = require("./sff_sprmaker_copy").build(archive, options);
   const target = await vscode.window.showSaveDialog({
     title: "Save SprMaker-compatible copy",
@@ -110,6 +112,7 @@ async function save({
     filters: { SFF: ["sff"] },
   });
   if (!target) return;
+  assertSource();
   const output = path.resolve(target.fsPath);
   if (fs.existsSync(output) || output === path.resolve(filename))
     throw Error(
@@ -140,8 +143,9 @@ async function save({
   const accepted = await require("./sff_readonly_review").review(vscode, {
     title: "SprMaker Compatible Copy Review",
     content: detail,
-    confirm: () =>
-      vscode.window.showWarningMessage(
+    confirm: () => {
+      assertSource();
+      return vscode.window.showWarningMessage(
         "Save this reviewed compatible SFF copy?",
         {
           modal: true,
@@ -161,9 +165,11 @@ async function save({
             : detail,
         },
         "Save Compatible Copy",
-      ),
+      );
+    },
   });
   if (accepted !== "Save Compatible Copy") return;
+  if (beforeCommit) await beforeCommit();
   assertSource();
   if (result.report)
     transactionalWriteSet(

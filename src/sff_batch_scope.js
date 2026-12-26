@@ -21,7 +21,34 @@ function snapshot(archive, resource = archive?.filename || '') {
   const entries = stableEntries(archive), counts = new Map();
   for (const entry of entries) counts.set(entry.id, (counts.get(entry.id) || 0) + 1);
   const ambiguousIds = [...counts].filter(([, count]) => count > 1).map(([id]) => id);
-  return Object.freeze({ resource: String(resource || ''), fingerprint: archiveFingerprint(archive), entries: Object.freeze(entries), ambiguousIds: Object.freeze(ambiguousIds) });
+  const ownerEvidence = new Map(), paletteEvidence = new Map(), spriteEvidence = new Map();
+  function evidenceFor(entry) {
+    if (!Buffer.isBuffer(archive?.buffer)) return null;
+    const index = entry.archiveIndex;
+    if (spriteEvidence.has(index)) return spriteEvidence.get(index);
+    const sprite = archive.sprites[index], { resolvedSprite, paletteRgba } = require('./sff_reader');
+    let evidence = null;
+    try {
+      const owner = resolvedSprite(archive, sprite);
+      if (!ownerEvidence.has(owner.index)) {
+        const end = owner.dataOffset + owner.dataSize;
+        if (!Number.isSafeInteger(end) || owner.dataOffset < 0 || end > archive.buffer.length) return null;
+        ownerEvidence.set(owner.index, crypto.createHash('sha256').update(archive.buffer.subarray(owner.dataOffset, end)).digest('hex'));
+      }
+      if (!paletteEvidence.has(sprite.paletteIndex)) {
+        const colors = paletteRgba(archive, sprite.paletteIndex);
+        paletteEvidence.set(sprite.paletteIndex, colors ? crypto.createHash('sha256').update(Buffer.from(colors.flat())).digest('hex') : null);
+      }
+      const header = ['group', 'number', 'width', 'height', 'axisX', 'axisY', 'format', 'colorDepth', 'flags'].map(field => sprite[field]);
+      const palette = archive.palettes[sprite.paletteIndex];
+      const layout = [header, owner.group, owner.number, owner.format, owner.colorDepth, ownerEvidence.get(owner.index),
+        palette?.group, palette?.number, paletteEvidence.get(sprite.paletteIndex)];
+      evidence = crypto.createHash('sha256').update(JSON.stringify(layout)).digest('hex').toUpperCase();
+    } catch { /* Rebinding can display an unverified entry. */ }
+    spriteEvidence.set(index, evidence);
+    return evidence;
+  }
+  return Object.freeze({ resource: String(resource || ''), fingerprint: archiveFingerprint(archive), entries: Object.freeze(entries), ambiguousIds: Object.freeze(ambiguousIds), evidenceFor });
 }
 
 function integer(value, label) {
@@ -98,7 +125,9 @@ function createWorkSet(scopeSnapshot, name, indices, options = {}) {
   const physical = Boolean(options.allowDuplicateIdentities), entryIds = entries.map(entry => physical ? `${entry.id}@${entry.archiveIndex}` : entry.id);
   if (!entryIds.length) throw new Error('Select at least one sprite before saving a work set.');
   const id = crypto.createHash('sha256').update(scopeSnapshot.fingerprint).update('\0').update(cleanName.toLowerCase()).digest('hex').slice(0, 20);
-  return Object.freeze({ version: physical ? 2 : 1, id, name: cleanName, fingerprint: scopeSnapshot.fingerprint, entryIds: Object.freeze(entryIds), ...(physical ? { physicalEntries: Object.freeze(entries.map(entry => Object.freeze({ archiveIndex: entry.archiveIndex, identity: entry.identity }))) } : {}) });
+  return Object.freeze({ version: physical ? 2 : 1, id, name: cleanName, fingerprint: scopeSnapshot.fingerprint, entryIds: Object.freeze(entryIds),
+    entryEvidence: Object.freeze(entries.map(entry => scopeSnapshot.evidenceFor?.(entry) || null)),
+    ...(physical ? { physicalEntries: Object.freeze(entries.map(entry => Object.freeze({ archiveIndex: entry.archiveIndex, identity: entry.identity }))) } : {}) });
 }
 
 function sanitizeWorkSets(values) {
@@ -113,7 +142,11 @@ function sanitizeWorkSets(values) {
     if (version === 2 && (!Array.isArray(value?.physicalEntries) || value.physicalEntries.length > 100000)) continue;
     const physicalEntries = version === 2 ? value.physicalEntries.map(item => ({ archiveIndex: Number(item?.archiveIndex), identity: String(item?.identity || '') })).filter(item => Number.isSafeInteger(item.archiveIndex) && item.archiveIndex >= 0 && item.identity) : [];
     if (version === 2 && (physicalEntries.length !== entryIds.length || new Set(physicalEntries.map(item => item.archiveIndex)).size !== physicalEntries.length || physicalEntries.some((item, index) => entryIds[index] !== `${item.identity}@${item.archiveIndex}`))) continue;
-    seen.add(id); result.push({ version, id, name, fingerprint, entryIds, ...(version === 2 ? { physicalEntries } : {}) });
+    const entryEvidence = value.entryEvidence;
+    if (entryEvidence !== undefined && (!Array.isArray(entryEvidence) || entryEvidence.length !== entryIds.length ||
+        entryEvidence.some(item => item !== null && (typeof item !== 'string' || !/^[A-F0-9]{64}$/.test(item))))) continue;
+    seen.add(id); result.push({ version, id, name, fingerprint, entryIds, ...(version === 2 ? { physicalEntries } : {}),
+      ...(entryEvidence ? { entryEvidence: entryEvidence.slice() } : {}) });
   }
   return result;
 }

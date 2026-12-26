@@ -20,12 +20,14 @@ function sharedLayerClient(initial,getState,pose,post,refresh,saveLocal){
     const s=getState(),f=pose();
     return layout?.frames[f]||layout?.order||s.layers.slice().sort((a,b)=>a.order-b.order).map(l=>l.id);
   }
-  function move(id,before){
-    const order=currentOrder().filter(s=>s!==id);
+  function move(id,before,keyboardFocus){
+    const previousOrder=currentOrder(),order=previousOrder.filter(s=>s!==id);
     if(id===before)return;
     order.splice(before===null?order.length:order.indexOf(before),0,id);
+    if(keyboardFocus&&order.every((slot,index)=>slot===previousOrder[index]))return;
     if(!layout){for(const l of getState().layers)l.order=order.indexOf(l.id);saveLocal();refresh();return;}
-    post({type:'orderCharacterLayers',order,frame:pose()});
+    const frame=pose(),orderFocus=keyboardFocus?.(layout.key,frame);
+    post({type:'orderCharacterLayers',order,frame,...(orderFocus?{orderFocus}:{})});
   }
   return {
     changed(){const ids=getState().layers.filter(l=>l.id!=='base'&&signature(l)!==previous.get(l.id)).map(l=>l.id);remember();return ids;},

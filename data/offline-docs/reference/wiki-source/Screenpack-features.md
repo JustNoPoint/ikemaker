@@ -265,6 +265,8 @@ Same as the Pause menu, with a few additional training-specific items:
 
 ## Extra behavior and tips
 
+**IKEMaker version note (2026-12-25):** Nightly 691cddf adds rectangle borders, cursor alpha and victory quote keys. Stable 1.0.0 ignores them. See [Stable 1.0.0 and Nightly 691cddf](../../nightly-691cddf.md#screenpack).
+
 * You can mix and move items into different submenus (including nested ones) without limitations.
 * Submenus should be declared before items that use them.
 * In the Main Menu, if a submenu contains only one valid option (`back` does not count), Ikemen may skip showing the submenu and trigger that option directly.

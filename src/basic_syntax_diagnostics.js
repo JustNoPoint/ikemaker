@@ -149,9 +149,9 @@ function cnsCatalogCapabilityIssues(text, capabilities) {
   const findings = [];
   let inController = false;
   function check(entry, line, start, spelling) {
-    if (!entry || entryAvailable(entry, capabilities)) return;
+    if (!entry || entry.releasedExtras === 'speech' || entryAvailable(entry, capabilities) || require('./coding_knowledge').undecided(entry, capabilities)) return;
     findings.push({...issue(line, start, spelling.length, 'unsupported-engine-capability',
-      spelling + ' requires ' + (entry.capabilityId || 'IKEMEN Nightly') + ' for this project target.'), severity:'error'});
+      entry.upstreamDiscovered ? spelling + ' is not in the engine build selected for this project.' : spelling + ' requires ' + (entry.capabilityId || 'IKEMEN Nightly') + ' for this project target.'), severity:'error'});
   }
   for (const [line, raw] of String(text).split(/\r?\n/).entries()) {
     const code = maskedLine(raw, 'ikemen-cns').text;

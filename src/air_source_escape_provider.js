@@ -5,6 +5,9 @@ const path = require('path');
 function sourceEscapeActions(filename, routedLookup, directLookup) {
   if (!filename) return [];
   const route = routedLookup?.(filename) || null;
+  if (route?.sourceOrigin === 'viewer') return route.available ? [{
+    title: '← AIR Viewer', command: 'air.focusSourceViewer', tooltip: 'Return to the exact AIR Viewer that opened this source.', line: route.line
+  }] : [];
   const routed = Boolean(route && route.available !== false);
   const reopen = Boolean(route && !routed && route.origin);
   const direct = path.extname(filename).toLowerCase() === '.air' && Boolean(directLookup?.(filename));
@@ -17,9 +20,9 @@ function sourceEscapeActions(filename, routedLookup, directLookup) {
     line: Number.isSafeInteger(route.line) && route.line >= 0 ? route.line : 0
   }];
   const actions = [{
-    title: '← AIR',
+    title: routed ? '← AIR' : 'AIR Browser',
     command: 'air.focusActionsBrowser',
-    tooltip: 'Return to the exact AIR Actions Browser; keep this source open.',
+    tooltip: routed ? 'Return to the exact AIR Actions Browser; keep this source open.' : 'Focus an open Actions Browser for this AIR.',
     line
   }];
   if (routed) actions.push({

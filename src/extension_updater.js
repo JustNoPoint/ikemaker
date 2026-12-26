@@ -131,7 +131,22 @@ async function verifiedFile(filename, release) {
 
 class ExtensionUpdateService {
   constructor(vscode, context, dependencies = {}) {
-    this.vscode = vscode; this.context = context; this.fetch = dependencies.fetch || getBuffer; this.install = dependencies.install || ((uri) => vscode.commands.executeCommand('workbench.extensions.installExtension', uri)); this.pending = null;
+    this.vscode = vscode; this.context = context; this.fetch = dependencies.fetch || getBuffer; this.install = dependencies.install || ((uri) => vscode.commands.executeCommand('workbench.extensions.installExtension', uri)); this.pending = null; this.last = null;
+  }
+
+  lastCheck() { const time = Number(this.context.globalState.get(LAST_CHECK_KEY, 0)) || 0; return time ? new Date(time).toISOString() : null; }
+
+  describe(found) {
+    const { channel, feedUrl } = this.configuration();
+    if (!feedUrl) return { status: 'unavailable', channel, reason: 'No update address is set.' };
+    return found ? { status: 'available', available: found.release.version, channel: found.release.channel, notes: [...found.release.notes] } : { status: 'current', channel };
+  }
+
+  // Availability only, for the Update Center: no question, download or installation.
+  async look() {
+    try { this.last = this.describe(await this.discover(false)); }
+    catch (error) { this.last = { status: 'failed', error: error.message }; }
+    return this.last;
   }
 
   configuration() {
@@ -161,14 +176,17 @@ class ExtensionUpdateService {
       let accepted = false;
       try {
         const found = await this.discover(manual);
+        this.last = this.describe(found);
+        const finished = done => { if (done) this.last = { ...this.last, status: found.config.installMode === 'keep-as-new-build' ? 'saved' : 'installed' }; };
         if (!found) { if (manual && this.configuration().feedUrl) await this.vscode.window.showInformationMessage('IKEMaker is up to date for the configured beta channel.'); return null; }
         if (!manual && found.config.autoUpdateEnabled && found.config.downloadInstallEnabled) {
-          accepted = true; await this.reviewAndInstall(found, { automatic: true }); return found;
+          accepted = true; finished(await this.reviewAndInstall(found, { automatic: true })); return found;
         }
         const choice = await this.vscode.window.showInformationMessage(`IKEMaker ${found.release.version} is available on the ${found.release.channel} channel.`, found.config.downloadInstallEnabled ? 'Review Update' : 'View Update Details', 'Not now');
         if (!['Review Update', 'View Update Details'].includes(choice)) return found;
-        accepted = true; await this.reviewAndInstall(found); return found;
+        accepted = true; finished(await this.reviewAndInstall(found)); return found;
       } catch (error) {
+        this.last = { ...accepted && this.last, status: 'failed', error: error.message };
         if (accepted) await this.vscode.window.showErrorMessage(`IKEMaker update was not installed: ${error.message} Run Check for Updates to retry; an exact verified cached package will be reused when available.`);
         else if (manual) await this.vscode.window.showErrorMessage(`IKEMaker update check failed: ${error.message}`);
         return null;

@@ -11,6 +11,6 @@ function guidedIntakeRefresh(prefix,sources,group){const gif=sources.filter(sour
  if(action.guidedOverride!==true)action.value=action.placeholder;
  action.oninput=()=>{action.guidedOverride=action.value!==''||action.validity?.badInput===true};
  document.getElementById(prefix+'GifActionLabel').hidden=!(eligible&&document.getElementById(prefix+'GifAir').checked);
- document.getElementById(prefix+'GifNote').textContent=gif.length?(!eligible?'Optional AIR needs one complete GIF batch alone; mixed or incomplete batches remain sprite-only.':gif.every(source=>source.timingAvailable)?gif.length+' GIF frames; '+gif.reduce((sum,source)=>sum+source.delayMs,0)+' ms of source delays retained for explicit timing review.':'GIF delays are unavailable or zero; AIR review will offer explicit uniform timing only.') :'';}
+ document.getElementById(prefix+'GifNote').textContent=gif.length?(!eligible?'The separate GIF timing review needs one complete GIF batch. Paired AIR has its own review.':gif.every(source=>source.timingAvailable)?gif.length+' GIF frames; '+gif.reduce((sum,source)=>sum+source.delayMs,0)+' ms of source delays retained for explicit timing review.':'GIF delays are unavailable or zero; AIR review will offer explicit uniform timing only.') :'';}
 `; }
 module.exports={html,clientScript};

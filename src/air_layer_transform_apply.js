@@ -1,9 +1,72 @@
 'use strict';
 const path=require('path');
-const {parseAir}=require('./air_preview_model');
+const {client}=require('./air_layer_source_client');
+const {parseAir,updateFrameDirectives,frameElementRanges,applyActionPatches}=require('./air_preview_model');
 const {normalizePreviewLayers}=require('./preview_layers_model');
 const {sourceFingerprint}=require('./air_batch_scope');
 const GROUPS=Object.freeze({offset:['x','y'],time:['time'],flip:['flags'],blend:['blend'],scale:['scaleX','scaleY'],angle:['angle']});
+const MAX_ELEMENTS = require('./air_frame_property_batch').MAX_FRAMES;
+const INTERPOLATION = Object.freeze(['offset', 'blend', 'scale', 'angle']);
+const SCOPES = Object.freeze({following:'Current and following',current:'One element',matching:'All matching sprite elements',marked:'Marked source elements',range:'Source element range',all:'All source elements'});
+
+function overlayIndices(count, message, limit = 512, frames = []) {
+ const start = message.frameIndex, scope = message.scope || 'following';
+ if (!['following','current','matching','marked','range','all'].includes(scope)) throw Error('Choose a valid overlay source scope.');
+ if (!Number.isInteger(start) || start < 0 || start >= count) throw Error('Choose an existing starting overlay element.');
+ let indices;
+ if (scope === 'marked') {
+  const values = message.markedIndices;
+  if (!Array.isArray(values) || !values.length || values.length > limit || new Set(values).size !== values.length ||
+      values.some(index => !Number.isInteger(index) || index < 0 || index >= count)) throw Error('Mark distinct existing overlay elements (at most '+limit+').');
+  indices = values.slice().sort((a,b)=>a-b);
+ } else if (scope === 'matching') {
+  const seed = frames[start];
+  if (!seed || seed.group < 0 || seed.index < 0) throw Error('Choose an overlay element with a sprite to match.');
+  indices = [];
+  for (const [index, frame] of frames.entries()) {
+   if (frame.group !== seed.group || frame.index !== seed.index) continue;
+   indices.push(index);
+   if (indices.length > limit) throw Error('Review at most '+limit+' source elements at once.');
+  }
+ } else {
+  const first = scope === 'all' ? 0 : start;
+  const last = scope === 'current' ? start : scope === 'range' ? message.endFrameIndex : count-1;
+  if (!Number.isInteger(last) || last < first || last >= count) throw Error('Choose an ordered range of existing overlay elements.');
+  if (last-first+1 > limit) throw Error('Review at most '+limit+' source elements at once.');
+  indices = Array.from({length:last-first+1},(_,index)=>first+index);
+ }
+ return indices;
+}
+
+function reviewDirectives(text, action, indices, settings) {
+ const loop = settings?.loop || 'keep', interpolation = settings?.interpolation || {};
+ if (!['keep','set','clear'].includes(loop) || loop !== 'keep' && indices.length !== 1 ||
+     Object.entries(interpolation).some(([key,value])=>!INTERPOLATION.includes(key)||!['keep','on','off'].includes(value))) {
+  throw Error('Choose valid interpolation settings. LoopStart can be moved or cleared on one element at a time.');
+ }
+ if (loop === 'keep' && !Object.values(interpolation).some(value=>value!=='keep')) throw Error('Choose an interpolation or LoopStart change.');
+ const blocks = require('./air_preview_model').frameElementRanges(text, action.number).blocks;
+ let output = text;
+ const markerIndices = blocks.filter(block=>block.loopStart).map(block=>block.frameIndex);
+ // The existing writer makes an enabled marker unique. Refuse to normalize existing
+ // multiple markers when the only request was an interpolation edit.
+ if (loop === 'keep' && markerIndices.length > 1 && indices.some(index=>markerIndices.includes(index))) {
+  throw Error('This Action has multiple LoopStart markers. Review the exact loop marker before editing interpolation on it.');
+ }
+ for (const index of indices) {
+  const set = new Set(action.frames[index].interpolate || []);
+  for (const key of INTERPOLATION) {
+   if (interpolation[key] === 'on') set.add(key);
+   if (interpolation[key] === 'off') set.delete(key);
+  }
+  const keepMarker = loop === 'keep' && markerIndices.includes(index);
+  output = updateFrameDirectives(output,{action:action.number,frameIndex:index,loopStart:loop==='set'||keepMarker,interpolate:[...set]});
+ }
+ const before = markerIndices.map(index=>index+1);
+ const next = require('./air_preview_model').frameElementRanges(output, action.number).blocks
+  .filter(block=>block.loopStart).map(block=>block.frameIndex+1);
+ return {output,plans:[],directiveSummary:{loopBefore:before,loopAfter:next,interpolation}};
+}
 function layerTarget(state,message){
  const value=normalizePreviewLayers(state),layer=value.layers.find(item=>item.id===value.primary);
  if(value.selected.length!==1||value.selected[0]!==value.primary||!layer||layer.id==='base'||layer.id!==message.layerId||layer.source.kind!=='animation')throw Error('Select exactly one independent AIR animation layer before editing its source elements.');
@@ -14,37 +77,67 @@ function plan(text,state,message,services){
  const {value,layer}=layerTarget(state,message),fingerprint=sourceFingerprint(text);
  if(message.sourceFingerprint!==fingerprint)throw Error('The overlay AIR source changed. Reload the authored element values.');
  const actions=parseAir(text).filter(item=>item.number===Number(layer.source.action));if(actions.length!==1||actions[0].readOnly)throw Error('The overlay source Action is missing, duplicated, or read-only.');
- const action=actions[0],start=message.frameIndex;if(!Number.isInteger(start)||start<0||start>=action.frames.length)throw Error('Choose an existing starting overlay element.');
- const indices=action.frames.map((_,i)=>i).slice(start);if(indices.length>512)throw Error('Review at most 512 source elements at once.');
+ const action=actions[0],scope=message.scope||'following',indices=overlayIndices(action.frames.length,message,MAX_ELEMENTS,action.frames),start=indices[0];
  const expected=indices.map(i=>services.frameToken(fingerprint,action.number,i,action.frames[i]));
  if(!Array.isArray(message.batchTokens)||expected.length!==message.batchTokens.length||expected.some((token,i)=>token!==message.batchTokens[i]))throw Error('The overlay element authority is stale or belongs to another Action.');
- const names=GROUPS[message.propertyGroup],properties=message.properties;
- if(!names||!Array.isArray(properties)||properties.length!==names.length||properties.some((item,i)=>item?.property!==names[i]))throw Error('The overlay property group is invalid.');
- const mode=message.mode||'set',requests=properties.map(item=>({action:action.number,frameIndices:indices,property:item.property,mode,value:item.value})),review=services.reviewSequence(text,requests);
- return{...review,action:action.number,start,indices,layerId:layer.id,label:layer.label,sharedWithBase:action.number===Number(services.baseAction),otherLayers:value.layers.filter(item=>item.id!==layer.id&&item.source.kind==='animation'&&Number(item.source.action)===action.number).map(item=>item.label),sourceFingerprint:fingerprint};
+ let review;
+ if(message.propertyGroup==='directives') review=reviewDirectives(text,action,indices,message.directive);
+ else {
+  const names=GROUPS[message.propertyGroup],properties=message.properties;
+  if(!names||!Array.isArray(properties)||properties.length!==names.length||properties.some((item,i)=>item?.property!==names[i]))throw Error('The overlay property group is invalid.');
+  const mode=message.mode||'set',requests=properties.map(item=>({action:action.number,frameIndices:indices,property:item.property,mode,value:item.value}));
+  review=services.reviewSequence(text,requests);
+ }
+ const otherLayers=value.layers.filter(item=>item.id!==layer.id&&item.id!=='base'&&item.source.kind==='animation'&&Number(item.source.action)===action.number).map(item=>({id:item.id,label:item.label}));
+ return{...review,action:action.number,start,scope,indices,layerId:layer.id,label:layer.label,sharedWithBase:services.baseAction!=null&&action.number===Number(services.baseAction),otherLayers:otherLayers.map(item=>item.label),otherLayerIds:otherLayers.map(item=>item.id),sourceFingerprint:fingerprint};
+}
+function trimmedPatch(start, before, after) {
+ if(before===after)return null;
+ let first=0,lastBefore=before.length,lastAfter=after.length;
+ while(first<lastBefore&&first<lastAfter&&before[first]===after[first])first++;
+ while(lastBefore>first&&lastAfter>first&&before[lastBefore-1]===after[lastAfter-1]){lastBefore--;lastAfter--;}
+ return {start:start+first,end:start+lastBefore,text:after.slice(first,lastAfter)};
+}
+
+function overlaySourcePatches(before, after, action) {
+ const original=frameElementRanges(before,action), reviewed=frameElementRanges(after,action);
+ if(original.blocks.length!==reviewed.blocks.length)throw Error('The reviewed overlay changed the authored frame structure.');
+ const patches=original.blocks.map((block,index)=>trimmedPatch(block.start,block.text,reviewed.blocks[index].text)).filter(Boolean);
+ if(applyActionPatches(before,patches)===after)return patches;
+ // A directive can sit in a gap between recognized element blocks.
+ const fallback=trimmedPatch(original.range.start,original.range.text,reviewed.range.text);
+ if(fallback&&applyActionPatches(before,[fallback])===after)return [fallback];
+ throw Error('The reviewed overlay cannot be applied within its exact Action source range.');
 }
 async function handle(env){
- const {session,message,vscode}=env;if(session.sourceKind==='stage'||session.transfer)throw Error('Authored overlay edits require a standalone, writable AIR viewer.');
- const key=file=>path.resolve(String(file||'')).toLowerCase();if(key(message.airPath)!==key(session.airPath)||String(message.sffPath||'')!==String(session.sffPath||''))throw Error('The overlay asset binding changed.');
+ const {session,message,vscode}=env;if(session.sourceKind==='stage'||session.transfer||session.transferPinned||session.disposed||session.unavailable)throw Error('Authored overlay edits require a standalone, writable AIR viewer.');
+ const key=file=>{const resolved=path.resolve(String(file||''));return process.platform==='win32'?resolved.toLowerCase():resolved};
+ const owner=()=>JSON.stringify([session.sourceReturnContext||'',session.activeOwner?.defPath||'',session.bindingGeneration||0]);
+ const reviewedOwner=owner(),currentOwnerContext=session.sourceReturnContext||'';
+ if(key(message.airPath)!==key(session.airPath)||String(message.sffPath||'')!==String(session.sffPath||'')||
+    currentOwnerContext&&message.ownerContext!==currentOwnerContext)throw Error('The overlay asset or active owner binding changed.');
  const baseAction=session.selectedAction,baseFrame=session.selectedFrame,load=()=>env.loadLayers();
- const document=await vscode.workspace.openTextDocument(session.airPath),baseline=env.baseline(document),review=plan(baseline.text,load(),message,{frameToken:(fingerprint,action,index,frame)=>env.frameToken(session,fingerprint,action,index,frame),reviewSequence:env.reviewSequence,baseAction});
- const operation=String(message.mode||'set'),values=message.properties.map(item=>item.property+' = '+item.value).join(', '),detail=`File: ${session.airPath}\nLayer: ${review.label} (${review.layerId})\nSource Action ${review.action}, elements ${review.start+1}–${review.start+review.indices.length} (current and following).\nOperation: ${operation}; ${values}.\n\n${review.sharedWithBase?'This Action is also the base animation: its authored elements will change too.':'The base Action '+baseAction+' is not the target.'}${review.otherLayers.length?' Other overlays sharing this Action: '+review.otherLayers.join(', ')+'.':''}\n\nThis edits authored AIR fields. Whole-layer preview transforms remain separate and are not baked or reset. Opacity is authored through the blend field. Collision blocks and timing directives remain intact. One VS Code Undo restores the edit. Configured Auto Save applies.`;
- const answer=await vscode.window.showWarningMessage(`Apply to ${review.label}: Action ${review.action}, element ${review.start+1} and following?`,{modal:true,detail},'Apply Overlay Source Edit');if(answer!=='Apply Overlay Source Edit')return{status:'cancelled'};
- if(key(session.airPath)!==key(message.airPath)||session.selectedAction!==baseAction||session.selectedFrame!==baseFrame)throw Error('The owning viewer selection changed during review.');
- layerTarget(load(),message);const current=await vscode.workspace.openTextDocument(session.airPath);env.requireBaseline(current,baseline);
- const applied=await env.replace(session,review.output,{document:current,...baseline});await env.finish(session,applied,{action:baseAction,frameIndex:baseFrame,status:`Updated overlay ${review.label}, Action ${review.action}, from element ${review.start+1}. Base selection preserved; VS Code Undo is available.`});return{status:'applied',action:review.action,start:review.start};
+ const services={frameToken:(fingerprint,action,index,frame)=>env.frameToken(session,fingerprint,action,index,frame),reviewSequence:env.reviewSequence,baseAction};
+ const document=await vscode.workspace.openTextDocument(session.airPath),baseline=env.baseline(document),review=plan(baseline.text,load(),message,services);
+ const indices=review.indices,positions=indices.length<12?indices.map(i=>i+1).join(', '):indices.slice(0,10).map(i=>i+1).join(', ')+', …';
+ const operation=review.directiveSummary
+    ? 'Interpolation: '+Object.entries(review.directiveSummary.interpolation).filter(([,value])=>value!=='keep').map(([kind,value])=>kind+' '+value).join(', ') +
+      '\nLoopStart elements: '+(review.directiveSummary.loopBefore.join(', ')||'none')+' → '+(review.directiveSummary.loopAfter.join(', ')||'none')+'.\n'+
+      'Interpolation targets the selected element from the preceding element. The last element targets LoopStart (or element 1). A held element does not advance.'
+    : 'Operation: '+String(message.mode||'set')+' · '+message.properties.map(item=>item.property+' = '+item.value).join(', ')+'.';
+ const detail=`File: ${session.airPath}\nLayer: ${review.label} (${review.layerId})\nSource Action ${review.action} · ${SCOPES[review.scope]} · ${indices.length} element(s): ${positions}.\n${operation}\n\n${review.sharedWithBase?'The selected base animation shares this source Action.':''}${review.otherLayers.length?' Other overlays sharing this Action: '+review.otherLayers.join(', ')+'.':''}\n\nThis edits authored AIR source and preserves whole-layer preview transforms and collision blocks. Generated controllers are not regenerated. One VS Code Undo restores the edit. Configured Auto Save applies.`;
+ const answer=await vscode.window.showWarningMessage(`Apply to ${review.label}: Action ${review.action}, ${indices.length} element(s)?`,{modal:true,detail},'Apply Overlay Source Edit');if(answer!=='Apply Overlay Source Edit')return{status:'cancelled'};
+ const current=await vscode.workspace.openTextDocument(session.airPath);
+ if(session.disposed||session.unavailable||session.transferPinned||key(session.airPath)!==key(message.airPath)||
+    String(session.sffPath||'')!==String(message.sffPath||'')||owner()!==reviewedOwner||session.selectedAction!==baseAction||session.selectedFrame!==baseFrame)throw Error('The active owner or viewer selection changed during review.');
+ env.requireBaseline(current,baseline);
+ const {value:fresh,layer:freshLayer}=layerTarget(load(),message);
+ if (freshLayer.label!==review.label) throw Error('The selected layer changed during review.');
+ const otherLayers=fresh.layers.filter(item=>item.id!==review.layerId&&item.id!=='base'&&item.source.kind==='animation'&&Number(item.source.action)===review.action);
+ if(JSON.stringify(otherLayers.map(item=>[item.id,item.label]))!==JSON.stringify(review.otherLayerIds.map((id,index)=>[id,review.otherLayers[index]])))throw Error('Overlays sharing this source Action changed. Review the updated layers.');
+ const patches=overlaySourcePatches(baseline.text,review.output,review.action);
+ const applied=await env.replace(session,review.output,{document:current,...baseline,patches});await env.finish(session,applied,{action:baseAction,frameIndex:baseFrame,status:`Updated ${indices.length} element(s) in overlay ${review.label}, Action ${review.action}. VS Code Undo is available.`});return{status:'applied',action:review.action,start:review.start};
 }
-function install(page){return page.replace('</style>',`.overlay-source-editor{margin-top:8px;padding:5px;border:1px solid var(--vscode-panel-border)}.overlay-source-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.overlay-source-fields label{min-width:0;display:flex;flex-direction:column}.overlay-source-editor input,.overlay-source-editor select{width:100%;min-width:0;box-sizing:border-box}.overlay-source-editor>button{width:100%;height:auto;white-space:normal;padding:5px}.overlay-source-target{overflow-wrap:anywhere;font-size:11px}</style>`).replace('</script></body>',`(${client.toString()})({model:()=>model,post:message=>vscode.postMessage(message)});</script></body>`);}
-function client(api){
- const panel=document.getElementById('layerPanel');if(typeof HTMLElement==='undefined'||!(panel instanceof HTMLElement)||typeof panel.append!=='function')return;
- const details=document.createElement('details');details.className='overlay-source-editor';details.innerHTML='<summary>Edit this layer’s AIR elements…</summary><p class="overlay-source-target" role="status"></p><div class="overlay-source-fields"><label>Start element<input data-overlay-start type="number" min="1" step="1"></label><label>Property<select data-overlay-property><option value="offset">X / Y offset</option><option value="time">Time</option><option value="flip">Flip</option><option value="blend">Transparency / blend</option><option value="scale">X / Y scale</option><option value="angle">Angle</option></select></label></div><div class="overlay-source-fields" data-overlay-values></div><label>Operation<select data-overlay-mode></select></label><button data-overlay-review>Review current + following…</button><p class="muted">Edits the named source Action. Whole-layer preview transforms stay separate.</p>';panel.append(details);
- const status=details.querySelector('[role="status"]'),start=details.querySelector('[data-overlay-start]'),property=details.querySelector('[data-overlay-property]'),values=details.querySelector('[data-overlay-values]'),mode=details.querySelector('[data-overlay-mode]'),review=details.querySelector('[data-overlay-review]');let loaded='',targetAction=null;
- const specs={offset:[['X offset','x'],['Y offset','y']],time:[['Time (ticks)','time']],flip:[['Flip (H, V, HV)','flags']],blend:[['Blend (A, S, AS128D128…)','blend']],scale:[['X scale','scaleX'],['Y scale','scaleY']],angle:[['Angle','angle']]};
- function target(){const snapshot=globalThis.ikemenPreviewLayers?.authoredTarget?.(),state=snapshot?.state,layer=state?.layers.find(item=>item.id===state.primary),model=api.model(),matches=model.actions.filter(item=>item.number===Number(layer?.source?.action)),action=matches[0];let reason='';if(model.sourceKind==='stage'||model.transfer)reason='Open a standalone writable AIR viewer to edit authored source elements.';else if(!state||state.selected.length!==1||state.selected[0]!==state.primary)reason='Select one animation layer; multiple layers have no unambiguous source target.';else if(!layer||layer.id==='base'||layer.source.kind!=='animation')reason='Select an independent AIR animation layer. Base, sprite, and bank layers have no independent animation source.';else if(matches.length!==1||!action?.frames.length||action.readOnly)reason='This layer source Action is missing, duplicated, empty, or read-only.';return{snapshot,layer,action,reason}}
- function fill(){const t=target();if(t.reason)return;const frame=t.action.frames[Math.max(0,Math.min(t.action.frames.length-1,Number(start.value)-1))];values.textContent='';mode.textContent='';for(const operation of ['set',...(['offset','time','angle'].includes(property.value)?['add']:property.value==='scale'?['multiply']:[])])mode.append(new Option(({set:'Set shown values',add:'Add shown values',multiply:'Multiply by shown values'})[operation],operation));for(const[label,key]of specs[property.value]){const wrap=document.createElement('label'),input=document.createElement('input');wrap.textContent=label;input.dataset.property=key;input.setAttribute('aria-label','Overlay source '+label);input.type=['flags','blend'].includes(key)?'text':'number';input.step=['x','y','time'].includes(key)?'1':'any';input.value=key==='time'?frame.rawTime:frame[key]??(key.startsWith('scale')?1:'');wrap.append(input);values.append(wrap)}}
- function sync(force=false){const t=target(),signature=t.reason||[t.layer.id,t.action.number,api.model().sourceFingerprint].join(':');review.disabled=Boolean(t.reason);review.title=t.reason||'Review authored Action '+t.action.number+' from the chosen starting element';start.disabled=property.disabled=mode.disabled=Boolean(t.reason);if(t.reason){status.textContent=t.reason;loaded=signature;return}targetAction=t.action;status.textContent=t.layer.label+' · Action '+t.action.number+' · current and following from element '+(start.value||1)+' · '+api.model().airPath;if(force||signature!==loaded){loaded=signature;start.max=t.action.frames.length;start.value=Math.max(1,Math.min(t.action.frames.length,(t.snapshot.frameIndex||0)+1));fill()}}
- property.onchange=fill;start.onchange=()=>{fill();sync()};details.addEventListener('toggle',()=>{if(details.open)sync()});new MutationObserver(()=>sync()).observe(document.getElementById('previewLayerRows')||panel,{childList:true,subtree:true});window.addEventListener('message',event=>{if(event.data?.type==='model')sync(true);else if(event.data?.type==='error'&&event.data.operation==='applyOverlaySourceProperties')status.textContent=event.data.message||'The overlay source edit was not applied.'});
- review.onclick=()=>{const t=target(),index=Number(start.value)-1;if(t.reason||!Number.isInteger(index)||index<0||index>=t.action.frames.length){status.textContent=t.reason||'Choose an existing starting element.';return}const properties=[...values.querySelectorAll('input[data-property]')].map(input=>({property:input.dataset.property,value:input.value}));api.post({type:'applyOverlaySourceProperties',airPath:api.model().airPath,sffPath:api.model().sffPath||'',layerId:t.layer.id,action:t.action.number,frameIndex:index,sourceFingerprint:api.model().sourceFingerprint,batchTokens:t.action.frames.slice(index).map(frame=>frame.batchToken),propertyGroup:property.value,properties,mode:mode.value})};sync();
-}
-module.exports={GROUPS,layerTarget,plan,handle,install};
+function install(page){return page.replace('</style>',`.overlay-source-editor{margin-top:8px;padding:5px;border:1px solid var(--vscode-panel-border)}.overlay-source-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.overlay-source-fields label{min-width:0;display:flex;flex-direction:column}.overlay-source-fields label[hidden]{display:none}.overlay-source-editor input,.overlay-source-editor select{width:100%;min-width:0;box-sizing:border-box}.overlay-source-editor>button{width:100%;height:auto;white-space:normal;padding:5px}.overlay-source-target{overflow-wrap:anywhere;font-size:11px}</style>`).replace('</script></body>',`(${client.toString()})({model:()=>model,post:message=>vscode.postMessage(message)},${overlayIndices.toString()});</script></body>`);}
+module.exports={GROUPS,layerTarget,overlayIndices,plan,overlaySourcePatches,handle,install};
 

@@ -55,11 +55,20 @@ async function reviewFrames(window, options) {
   }
 }
 
+function authoredAirActions(airText) {
+  const actions=parseAir(airText.replace(/^\uFEFF/, ' ').replace(/\r(?!\n)/g, '\n'));
+  const counts=new Map();
+  for (const action of actions) counts.set(action.number,(counts.get(action.number)||0)+1);
+  const authored=actions.filter(action=>counts.get(action.number)===1 && !action.readOnly &&
+    action.copyAction===undefined && !action.frames.some(frame=>frame.rawTime===-1));
+  return { counts,authored };
+}
+
 function connectedAirTargets(sffPath, api, ownerDefs) {
   const { airSources } = require('./sff_assigned_air');
   const resolved = airSources(sffPath, { api, ownerDefs });
-  if (resolved.files.length || !resolved.reason?.startsWith('Multiple character DEFs')) return resolved;
-  const candidates = ownerDefs?.length ? ownerDefs : require('./viewer_navigation').associatedDefs(sffPath);
+  if (resolved.files.length || !resolved.ambiguous) return resolved;
+  const candidates = resolved.owners;
   const files = [...new Set(candidates)].flatMap(ownerDef => airSources(sffPath, { api, ownerDefs: [ownerDef] }).files);
   return { ...resolved, files: files.map(file => ({ ...file, label: `${path.basename(file.ownerDef)} → ${file.label}` })) };
 }
@@ -74,11 +83,7 @@ async function reviewIntakeAir(api, { sffPath, ready, ownerDefs, targets, source
   });
   if (!target) return null;
   const { text: airText, encoding, snapshot } = readAirTarget(target.value.filename, api);
-  const actions = parseAir(airText.replace(/^\uFEFF/, ' ').replace(/\r(?!\n)/g, '\n'));
-  const counts = new Map();
-  for (const action of actions) counts.set(action.number, (counts.get(action.number) || 0) + 1);
-  const authored = actions.filter(action => counts.get(action.number) === 1 && !action.readOnly &&
-    action.copyAction === undefined && !action.frames.some(frame => frame.rawTime === -1));
+  const { counts, authored }=authoredAirActions(airText);
   const mode = await window.showQuickPick([
     choice('Create a new AIR action', 'new'),
     ...(authored.length ? [choice('Append to an existing AIR action', 'append')] : [])
@@ -161,4 +166,4 @@ async function reviewIntakeAir(api, { sffPath, ready, ownerDefs, targets, source
   return reviewFrames(window, options);
 }
 
-module.exports = { reviewIntakeAir };
+module.exports = { reviewIntakeAir, connectedAirTargets, authoredAirActions };

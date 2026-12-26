@@ -3,8 +3,11 @@
 const crypto = require('crypto');
 const { decodePng } = require('./palette_index_organizer_model');
 
-function renderedPixelHash(png) {
-  const decoded = decodePng(png), rgba = Buffer.from(decoded.rgba);
+function renderedPixelHash(png, options = {}) {
+  const decoded = decodePng(png, options), rgba = Buffer.from(decoded.rgba);
+  if (options.expectedWidth !== undefined && (decoded.width !== options.expectedWidth || decoded.height !== options.expectedHeight)) {
+    throw Error('The rendered PNG dimensions differ from the resolved sprite.');
+  }
   for (let at = 0; at < rgba.length; at += 4) if (rgba[at + 3] === 0) rgba.fill(0, at, at + 3);
   const dimensions = Buffer.allocUnsafe(8); dimensions.writeUInt32LE(decoded.width, 0); dimensions.writeUInt32LE(decoded.height, 4);
   return crypto.createHash('sha256').update(dimensions).update(rgba).digest('hex');

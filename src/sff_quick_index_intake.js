@@ -184,6 +184,13 @@ function createQuickIndexReview(resolve) {
         throw Error('Unknown Quick Index review request.');
       } catch (error) { return { ...reply, error: error.message }; }
     },
+    // The reviewed result of one image, or why there is none.
+    thumbnail(id, reviewToken) {
+      const staged = retained?.staged, position = staged && staged.state.token === reviewToken ? staged.state.items.findIndex(item => item.id === id) : -2;
+      if (position === -2) return { note: 'No result yet. Review the shared palette above first.' };
+      if (position < 0) return { note: 'Already indexed. This image keeps its own palette.', same: true };
+      return { result: staged.thumbnails([position])[0].image, note: 'Shared Quick Index palette, as reviewed above.' };
+    },
     openWorkshop(message) {
       const { admission, options } = resolve(message), staged = stageQuickIndex(admission, options);
       if (!staged.state.canApply || staged.state.token !== retained?.staged.state.token ||

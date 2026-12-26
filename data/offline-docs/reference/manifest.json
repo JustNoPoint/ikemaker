@@ -690,5 +690,24 @@
       "error": "HTTP Error 403: Forbidden",
       "localReplacement": "mugen/mugen.html"
     }
+  ],
+  "additions": [
+    {
+      "file": "nightly-691cddf.html",
+      "title": "Stable 1.0.0 and Nightly 691cddf",
+      "author": "IKEMaker",
+      "addedAt": "2026-12-25",
+      "engineCommit": "691cddf58f170934fa058f0ee5d9dc6b5fdc5789",
+      "stableCommit": "81c6da71d689625e20db79586815b695da00dd6d",
+      "notesIn": [
+        "wiki/State-controllers-(new).html",
+        "wiki/State-controllers-(changed).html",
+        "wiki/Triggers-(new).html",
+        "wiki/Lua.html",
+        "wiki/Screenpack-features.html",
+        "merged/sctrl.html",
+        "merged/triggers.html"
+      ]
+    }
   ]
 }

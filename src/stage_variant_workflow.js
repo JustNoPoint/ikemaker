@@ -5,7 +5,6 @@ async function runStageVariantWorkflow(owner,env){
  if(owner.busy)return false;if(!env.capture||!env.assertCurrent||!env.read||!env.previewCandidate||!env.clearCandidate||!env.applyVariant)throw Error('Stage variant Canvas/transaction services are unavailable.');
  owner.busy++;let candidate;const api=env.api,notices=require('./stage_terminal_notices').createStageNotices({info:m=>api.window.showInformationMessage(m),error:m=>api.window.showErrorMessage(m)});
  try{
-  if((env.interfaceMode||(()=>require('./interface_mode').current()))()==='player')throw Error('Switch to authoring mode to create a round variant.');
   const authority=env.capture();if(!authority)return false;const text=env.read(),sourceHash=hash(text),diskHash=(env.diskHash||(()=>hash(fs.readFileSync(owner.filename))))(),selection=JSON.stringify(owner.selectedIndices||[owner.selected]),starts=JSON.stringify(owner.previewStarts||owner.payload.model.backgrounds.map(x=>x.start));
   if(sourceHash!==owner.payload.sourceHash||owner.payload.sourceDiskHash&&owner.payload.sourceDiskHash!==diskHash)throw Error('Stage source changed; refresh before copying its calibration.');
   if(owner.previewStarts?.some((start,i)=>start.some((n,j)=>n!==owner.payload.model.backgrounds[i].start[j])))throw Error('Apply or discard position drafts before copying the calibrated Stage.');

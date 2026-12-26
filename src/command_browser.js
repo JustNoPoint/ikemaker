@@ -87,20 +87,25 @@ async function openBrowser(api, owner, seed, commands, select, entries = [], pic
     record = {panel,readiness:require('./companion_browser_lifecycle').createBrowserReadinessController()};
     const width=companion.createMinimumWidthController(panel,api.commands,undefined,{floatingOnly:true,storage,preferenceKey:'ikemaker.companionBrowserWidth.v3.commands',resizeNative:resizeActiveAuxiliaryWindowBy});
     record.float=async()=>{
-      panel.reveal(panel.viewColumn,false);
-      if(!panel.active) return;
+      const {focusBrowser,focusedBrowser}=require('./companion_browser_lifecycle');
+      const type='ikemenCommandBrowser',current=()=>panels.get(owner)===record && record.panel===panel;
+      if(!await focusBrowser(api,panel,type,current)||!current()||!focusedBrowser(api,panel,type)) return;
       if(record.floating){
-        await api.commands.executeCommand('workbench.action.restoreEditorsToMainWindow');
+        await width.beforeReturn();
+        try {
+          if(!current()||!focusedBrowser(api,panel,type))return;
+          if(await api.commands.executeCommand('workbench.action.restoreEditorsToMainWindow')===false||!current())return;
+        } finally { width.resumeFloating(); }
         record.floating=false;
         width.endFloating();
         await panel.webview.postMessage({type:'commandBrowserFloating',value:false});
         return;
       }
-      await api.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+      if(await api.commands.executeCommand('workbench.action.moveEditorToNewWindow')===false||!current())return;
       record.floating=true;
       record.readiness.arm();
       record.panel.webview.html=browserHtml(record.commands,record.entries,record.guide.html)+'<!-- detached '+record.readiness.generation()+' -->';
-      if(!await record.readiness.wait())return;
+      if(!await record.readiness.wait()||!current()||!focusedBrowser(api,panel,type))return;
       width.beginOpening();
       await width.request();
       await panel.webview.postMessage({type:'commandBrowserFloating',value:true});

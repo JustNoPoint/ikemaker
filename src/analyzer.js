@@ -3,6 +3,7 @@
 const { classifyRuntimeValue, classifyArguments, summarizeRuntimeValue, summarizeArguments } = require('./runtime_value_kind');
 const { parseStateSource } = require('./state_transfer_model');
 const { enabledCapabilityIds, entryAvailable } = require('./catalog_capability_filter');
+const { undecided } = require('./coding_knowledge');
 const {triggerByName:TRIGGER_BY_NAME, controllerByName:CONTROLLER_BY_NAME} = require('./live_coding_catalog');
 function controllerContract(name){const catalog=CONTROLLER_BY_NAME.get(String(name||'').toLowerCase());return catalog?{name:catalog.name,signature:catalog.name,documentation:catalog.description||'',catalogMatch:true,metadata:{status:catalog.status||'documented','option count':String((catalog.params||[]).length),visibilityCapabilityId:catalog.capabilityId||''}}:{name:String(name||''),signature:String(name||''),documentation:'',catalogMatch:false,metadata:{status:'not in bundled catalog','option count':'unknown',visibilityCapabilityId:''}};}
 
@@ -122,7 +123,7 @@ function usesPrefix(name, prefixes) {
   return prefixes.some((prefix) => name.startsWith(prefix));
 }
 
-function boundedObservation(value,maximum=512){const source=String(value??'').trim();if(Buffer.byteLength(source,'utf8')<=maximum)return source;let result='';for(const character of source){if(Buffer.byteLength(`${result}${character}…`,'utf8')>maximum)break;result+=character;}return `${result}…`;}
+function boundedObservation(value,maximum=512){const source=String(value??'').trim();if(Buffer.byteLength(source,'utf8')<=maximum)return source;let result='';for(const character of source){if(Buffer.byteLength(`${result}${character}â€¦`,'utf8')>maximum)break;result+=character;}return `${result}â€¦`;}
 
 function runtimeOwnerBefore(line,index){
   const before=String(line||'').slice(0,index),args='\\((?:[^()]|\\([^()]*\\))*\\)',match=new RegExp(`(?:^|[^A-Za-z0-9_])((?:root|parent|partner(?:\\s*${args})?|p2|stateOwner|target(?:\\s*${args})?|helper(?:\\s*${args})?|enemy(?:Near)?(?:\\s*${args})?|(?:player(?:ID|Index)?|helperIndex)\\s*${args}))\\s*,\\s*$`,'i').exec(before);
@@ -199,6 +200,9 @@ function nightlyBareFlagIssues(lines, capabilities) {
 }
 
 function nightlyStringMapAddIssues(records, capabilities) {
+  // The previous value is runtime state. A different write somewhere in the file
+  // does not establish the type at this instruction.
+  if (require('./released_string_catalog').eligible(capabilities)) return [];
   if (!capabilities || !enabledCapabilityIds(capabilities).has('zss.runtime-strings')) return [];
   const identity = record => record.mapSlot === null ? null :
     `${String(record.runtimeOwner || 'self').toLowerCase()}\0${String(record.name).toLowerCase()}\0${record.mapSlot ?? 0}`;
@@ -475,17 +479,17 @@ function capabilityCatalogIssues(lines, capabilities) {
     const raw = String(lines[line] || ''), structure = withoutStrings(withoutComment(raw));
     for (const match of structure.matchAll(/\b([A-Za-z_][A-Za-z0-9_.]*)\b/g)) {
       const catalog = TRIGGER_BY_NAME.get(match[1].toLowerCase()), before = structure.slice(0, match.index), after = structure.slice(match.index + match[0].length);
-      if (!catalog || entryAvailable(catalog,capabilities) || /\b(?:call|Function)\s*$/i.test(before) || /^\s*\(/.test(after)) continue;
-      findings.push(issue(line, match.index, match[0].length, 'error', 'unsupported-engine-capability', `${catalog.name} requires the unavailable ${catalog.capabilityId || 'Nightly'} engine capability for this project target.`, 'Review the exact project engine target, or replace this trigger deliberately. IKEMaker will not rewrite source or switch engines automatically.'));
+      if (!catalog || catalog.releasedExtras === 'speech' || entryAvailable(catalog,capabilities) || undecided(catalog,capabilities) || /\b(?:call|Function)\s*$/i.test(before) || /^\s*\(/.test(after)) continue;
+      findings.push(issue(line, match.index, match[0].length, 'error', 'unsupported-engine-capability', catalog.upstreamDiscovered ? `${catalog.name} is not in the engine build selected for this project.` : `${catalog.name} requires the unavailable ${catalog.capabilityId || 'Nightly'} engine capability for this project target.`, 'Review the exact project engine target, or replace this trigger deliberately. IKEMaker will not rewrite source or switch engines automatically.'));
     }
     if (!active) {
       const headers = [...structure.matchAll(/\b([A-Za-z_][A-Za-z0-9_.]*)\s*\{/g)];
       for (const header of headers) {
         const catalog = CONTROLLER_BY_NAME.get(header[1].toLowerCase());
-        if (!catalog || (entryAvailable(catalog,capabilities) && !catalog.removedParams && !(catalog.params || []).some(parameter => parameter.capabilityId))) continue;
+        if (!catalog || undecided(catalog,capabilities) || (entryAvailable(catalog,capabilities) && !catalog.removedParams && !(catalog.params || []).some(parameter => parameter.capabilityId))) continue;
         active = { catalog, start: header.index, startLine: line };
         depth = 0;
-        if (!entryAvailable(catalog,capabilities)) findings.push(issue(line, header.index, header[1].length, 'error', 'unsupported-engine-capability', `${catalog.name} requires the unavailable ${catalog.capabilityId || 'Nightly'} engine capability for this project target.`, 'Review the exact project engine target, or replace this controller deliberately. IKEMaker will not remove the controller, rewrite source, or switch engines automatically.'));
+        if (!entryAvailable(catalog,capabilities)) findings.push(issue(line, header.index, header[1].length, 'error', 'unsupported-engine-capability', catalog.upstreamDiscovered ? `${catalog.name} is not in the engine build selected for this project.` : `${catalog.name} requires the unavailable ${catalog.capabilityId || 'Nightly'} engine capability for this project target.`, 'Review the exact project engine target, or replace this controller deliberately. IKEMaker will not remove the controller, rewrite source, or switch engines automatically.'));
         break;
       }
     }
@@ -571,6 +575,17 @@ function analyzeZss(text, options = {}) {
 
   for (const syntax of records.functionSyntaxErrors || []) issues.push(issue(syntax.line, syntax.start, syntax.length, 'error', 'invalid-function-header', syntax.message, 'Use [Function Name(arg1, arg2) result1, result2]. Arguments and returns are untyped variable names; current IKEMEN does not support type annotations or default parameter values.'));
   const functionDeclarations=new Map();for(const record of records.functions||[]){const key=record.name.toLowerCase();if(!functionDeclarations.has(key))functionDeclarations.set(key,[]);functionDeclarations.get(key).push(record);}for(const declarations of functionDeclarations.values())if(declarations.length>1)for(const record of declarations.slice(1))issues.push(issue(record.line,record.start,record.name.length,'error','duplicate-function-declaration',`Function ${record.name} is declared more than once in this source. IKEMEN keeps the first loaded declaration.`,'Remove or rename the duplicate. IKEMaker will not guess which body you intended to call.'));
+  for (const call of records.calls) {
+    const report = (severity,code,message) => issues.push(issue(call.line,call.start,call.name.length,severity,code,message));
+    if (call.invalidInline) report('error','inline-function-call','Use call as a statement or assign its complete result. A call cannot be nested in an expression.');
+    else if (call.invalidTargets) report('error','invalid-call-destination','Assign returns to Var, FVar, SysVar, SysFVar or Map destinations, including supported redirects.');
+    else if (call.direct && options.capabilities?.target && !require('./released_string_catalog').eligible(options.capabilities)) {
+      const stable = options.capabilities.target.channel === 'stable';
+      report(stable ? 'error' : 'information','direct-call-version', stable ?
+        'Stable 1.0.0 does not support direct return assignment. Capture returns with let first.' :
+        'Direct return assignment requires a supporting Nightly. This target has not been verified.');
+    }
+  }
   issues.push(...nightlyStringCompatibilityIssues(records, options.capabilities));
   issues.push(...nightlyBareFlagIssues(lines, options.capabilities));
   issues.push(...nightlyStringMapAddIssues(records, options.capabilities));
@@ -595,7 +610,7 @@ function analyzeZss(text, options = {}) {
     const documented=Object.keys(record.parameterDocs||{}),authored=(record.params||[]).map(value=>String(value).replace(/\s*=.*$/,'').trim()).filter(Boolean);
     if(!documented.length)continue;
     const missing=authored.filter(value=>!documented.includes(value)),removed=documented.filter(value=>!authored.includes(value));
-    if(missing.length||removed.length)issues.push(issue(record.line,record.start,record.name.length,'information','stale-function-comment',`Function comment parameters do not match ${record.name}${record.signature}.`,`Run Comment Assistance → Update Comment for Function Signature. Missing: ${missing.join(', ')||'none'}; no longer in signature: ${removed.join(', ')||'none'}. IKEMaker will not rewrite the comment automatically.`));
+    if(missing.length||removed.length)issues.push(issue(record.line,record.start,record.name.length,'information','stale-function-comment',`Function comment parameters do not match ${record.name}${record.signature}.`,`Run Comment Assistance â†’ Update Comment for Function Signature. Missing: ${missing.join(', ')||'none'}; no longer in signature: ${removed.join(', ')||'none'}. IKEMaker will not rewrite the comment automatically.`));
   }
   for(const record of records.locals.filter(value=>!value.declaration&&value.metadata?.declared==='false'))issues.push(issue(record.line,record.start,record.name.length+(record.sigil?1:0),'information','unresolved-scoped-name',`No exact parameter or earlier let declaration for $${record.name} was found in ${record.metadata.scope}.`,'Review the spelling and declaration order in this exact scope. Equal names in other functions or StateDefs are separate scopes; IKEMaker will not link or create one automatically.'));
 
@@ -739,9 +754,63 @@ function topLevelArguments(source) {
   return values;
 }
 
+function directTargets(line, callStart) {
+  if (typeof line !== "string" || !(callStart > 0) || callStart >= line.length) return null;
+  const masked = withoutStrings(line);
+  // ":=" must immediately precede the call keyword (plain whitespace only).
+  let i = callStart - 1;
+  while (i >= 0 && /\s/.test(line[i])) i--;
+  if (i < 1 || masked[i] !== "=" || masked[i - 1] !== ":") return null;
+  const assignEnd = i - 1; // index of ':'
+  // LHS begins after the last ';' or brace outside strings.
+  let stmtStart = 0;
+  for (let k = assignEnd; k >= 0; k--) {
+    const c = masked[k];
+    if (c === ";" || c === "{" || c === "}") { stmtStart = k + 1; break; }
+  }
+  const lhs = line.slice(stmtStart, assignEnd);
+  const invalid = { valid: false, targets: [] };
+  const pieces = topLevelArguments(lhs), targets = [];
+  const {completeRedirectToken} = require('./collision_query_reference_authority');
+  let cursor = 0, groupStart = -1, ordinal = 0;
+  for (const piece of pieces) {
+    if (!piece) return invalid; // empty segment (leading/double/trailing comma)
+    // Pieces are trimmed substrings of lhs in order; a forward cursor keeps
+    // repeated names aligned with their true offsets.
+    const idx = lhs.indexOf(piece, cursor);
+    if (idx < 0) return invalid;
+    const start = stmtStart + idx;
+    const end = start + piece.length;
+    cursor = idx + piece.length;
+    const m = /^(var|fvar|sysvar|sysfvar|map)\s*\(/i.exec(piece);
+    if (m) {
+      // Terminal target: name + (...) only; closing paren must end the piece.
+      const token = balancedNamedCalls(withoutStrings(piece), [m[1]])[0];
+      if (!token || token.close !== piece.length - 1 || !piece.slice(token.open+1,token.close).trim()) return invalid;
+      const tStart = groupStart >= 0 ? groupStart : start;
+      targets.push({
+        text: line.slice(tStart, end),
+        start: tStart,
+        end: end,
+        operandStart: start,
+        kind: m[1].toLowerCase(),
+        ordinal: ordinal++
+      });
+      groupStart = -1;
+    } else if (completeRedirectToken(piece)) {
+      if (groupStart < 0) groupStart = start;
+    } else {
+      return invalid; // arbitrary expression prefix / unknown piece
+    }
+  }
+  if (groupStart >= 0 || targets.length === 0) return invalid; // dangling redirects / no target
+  return { valid: true, targets: targets };
+}
+
 function callRecords(line) {
+  const masked = withoutStrings(line);
   const records = [], pattern = /\bcall\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(/gi;
-  for (let match = pattern.exec(line); match; match = pattern.exec(line)) {
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
     const open = match.index + match[0].lastIndexOf('('); let close = -1, depth = 1, quote = '';
     for (let index = open + 1; index < line.length; index += 1) {
       const character = line[index];
@@ -752,10 +821,64 @@ function callRecords(line) {
     }
     if (close < 0) continue;
     const args = topLevelArguments(line.slice(open + 1, close));
-    records.push({ name: match[1], start: match.index + match[0].indexOf(match[1]), arity: args.length, args });
+    const assignment = directTargets(line, match.index);
+    const start = match.index + match[0].lastIndexOf(match[1]);
+    const before = masked.slice(0,match.index).split(/[;{}]/).pop().trim();
+    const illegalContext = (!assignment && before && !/^let\s+[\w\s,]+\s*=$/i.test(before))
+      || !/^\s*(?:[;}]|$)/.test(masked.slice(close+1));
+    records.push({ name: match[1], start, end:start+match[1].length, arity: args.length, args,
+      ...(assignment ? { direct:true, targets:assignment.targets, invalidTargets:!assignment.valid } : {}),
+      ...(illegalContext ? { invalidInline:true } : {}) });
     pattern.lastIndex = close + 1;
   }
   return records;
+}
+
+
+// Join only the statement around a call, keeping physical line and column coordinates.
+// Use the same statement rules for incomplete names as for finished calls.
+// The prefix ends at the keyword, so later lines cannot affect the answer.
+function permitsCallPrefix(source, offset) {
+  const lines = source.slice(0, offset).split(/\r?\n/);
+  const line = lines.length - 1, start = lines[line].length + 5;
+  const probe = '__zssCompletionProbe__';
+  lines[line] += 'call ' + probe + '();';
+  return (callSites(lines).calls.get(line) || []).some(record =>
+    record.start === start && record.name === probe &&
+    !record.invalidInline && !record.invalidTargets);
+}
+
+function callSites(lines) {
+  const calls = new Map(), writes = new Map();
+  if (!lines.some(line=>/\bcall\b/i.test(line))) return {calls,writes};
+  const cleaned=lines.map(withoutComment), offsets=[];
+  let size=0;
+  for(const row of cleaned){ offsets.push(size);size+=row.length+1; }
+  const text=cleaned.join('\n'), mask=withoutStrings(text);
+  const loc=offset=>{
+    let lo=0,hi=offsets.length;
+    while(lo+1<hi){const mid=(lo+hi)>>1;if(offsets[mid]<=offset)lo=mid;else hi=mid;}
+    return {line:lo,start:offset-offsets[lo]};
+  };
+  let from=0;
+  for(const end of mask.matchAll(/[;{}]|^[ \t]*\[(?:statedef|function)\b[^\]]*\]|$/gim)){
+    if(!end[0] && end.index!==mask.length)continue;
+    const segment=text.slice(from,end.index);
+    if(/\bcall\b/i.test(segment))for(const record of callRecords(segment)){
+      const pos=loc(from+record.start);
+      if(record.targets)record.targets=record.targets.map(t=>{
+        const operand=loc(from+t.operandStart), first=loc(from+t.start), last=loc(from+t.end);
+        const target={...t,...first,endLine:last.line,end:last.start,operandLine:operand.line,operandStart:operand.start,
+          runtimeOwner:runtimeOwnerBefore(segment,t.operandStart)};
+        if(!record.invalidInline)writes.set(operand.line+':'+operand.start,target);
+        return target;
+      });
+      if(!calls.has(pos.line))calls.set(pos.line,[]);
+      calls.get(pos.line).push({...record,...pos,end:pos.start+record.name.length});
+    }
+    from=end.index+end[0].length;
+  }
+  return {calls,writes};
 }
 
 function balancedNamedCalls(source,names){
@@ -785,7 +908,7 @@ function runtimeStringTriggerObservation(line, name, start) {
 function adjacentDocumentation(lines,line,{parameters=false,commentMarker='#'}={}){
   const marker=String(commentMarker||'#').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),comment=new RegExp(`^\\s*${marker}\\s?(.*)$`);
   const block=[];for(let index=line-1;index>=0&&block.length<16;index-=1){const match=comment.exec(lines[index]||'');if(!match)break;block.unshift(match[1].trim());}
-  const parameterDocs={},purpose=[];for(const value of block){const parameter=parameters?/^@param\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:—|-)\s*(.*)$/i.exec(value):null;if(parameter)parameterDocs[parameter[1]]=parameter[2].slice(0,512);else if(value)purpose.push(value);}
+  const parameterDocs={},purpose=[];for(const value of block){const parameter=parameters?/^@param\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:â€”|-)\s*(.*)$/i.exec(value):null;if(parameter)parameterDocs[parameter[1]]=parameter[2].slice(0,512);else if(value)purpose.push(value);}
   const documentation=purpose.join(' ').slice(0,2048);return {documentation,parameterDocs};
 }
 
@@ -800,6 +923,11 @@ function collectRecords(text, file = '', options = {}) {
   const add = (bucket, name, line, start, extra = {}) => records[bucket].push({ name, line, start, file, ...extra });
   let owner = null, section = '', sectionLine=-1,scopeParameters=new Set(),scopeLocals=new Set();
   const stringOperandsByLine=new Map();if(!legacy&&!ini)for(const source of [runtimeStringControllerOperands(lines),expandedStringTriggerOperands(lines)])for(const [line,values] of source)stringOperandsByLine.set(line,[...(stringOperandsByLine.get(line)||[]),...values]);
+  const variableAccess = require('./variable_access');
+  const legacySites = legacy ? variableAccess.legacyVariableSites(lines, withoutLegacyComment) : null;
+  const assignments = legacy || ini ? null : callSites(lines);
+  const mapControllers = ini ? [] : require('./map_controller_sites').mapControllerSites(text, legacy ? 'cns' : 'zss');
+  let controllerCursor = 0;
   const ownerByLine = [];
 
   lines.forEach((raw, lineNumber) => {
@@ -808,6 +936,12 @@ function collectRecords(text, file = '', options = {}) {
     const stringOperands = stringOperandsByLine.get(lineNumber) || [];
     const sectionHeader=/^\s*\[\s*([^\];]+)/.exec(line);if(sectionHeader){section=sectionHeader[1].trim().split(/\s+/)[0].toLowerCase();sectionLine=lineNumber;}
     let match;
+    while (mapControllers[controllerCursor]?.line === lineNumber) {
+      const site = mapControllers[controllerCursor++];
+      const label = site.dynamic ? site.expression : site.name;
+      add('maps', label, lineNumber, site.start, { ...owner, ...site, name: label, literal: !site.dynamic,
+        metadata: { kind: site.dynamic ? 'dynamic map key' : site.controller, 'map index': site.indexSource ?? 0 } });
+    }
     const {mapCalls,mapCallerScopeStart}=require('./map_call_model'), mapSites=mapCalls(raw,{legacy:legacy||ini});
     const mapOwner=offset=>{const base=mapCallerScopeStart(mapSites,offset);return runtimeOwnerBefore(line.slice(base),offset-base)};
     for (const site of mapSites) {
@@ -819,15 +953,15 @@ function collectRecords(text, file = '', options = {}) {
       const docs=mutation?adjacentDocumentation(lines,lineNumber,{commentMarker:legacy?';':'#'}):{documentation:''};
       add('maps', site.literalName, lineNumber, site.nameStart, {
         // In ZSS, := mutates a map. A single = is comparison and therefore a read.
-        access: site.access, ...(site.indexed?{mapSlot:site.slot}:{}),
+        access: assignments?.writes.has(lineNumber+':'+site.callStart) ? 'write' : site.access, ...(site.indexed?{mapSlot:site.slot,indexSource:site.indexSource}:{}),
         observedValue:mutation?observed:'',
         valueKind:observed?classifyRuntimeValue(observed).kind:'unknown',
         valueSummary:observed?summarizeRuntimeValue(observed):'',
         documentation:docs.documentation,
-        runtimeOwner:mapOwner(site.callStart),metadata:{...(site.indexed?{'map index':site.slot===null?'runtime expression':site.slot}:{}),...(commandOperand?{usage:'dynamic command name','command trigger':commandOperand.trigger,commandVisibilityCapabilityId:'command.nightly-expressions'}:{}),...(stringOperand?.metadata||{})},...(owner||{})
+        runtimeOwner:assignments?.writes.get(lineNumber+':'+site.callStart)?.runtimeOwner || mapOwner(site.callStart),metadata:{...(site.indexed?{'map index':site.slot===null?'runtime expression':site.slot}:{}),...(commandOperand?{usage:'dynamic command name','command trigger':commandOperand.trigger,commandVisibilityCapabilityId:'command.nightly-expressions'}:{}),...(stringOperand?.metadata||{})},...(owner||{})
       });
     }
-    for(const dynamic of dynamicMapKeysByLine.get(lineNumber)||[])if(!dynamic.literal)add('maps',`<dynamic key at ${lineNumber+1}:${dynamic.start+1}>`,lineNumber,dynamic.start,{length:dynamic.length,access:dynamic.access,literal:false,valueKind:'unknown',valueSummary:'',metadata:{kind:dynamic.quoted?'quoted map key':'dynamic map key','key evidence':dynamic.summary,capabilityId:'zss.dynamic-map-keys'},runtimeOwner:mapOwner(dynamic.callStart),...(owner||{})});
+    for(const dynamic of dynamicMapKeysByLine.get(lineNumber)||[])if(!dynamic.literal)add('maps',`<dynamic key at ${lineNumber+1}:${dynamic.start+1}>`,lineNumber,dynamic.start,{length:dynamic.length,mapSlot:dynamic.mapSlot,indexSource:dynamic.indexSource,access:assignments?.writes.has(lineNumber+':'+dynamic.callStart)?'write':dynamic.access,literal:false,valueKind:'unknown',valueSummary:'',metadata:{kind:dynamic.quoted?'quoted map key':'dynamic map key','key evidence':dynamic.summary,capabilityId:'zss.dynamic-map-keys'},runtimeOwner:mapOwner(dynamic.callStart),...(owner||{})});
     if (ini && section === 'map' && !/^\s*\[/.test(line)) {
       const initial = /^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
       if (initial) {
@@ -839,11 +973,14 @@ function collectRecords(text, file = '', options = {}) {
         });
       }
     }
-    const variablePattern = /\b(sysvar|fvar|var)\s*\(\s*([^)]*?)\s*\)/gi;
-    while ((match = variablePattern.exec(line))) {
-      const rest = line.slice(match.index + match[0].length);
+    const variablePattern = /\b(sysfvar|sysvar|fvar|var)\s*\(\s*([^)]*?)\s*\)/gi;
+    const target = legacySites?.get(lineNumber);
+    if (target) add('variables', target.kind + '(' + target.index + ')', lineNumber, target.start,
+      { ...target, runtimeOwner:runtimeOwnerBefore(line,target.start), ...(owner||{}) });
+    const variableLine = withoutStrings(line);
+    while ((match = variablePattern.exec(variableLine))) {
       add('variables', `${match[1].toLowerCase()}(${match[2].trim()})`, lineNumber, match.index, {
-        kind: match[1].toLowerCase(), index: match[2].trim(), access: /^\s*(?::=|=)/.test(rest) ? 'write' : 'read',runtimeOwner:runtimeOwnerBefore(line,match.index),...(owner||{})
+        kind: match[1].toLowerCase(), index: match[2].trim(), access: assignments?.writes.has(lineNumber+':'+match.index)?'write':variableAccess.access(variableLine,match,legacy),runtimeOwner:assignments?.writes.get(lineNumber+':'+match.index)?.runtimeOwner||runtimeOwnerBefore(line,match.index),...(owner||{})
       });
     }
     const redirectPattern=/(?:^|[^A-Za-z0-9_])((?:root|parent|partner|p2|stateOwner|enemy(?:Near)?(?:\s*\((?:[^()]|\([^()]*\))*\))?|target(?:\s*\((?:[^()]|\([^()]*\))*\))?|helper(?:\s*\((?:[^()]|\([^()]*\))*\))?|player(?:ID)?\s*\((?:[^()]|\([^()]*\))*\)))\s*,/gi;
@@ -862,7 +999,7 @@ function collectRecords(text, file = '', options = {}) {
     if (func) {
       const params = func.params, parameterNames = func.params;
       const docs=adjacentFunctionDocumentation(lines,lineNumber);
-      add('functions', func.name, lineNumber, func.start, { declaration: true, signature: func.signature, displaySignature: func.displaySignature, sourceSignature: func.sourceSignature, params, returns: func.returnNames, arity: params.length, documentation:docs.documentation,parameterDocs:docs.parameterDocs });
+      add('functions', func.name, lineNumber, func.start, { declaration: true, signature: func.signature, displaySignature: func.displaySignature, sourceSignature: func.sourceSignature, params, returns: func.returnNames, returnSites: func.returns.map(r=>({line:r.line,start:r.character})), arity: params.length, documentation:docs.documentation,parameterDocs:docs.parameterDocs });
       owner = { ownerKind: 'function', ownerName: func.name, ownerLine: lineNumber };
       scopeParameters=new Set(parameterNames);scopeLocals=new Set();
       for(const parameter of func.parameters)add('locals',parameter.name,parameter.line,parameter.character,{access:'write',declaration:true,localKind:'parameter',identity:`function:${func.name}:${lineNumber}:${parameter.name}`,metadata:{scope:`Function ${func.name}`,kind:'parameter'},documentation:docs.parameterDocs[parameter.name]||'',observedValue:'',valueKind:'unknown',valueSummary:'',...owner});
@@ -883,7 +1020,7 @@ function collectRecords(text, file = '', options = {}) {
       while((localMatch=localPattern.exec(line))){const name=localMatch[1],kind=scopeParameters.has(name)?'parameter':'local',rest=line.slice(localMatch.index+localMatch[0].length),write=/^\s*(?::=|=)\s*([^;{}]*)/.exec(rest),access=write?'write':'read',observed=String(write?.[1]||'').trim(),commandOperand=commandOperands.find(value=>value.kind==='local'&&value.name===name&&localMatch.index===value.start),stringOperand=stringOperands.find(value=>value.kind==='local'&&value.name===name&&localMatch.index>=value.start&&localMatch.index<value.start+value.length);add('locals',name,lineNumber,localMatch.index,{access,declaration:false,localKind:kind,sigil:'$',identity:`${owner.ownerKind}:${owner.ownerName}:${owner.ownerLine}:${name}`,metadata:{scope:scopeLabel,kind,declared:String(scopeParameters.has(name)||scopeLocals.has(name)),...(commandOperand?{usage:'dynamic command name','command trigger':commandOperand.trigger,commandVisibilityCapabilityId:'command.nightly-expressions'}:{}),...(stringOperand?.metadata||{})},observedValue:observed,valueKind:observed?classifyRuntimeValue(observed).kind:'unknown',valueSummary:observed?summarizeRuntimeValue(observed):'',...owner});}
     }
     ownerByLine[lineNumber] = owner ? { ...owner } : null;
-    for (const call of legacy||ini?[]:callRecords(line)) add('calls', call.name, lineNumber, call.start, { arity: call.arity, args: call.args, argumentKinds:classifyArguments(call.args), argumentSummaries:summarizeArguments(call.args), ...(owner || {}) });
+    for (const call of assignments?.calls.get(lineNumber)||[]) add('calls', call.name, lineNumber, call.start, { ...call, argumentKinds:classifyArguments(call.args), argumentSummaries:summarizeArguments(call.args), ...(owner || {}) });
   });
   const uncommentedLines=lines.map(line=>legacy?withoutLegacyComment(line):withoutComment(line)),uncommented=uncommentedLines.join('\n'),resourceStructure=uncommentedLines.map(withoutStrings).join('\n');
   const addResourceMatches=(kind,controller,field,role,access)=>{
@@ -919,4 +1056,4 @@ function collectRecords(text, file = '', options = {}) {
   return records;
 }
 
-module.exports = { analyzeZss, analyzeCommandReferences, collectRecords, nightlyStringCompatibilityIssues, nightlyBareFlagIssues, nightlyStringMapAddIssues, nightlyCommandExpressionIssues, nightlyRedirectedCommandIssues, nightlyAudioSampleRateIssues, defMapCapabilityIssues, defMapValueIssues, typedConstantIssues, dynamicCommandOperands, runtimeStringControllerOperands, expandedStringTriggerOperands, controllerStringRequirement, withoutComment, withoutLegacyComment, topLevelArguments, callRecords, balancedNamedCalls, runtimeOwnerBefore, adjacentDocumentation, adjacentFunctionDocumentation, boundedObservation };
+module.exports = { permitsCallPrefix, analyzeZss, analyzeCommandReferences, collectRecords, nightlyStringCompatibilityIssues, nightlyBareFlagIssues, nightlyStringMapAddIssues, nightlyCommandExpressionIssues, nightlyRedirectedCommandIssues, nightlyAudioSampleRateIssues, defMapCapabilityIssues, defMapValueIssues, typedConstantIssues, dynamicCommandOperands, runtimeStringControllerOperands, expandedStringTriggerOperands, controllerStringRequirement, withoutComment, withoutLegacyComment, topLevelArguments, callRecords, callSites, balancedNamedCalls, runtimeOwnerBefore, adjacentDocumentation, adjacentFunctionDocumentation, boundedObservation };

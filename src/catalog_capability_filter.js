@@ -8,15 +8,28 @@ function enabledCapabilityIds(snapshot = {}) {
 }
 
 function entryAvailable(entry, snapshot = {}) {
+  const exact = require('./engine_names').available(entry, snapshot);
+  if (exact !== undefined) return exact;
+  const verified = require('./released_compiler_entries').available(entry, snapshot);
+  if (verified !== undefined) return verified;
+  if (entry?.releasedStrings) return require('./released_string_catalog').eligible(snapshot);
+  if (entry?.verifiedGuardBounds === true) return require('./guard_bounds_catalog').eligible(snapshot);
   const capabilityId = String(entry?.capabilityId || '').trim().toLowerCase();
   if (capabilityId) return enabledCapabilityIds(snapshot).has(capabilityId);
+  const discovered = require('./coding_knowledge').available(entry, snapshot);
+  if (discovered !== undefined) return discovered;
   if (entry?.availability === 'nightly' && snapshot.target?.channel === 'stable') return false;
   return true;
 }
 
 function filterEntry(entry, snapshot = {}) {
   if (!entryAvailable(entry, snapshot)) return null;
-  let result = entry;
+  if (entry?.params && /^camera$/i.test(entry.name)) return require('./camera_catalog').projectCamera(entry, snapshot);
+  if (entry?.params && /^(?:dialogue|victoryquote)$/i.test(entry.name)) {
+    const projected = require('./speech_text_assistance').projectController(entry, snapshot);
+    if (projected !== entry) return projected;
+  }
+  let result = require('./coding_knowledge').describe(entry, snapshot);
   const augmentations = (Array.isArray(entry?.capabilityAugmentations) ? entry.capabilityAugmentations : []).filter((item) => entryAvailable(item, snapshot));
   if (augmentations.length) {
     result = { ...entry };
@@ -48,7 +61,7 @@ function filterEntry(entry, snapshot = {}) {
     }).filter(Boolean);
     if(argumentSlots.length!==entry.argumentSlots.length||argumentSlots.some((slot,index)=>slot!==entry.argumentSlots[index]))result={...result,argumentSlots};
   }
-  return result;
+  return require('./released_string_catalog').augment(result, snapshot);
 }
 
 function filterAvailable(entries, snapshot = {}) {

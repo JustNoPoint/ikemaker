@@ -133,15 +133,34 @@ function createVisualAuthoringBrowserCompanion(options = {}) {
   const current=record=>{const owner=owners.get(record.identity);if(!owner||!record.model)return null;return{owner,model:record.model};};
   const validateAuthority=(record,message)=>{const active=current(record);return active&&message.sessionId===record.sessionId&&message.generation===active.model.generation&&message.binding===active.model.binding?active:null;};
   const runOwnerOperation=async(record,message,validate,invoke)=>{if(record.operation){await postBusy(record,true,'Wait for the current visual-browser action to finish.');return false;}let finish;const operation={token:++operationSerial,kind:'owner',done:new Promise(resolve=>{finish=resolve;})};record.operation=operation;try{await postBusy(record,true,'Visual Browser action in progress…');const active=validateAuthority(record,message);if(record.operation!==operation)return false;if(!active)return await markStale(record);if(!validate(active))return false;const applied=await invoke(active);if(record.operation!==operation)return false;if(message.type==='visualBrowserControlIntent'&&applied!==true)return await markStale(record);return await postModel(record);}finally{if(record.operation===operation)record.operation=null;if(!record.operation)await postBusy(record,false,'Visual Browser controls are ready.');finish();}};
+  const moveFocused=async(record,panel,command)=>{
+    const {focusBrowser,focusedBrowser}=require('./companion_browser_lifecycle');
+    const attachment=record.attachmentSerial;
+    const valid=()=>record.panel===panel && record.attachmentSerial===attachment && sessions.get(record.identity)===record;
+    if(!await focusBrowser(options.api,panel,VIEW_TYPE,valid)||!valid()||!focusedBrowser(options.api,panel,VIEW_TYPE)){
+      if(valid())void options.api.window.showWarningMessage?.('The Visual Browser could not be focused. No editor was moved.');
+      return false;
+    }
+    const returning=command==='workbench.action.restoreEditorsToMainWindow';
+    if(returning)await record.minimumWidth.beforeReturn?.();
+    try {
+      if(!valid()||!focusedBrowser(options.api,panel,VIEW_TYPE))return false;
+      const moved = await commands.executeCommand(command)!==false;
+      if(returning && moved && record.panel===panel) {
+        record.minimumWidth.endFloating?.();
+        record.floating=false;
+      }
+      return moved && valid();
+    } finally { if(returning && record.floating)record.minimumWidth.resumeFloating?.(); }
+  };
   const float=async record=>{
     const panel=record.panel;if(!panel||record.floating)return true;
     if(!await record.readiness.wait()||record.panel!==panel)return false;
-    panel.reveal?.(panel.viewColumn,false);
-    await commands.executeCommand?.('workbench.action.moveEditorToNewWindow');
+    if(!await moveFocused(record,panel,'workbench.action.moveEditorToNewWindow'))return false;
     if(record.panel!==panel)return false;
     record.floating=true;syncVisibility(record,panel);record.minimumWidth.beginOpening?.();await record.minimumWidth.request?.();await postPlacement(record);await persist(record);return true;
   };
-  const dock=async record=>{const panel=record.panel;if(!panel||!record.floating)return true;await commands.executeCommand?.('workbench.action.restoreEditorsToMainWindow');if(record.panel!==panel)return false;record.floating=false;record.minimumWidth.endFloating?.();syncVisibility(record,panel);await postPlacement(record);await persist(record);return true;};
+  const dock=async record=>{const panel=record.panel;if(!panel||!record.floating)return true;if(!await moveFocused(record,panel,'workbench.action.restoreEditorsToMainWindow'))return false;if(record.panel!==panel)return false;syncVisibility(record,panel);await postPlacement(record);await persist(record);return true;};
   const runPlacement=async(record,placement,waitForExisting=false,expectedPanel=record.panel,expectedAttachment=record.attachmentSerial)=>{if(record.operation){await postBusy(record,true,'Wait for the current Visual Browser action to finish.');if(!waitForExisting)return false;const predecessor=record.operation;await predecessor.done;if(record.panel!==expectedPanel||record.attachmentSerial!==expectedAttachment)return false;if(record.operation)return runPlacement(record,placement,true,expectedPanel,expectedAttachment);}if(record.panel!==expectedPanel||record.attachmentSerial!==expectedAttachment)return false;const panel=expectedPanel;let finish;const operation={token:++operationSerial,kind:'placement',done:new Promise(resolve=>{finish=resolve;})};record.operation=operation;try{await postBusy(record,true,placement==='float'?'Moving the Visual Browser to a floating window…':'Returning the Visual Browser to the main window…');if(record.operation!==operation||record.panel!==panel||record.attachmentSerial!==expectedAttachment)return false;return await (placement==='float'?float(record):dock(record));}finally{if(record.operation===operation)record.operation=null;if(!record.operation)await postBusy(record,false,'Visual Browser controls are ready.');finish();}};
   const receive=async(record,message)=>{
     if(!plain(message)||typeof message.type!=='string')return false;

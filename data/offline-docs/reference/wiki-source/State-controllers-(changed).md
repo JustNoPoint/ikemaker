@@ -1913,6 +1913,10 @@ trans{trans: subAlpha; alpha: 256, 256}
 ```
 
 
+## <a name="changed_victoryquote">VictoryQuote parameters (Nightly 691cddf)</a>
+
+**IKEMaker version note (2026-12-25):** Nightly 691cddf adds text and team, and reads text tokens in the quote and in [Quotes]. Stable 1.0.0 has only value and shows such tokens as written. See [Stable 1.0.0 and Nightly 691cddf](../../nightly-691cddf.md#victoryquote).
+
 ## <a name="changed_zoom">Zoom parameters</a>
 
 Zoom was a beta feature in Mugen 1.1. It is a fully functional state controller in Ikemen GO.  

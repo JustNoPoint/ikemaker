@@ -90,22 +90,33 @@ async function chooseSffBatchScope(archive, request = {}, title = 'Choose SFF sp
   const scopeSnapshot = sffBatchScope.snapshot(archive, archive.filename);
   const marked = Array.isArray(request.selectedIndices) ? request.selectedIndices : [];
   const visible = Array.isArray(request.visibleIndices) ? request.visibleIndices : [];
+  const visibleSet = new Set(visible), visibleMarked = marked.filter(index=>visibleSet.has(index));
   while (true) {
     const workSets = assetWorkSets?.read('sff-sprite', archive.filename) || [];
     const currentWorkSets = workSets.filter(item => item.fingerprint === scopeSnapshot.fingerprint);
-    const staleWorkSets = workSets.length - currentWorkSets.length;
+    const staleWorkSets = workSets.filter(item => item.fingerprint !== scopeSnapshot.fingerprint);
     const choices = [
       { label: `Current sprite (${archive.sprites[Number(request.selectedIndex)]?.group ?? '?'},${archive.sprites[Number(request.selectedIndex)]?.number ?? '?'})`, mode: 'current' },
-      ...(marked.length ? [{ label: `Marked sprites (${marked.length})`, description: 'The current green-marked selection.', mode: 'marked' }] : []),
+      ...(marked.length ? [{ label: `Marked sprites (${marked.length})`, description: visible.length ? `${marked.length-visibleMarked.length} hidden by current view.` : 'Marked selection across the current archive/source.', mode: 'marked' }] : []),
+      ...(visibleMarked.length ? [{ label: `Visible marked sprites (${visibleMarked.length})`, description: 'Only marked rows currently shown by the view.', mode: 'visible-marked' }] : []),
       ...(visible.length ? [{ label: `Visible / filtered sprites (${visible.length})`, description: 'Exactly the sprite rows visible when this action was opened.', mode: 'visible' }] : []),
       { label: `Current group (${request.group})`, mode: 'group' },
       { label: 'Numeric archive range…', description: 'Choose inclusive physical positions after reviewing the bounds.', mode: 'range' },
-      ...(currentWorkSets.length ? [{ label: `Saved work set… (${currentWorkSets.length})`, description: staleWorkSets ? `${staleWorkSets} older set(s) are blocked until recreated.` : 'Reusable named selection for this exact SFF version.', mode: 'work-set' }] : []),
+      ...(currentWorkSets.length ? [{ label: `Saved work set… (${currentWorkSets.length})`, description: 'Reusable named selection for this exact SFF version.', mode: 'work-set' }] : []),
+      ...(staleWorkSets.length ? [{ label: `Review and rebind saved work set… (${staleWorkSets.length})`, mode: 'rebind-work-set' }] : []),
       ...(marked.length || visible.length ? [{ label: '$(save) Save selection as work set…', description: 'Saved for this project and this exact archive version.', mode: 'save-work-set' }] : []),
       { label: `All sprites (${archive.sprites.length})`, mode: 'all' }
     ];
     const picked = await vscode.window.showQuickPick(choices, { title, placeHolder: 'Scope is resolved and rechecked by the host before the verified rebuild.' });
     if (!picked) return null;
+    options.assertCurrent?.();
+    if (picked.mode === 'rebind-work-set') {
+      try { await require('./asset_work_set_rebind_ui').reviewSavedWorkSet(vscode, assetWorkSets, 'sff-sprite', archive.filename, staleWorkSets, () => { options.assertCurrent?.(); return sffBatchScope.snapshot(readSff(archive.filename), archive.filename); }); }
+      catch (error) { await vscode.window.showErrorMessage(error.message); }
+      const current = await (() => sffBatchScope.snapshot(readSff(archive.filename), archive.filename))();
+      if (current.fingerprint !== scopeSnapshot.fingerprint) return null;
+      continue;
+    }
     if (picked.mode === 'save-work-set') {
       const source = await vscode.window.showQuickPick([
         ...(marked.length ? [{ label: `Marked sprites (${marked.length})`, indices: marked }] : []),
@@ -114,12 +125,13 @@ async function chooseSffBatchScope(archive, request = {}, title = 'Choose SFF sp
       if (!source) continue;
       const name = await vscode.window.showInputBox({ title: 'Name this SFF work set', prompt: 'Use a short purpose such as Hit sparks or Portraits.', validateInput: value => String(value).trim() ? undefined : 'Enter a name.' });
       if (name === undefined) continue;
+      options.assertCurrent?.();
       const item = sffBatchScope.createWorkSet(scopeSnapshot, name, source.indices, options);
       await assetWorkSets.upsert('sff-sprite', archive.filename, item);
       vscode.window.showInformationMessage(`Saved SFF work set “${item.name}” for this exact archive version.`);
       continue;
     }
-    const scopeRequest = { mode: picked.mode, fingerprint: scopeSnapshot.fingerprint, currentIndex: Number(request.selectedIndex), markedIndices: marked, visibleIndices: visible, group: Number(request.group) };
+    const scopeRequest = { mode: picked.mode === 'visible-marked' ? 'marked' : picked.mode, fingerprint: scopeSnapshot.fingerprint, currentIndex: Number(request.selectedIndex), markedIndices: picked.mode === 'visible-marked' ? visibleMarked : marked, visibleIndices: visible, group: Number(request.group) };
     if (picked.mode === 'range') {
       const value = await vscode.window.showInputBox({ title: 'Inclusive archive position range', prompt: `Enter first-last within 0-${archive.sprites.length - 1}.`, value: `${Number(request.selectedIndex) || 0}-${Number(request.selectedIndex) || 0}`, validateInput: value => /^\s*\d+\s*-\s*\d+\s*$/.test(value) ? undefined : 'Use first-last, for example 20-35.' });
       if (value === undefined) continue;
@@ -129,6 +141,7 @@ async function chooseSffBatchScope(archive, request = {}, title = 'Choose SFF sp
       const item = await vscode.window.showQuickPick(currentWorkSets.map(value => ({ label: value.name, description: `${value.entryIds.length} sprite(s)`, id: value.id })), { title: 'Choose a saved SFF work set' });
       if (!item) continue; scopeRequest.workSetId = item.id;
     }
+    options.assertCurrent?.();
     try { return sffBatchScope.resolveScope(scopeSnapshot, scopeRequest, workSets, options); }
     catch (error) { await vscode.window.showErrorMessage(`SFF scope is not safe to apply: ${error.message}`); }
   }
@@ -136,7 +149,8 @@ async function chooseSffBatchScope(archive, request = {}, title = 'Choose SFF sp
 
 function manifestIdentity(row) { return `${Number(row.ComputedGroup ?? row.Group ?? row.BaseGroup)},${Number(row.ImageIndex ?? row.Index)}`; }
 
-async function suggestSffAxes(uri, request = {}) {
+async function suggestSffAxes(uri, request = {}, assertCurrent, checkDraft) {
+  assertCurrent?.();
   let filename = uri?.fsPath || uri?.path;
   if (!filename || !fs.existsSync(filename)) filename = await pickFile('Choose the SFF to analyze for axis suggestions', { 'SFF archive': ['sff'] });
   if (!filename) return;
@@ -145,15 +159,17 @@ async function suggestSffAxes(uri, request = {}) {
   if (!Number.isInteger(Number(request.selectedIndex))) request.selectedIndex = 0;
   if (!Number.isInteger(Number(request.group))) request.group = archive.sprites[Number(request.selectedIndex)]?.group;
   let scope;
-  try { scope = await chooseSffBatchScope(archive, request, 'Suggest axes for which sprites?'); }
-  catch (error) { return vscode.window.showErrorMessage(`Axis suggestions could not start: ${error.message}`); }
+  try { scope = await chooseSffBatchScope(archive, request, 'Suggest axes for which sprites?', { assertCurrent }); }
+  catch (error) { if(assertCurrent)throw error; return vscode.window.showErrorMessage(`Axis suggestions could not start: ${error.message}`); }
   if (!scope) return;
+  assertCurrent?.();
   const mode = await vscode.window.showQuickPick([
     { label: 'Alpha bounds · bottom contact', description: 'Estimate the origin from visible nontransparent pixels. Best for consistently cropped standing sprites.', mode: 'anchor' },
     { label: 'One trusted reference sprite', description: 'Register each silhouette to one sprite whose current axis is trusted.', mode: 'reference' },
     { label: 'Multiple trusted references', description: 'Use a weighted-median consensus so one poor pose cannot drag the result.', mode: 'consensus' }
   ], { title: 'Automatic axis method' });
   if (!mode) return;
+  assertCurrent?.();
   let anchor = 'bottom-center', maxOffset = 16, references = [];
   if (mode.mode === 'anchor') {
     const picked = await vscode.window.showQuickPick([
@@ -165,13 +181,16 @@ async function suggestSffAxes(uri, request = {}) {
     const picked = await vscode.window.showQuickPick(archive.sprites.map(sprite => ({ label: `${sprite.group},${sprite.number}`, description: `axis ${sprite.axisX},${sprite.axisY} · ${sprite.width}×${sprite.height} · archive ${sprite.index}`, index: sprite.index })), { title: mode.mode === 'consensus' ? 'Choose trusted reference sprites' : 'Choose one trusted reference sprite', canPickMany: mode.mode === 'consensus', matchOnDescription: true });
     const values = Array.isArray(picked) ? picked : picked ? [picked] : [];
     if (!values.length) return;
+    assertCurrent?.();
     if (mode.mode === 'reference' && values.length > 1) values.splice(1);
     const offsetText = await vscode.window.showInputBox({ title: 'Maximum reference-search offset', prompt: 'The matcher will not search farther than this many pixels from its alpha-anchor estimate (0–64).', value: '16', validateInput: value => /^\d+$/.test(value) && Number(value) <= 64 ? undefined : 'Enter a whole number from 0 to 64.' });
     if (offsetText === undefined) return; maxOffset = Number(offsetText);
     references = values.map(item => { const sprite = archive.sprites[item.index], png = spritePng(archive, sprite); return { ...sprite, image: alphaMaskFromPng(png), imageHash: sha256(png) }; });
   }
   const deltaText = await vscode.window.showInputBox({ title: 'Maximum accepted axis change', prompt: 'Suggestions farther than this many pixels from the current axis are blocked rather than clamped (1–1024).', value: '128', validateInput: value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1024 ? undefined : 'Enter a whole number from 1 to 1024.' });
-  if (deltaText === undefined) return; const maximumDelta = Number(deltaText);
+  if (deltaText === undefined) return;
+  assertCurrent?.();
+  const maximumDelta = Number(deltaText);
   const results = [], failures = [];
   await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Analyzing ${scope.resolvedCount} sprite axis candidate(s)` }, async progress => {
     for (const identity of scope.identities) {
@@ -185,6 +204,7 @@ async function suggestSffAxes(uri, request = {}) {
       progress.report({ increment: 100 / scope.resolvedCount });
     }
   });
+  assertCurrent?.();
   if (!results.length) return vscode.window.showErrorMessage(`No axis suggestions could be produced.${failures[0] ? ` First problem: ${failures[0].identity}: ${failures[0].error}` : ''}`);
   const blocked = results.filter(item => item.blocked), selectable = results.filter(item => !item.blocked);
   if (!selectable.length) return vscode.window.showWarningMessage(`All ${blocked.length} suggestion(s) exceeded the reviewed maximum axis change of ${maximumDelta}px. Nothing was staged.`);
@@ -195,8 +215,11 @@ async function suggestSffAxes(uri, request = {}) {
     item, picked: item.confidenceLabel === 'high'
   })), { title: `Review axis suggestions · ${selectable.length} available${blocked.length ? ` · ${blocked.length} over limit` : ''}${failures.length ? ` · ${failures.length} skipped` : ''}`, placeHolder: 'Check only proposals you want staged for manifest review.', canPickMany: true, matchOnDescription: true, matchOnDetail: true });
   if (!picked?.length) return;
+  assertCurrent?.();
   const manifestPath = await pickFile('Choose the authoritative SprMaker2 source manifest to stage accepted axes', { 'CSV manifest': ['csv'] });
   if (!manifestPath) return;
+  assertCurrent?.();
+  if(checkDraft)await checkDraft();
   const rows = readManifest(manifestPath), byIdentity = new Map();
   rows.forEach((row, index) => { const id = manifestIdentity(row); if (!byIdentity.has(id)) byIdentity.set(id, []); byIdentity.get(id).push(index); });
   const selected = picked.map(value => value.item), invalid = selected.filter(item => (byIdentity.get(item.identity) || []).length !== 1);
@@ -300,7 +323,7 @@ function projectProfiles(startPath) {
   return { loaded, projects: loaded.registry.projects || [], custom, inferred };
 }
 
-async function chooseProjectBuildProfile(startPath, title = 'Choose the project rules for this SFF') {
+async function chooseProjectBuildProfile(startPath, title = 'Choose the project rules for this SFF', { assertCurrent, rememberSelection = true } = {}) {
   const available = projectProfiles(startPath);
   const choices = [{ label: 'Default', description: 'Universal IKEMEN/KFM get-hit layout with no game-specific custom requirements', id: 'default', project: { id: 'universal', name: 'Default' } }, ...available.projects.map((project) => ({
     label: project.name || project.id,
@@ -311,8 +334,8 @@ async function chooseProjectBuildProfile(startPath, title = 'Choose the project 
   choices.sort((a, b) => Number(b.id === configured) - Number(a.id === configured));
   const picked = choices.length === 1 ? choices[0] : await vscode.window.showQuickPick(choices, { title });
   if (!picked) return null;
-  const target = configurationTarget(vscode, resource);
-  await config.update('sffProjectProfile', picked.id, target);
+  assertCurrent?.();
+  if (rememberSelection) await config.update('sffProjectProfile', picked.id, configurationTarget(vscode, resource));
   let managed = null;
   if (picked.custom) {
     const reference = picked.custom.value?.$ref, source = reference && available.loaded ? path.resolve(available.loaded.root, reference) : null;
@@ -726,7 +749,7 @@ function expectedPaletteContract(paletteArchive, stagedPalettes = [], paletteShi
   const expected = [];
   if (sharedPalette) expected.push({ group: sharedPalette.group, number: sharedPalette.number, colors: sharedPalette.colors });
   if (!paletteArchive) return expected;
-  for (const palette of paletteArchive.palettes) { if (deletedOriginalIds.has(`${palette.group},${palette.number}`)) continue; const shifted = applyPaletteShifts(palette.group, palette.number, paletteShifts), linked = expectAliases && palette.dataSize === 0 ? paletteArchive.palettes[palette.link] : null, aliasOf = linked ? applyPaletteShifts(linked.group, linked.number, paletteShifts) : null; expected.push({ group: shifted.group, number: shifted.number, colors: readColors(paletteArchive, palette.index), aliasOf }); }
+  for (const palette of paletteArchive.palettes) { if (deletedOriginalIds.has(`${palette.group},${palette.number}`)) continue; const shifted = applyPaletteShifts(palette.group, palette.number, paletteShifts), linked = palette.dataSize === 0 ? paletteArchive.palettes[palette.link] : null, aliasOf = linked ? applyPaletteShifts(linked.group, linked.number, paletteShifts) : null; expected.push({ group: shifted.group, number: shifted.number, colors: readColors(paletteArchive, palette.index), aliasOf }); }
   for (const palette of stagedPalettes) expected.push({ group: palette.group, number: palette.number, colors: palette.colors, aliasOf: expectAliases && palette.kind === 'alias' ? { group: palette.targetGroup, number: palette.targetNumber } : null });
   return expected;
 }
@@ -798,6 +821,14 @@ function normalizeReviewedPhysicalSpritePlan(value, rows, archive, insertionPhys
     return Object.freeze({ manifestOrdinal: ordinal, sourceIdentity, action: entry.action, destinationPhysicalIndex, linkTargetManifestOrdinal });
   }).sort((a, b) => a.manifestOrdinal - b.manifestOrdinal);
   return Object.freeze({ schema: value.schema, version: 1, destinationFingerprint: fingerprint, insertionPhysicalIndex, rows: Object.freeze(normalized) });
+}
+
+function imagePaletteIds(occupied, group, count) {
+  if (!Number.isSafeInteger(group) || group < 0 || group > 65535) throw Error('Image-palette intake group must be an integer from 0 through 65535.');
+  const sameGroup = [...occupied].map(id => id.split(',').map(Number)).filter(([entryGroup]) => entryGroup === group);
+  const start = sameGroup.reduce((next, [,number]) => Math.max(next, number + 1), 0);
+  if (count && count > 65536 - start) throw Error('Image-palette intake cannot append '+count+' palette(s) to group '+group+'; the 0–65535 range is exhausted.');
+  return Array.from({ length:count }, (_,index) => paletteId(group,start+index));
 }
 
 async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, outputSff, candidateOutputSff, targetSnapshot, paletteSourceSff, sharedPalettePath, sharedPaletteId = '0,0', sharedPaletteOrder = 'index', temporaryPaletteLifecycle = null, imagePaletteIntake = null, portablePaletteIntake = null, deletedSpriteIdentities = null, reviewedTemporaryPaletteCleanup = null, buildProfile, duplicateHandling, autocrop = false, autocropIdentities = null, cropModesByIdentity = null, manifestScopeIdentities = null, includeStagedPalettes = true, batchScope = null, preserveArchiveSprites = false, addedSpritePaletteId = null, reviewEvidence = null, reviewedInsertionPhysicalIndex = null, reviewedPhysicalSpritePlan = null }) {
@@ -973,13 +1004,10 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
     if (imagePaletteIntake) {
       const group = Number(imagePaletteIntake.group);
       const tableOrder = normalizeOrder(imagePaletteIntake.tableOrder);
-      if (!Number.isSafeInteger(group) || group < 0 || group > 65535) throw new Error('Image-palette intake group must be an integer from 0 through 65535.');
-      const groupNumbers = [...occupied].map(id => id.split(',').map(Number)).filter(([entryGroup]) => entryGroup === group).map(([, number]) => number);
-      const start = groupNumbers.length ? Math.max(...groupNumbers) + 1 : 0;
       const unassignedIncoming = incomingMapping.filter(entry => !entry.palette && entry.image.colorDepth === 8);
-      if (unassignedIncoming.length && (start > 65535 || start + unassignedIncoming.length - 1 > 65535)) throw new Error(`Image-palette intake cannot append ${unassignedIncoming.length} palette(s) to group ${group}; the 0–65535 range is exhausted.`);
+      const ids = imagePaletteIds(occupied, group, unassignedIncoming.length);
       for (let index = 0; index < unassignedIncoming.length; index += 1) {
-        const entry = unassignedIncoming[index], number = start + index, id = `${group},${number}`;
+        const entry = unassignedIncoming[index], id = ids[index], number = Number(id.split(',')[1]);
         if (!Array.isArray(entry.image.colors) || entry.image.colors.length !== 256) throw new Error(`Sprite ${entry.group},${entry.index} cannot supply an image palette; its reviewed source is not indexed PNG8 with 256 colors.`);
         if (occupied.has(id)) throw new Error(`Image-palette intake allocation ${id} conflicts with an existing or staged palette.`);
         occupied.add(id); entry.palette = id;
@@ -1147,7 +1175,8 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
     fs.writeFileSync(snapshotPath, snapshot);
     paletteSpecifications.push({
       entryId: `palette:${group},${number}`, group, number, tableOrder: 'sff', linkTargetEntryId,
-      duplicatePolicy: policies.palettes, colors, source: {
+      // A palette that carries a link target must itself be share-identical (the specification validator requires it); every other palette keeps the archive policy.
+      duplicatePolicy: linkTargetEntryId ? SHARE : policies.palettes, colors, source: {
         relativePath: portableRelative(outputDirectory, snapshotPath), byteHash: sha256(snapshot), width: 256, height: 1, provenance
       }
     });
@@ -1217,7 +1246,8 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
     for (const palette of paletteArchive.palettes) {
       if (deletedOriginal.has(`${palette.group},${palette.number}`)) continue;
       const shifted = applyPaletteShifts(palette.group, palette.number, paletteShifts), actFile = `pal_${shifted.group}_${shifted.number}.act`;
-      const linked = policies.palettes === SHARE && palette.dataSize === 0 ? paletteArchive.palettes[palette.link] : null;
+      // An existing archive palette that is a link stays a link whatever the archive-level policy for NEW palettes is (preservation, not re-encoding).
+      const linked = palette.dataSize === 0 ? paletteArchive.palettes[palette.link] : null;
       const linkedShifted = linked ? applyPaletteShifts(linked.group, linked.number, paletteShifts) : null;
       writePaletteSnapshot({ group: shifted.group, number: shifted.number, filename: actFile, colors: paletteRgba(paletteArchive, palette.index), tableOrder: 'sprmake2-reverseact', linkTargetEntryId: linkedShifted ? `palette:${linkedShifted.group},${linkedShifted.number}` : null, provenance: { kind: 'preserved-archive-palette', sourceArchive: path.basename(paletteSourceSff), sourceArchiveByteHash: sha256(paletteArchive.buffer), sourcePaletteIdentity: `${palette.group},${palette.number}`, sourcePhysicalIndex: palette.index } });
       lines.push(`${shifted.group},${shifted.number}, ${actFile}, 0,255${shifted.number!==palette.number||shifted.group!==palette.group?` ; shifted from ${palette.group},${palette.number}`:''}`);
@@ -1319,7 +1349,7 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
   for (const entry of sourceEntries) requirementSet.add(`sprite-${entry.format}`);
   if (paletteSpecifications.length) requirementSet.add('embedded-palettes');
   if (sourceEntries.some((entry) => entry.duplicatePolicy === SHARE)) requirementSet.add('sprite-data-linking');
-  if (policies.palettes === SHARE && paletteSpecifications.length) requirementSet.add('palette-data-linking');
+  if ((policies.palettes === SHARE && paletteSpecifications.length) || paletteSpecifications.some((entry) => entry.linkTargetEntryId)) requirementSet.add('palette-data-linking');
   const planBasis = {
     manifestHash, target: { identity: path.basename(outputSff), fingerprint: observedTarget.exists ? observedTarget.hash.toLowerCase() : null },
     sprites: sourceEntries.map((entry) => [entry.entryId, entry.source.byteHash, entry.duplicatePolicy, entry.linkTargetEntryId || null]), palettes: paletteSpecifications.map((entry) => [entry.entryId, entry.source.byteHash]),
@@ -1333,7 +1363,7 @@ async function createBuildPackage({ sourceRoot, manifestPath, outputDirectory, o
     sprites: sourceEntries, palettes: paletteSpecifications, requirements: [...requirementSet],
     decisions: [
       { decisionId: 'sprite-duplicate-policy', kind: 'duplicate-policy', choice: mixedSpriteDuplicatePolicies ? 'mixed-per-sprite' : policies.sprites },
-      { decisionId: 'palette-duplicate-policy', kind: 'duplicate-policy', choice: policies.palettes }
+      { decisionId: 'palette-duplicate-policy', kind: 'duplicate-policy', choice: new Set(paletteSpecifications.map((entry) => entry.duplicatePolicy)).size > 1 ? 'mixed-per-palette' : policies.palettes }
     ],
     options: {
       shared: {
@@ -1527,6 +1557,9 @@ function adoptGeneratedCandidate(generated, candidate, label, prepareCompanions,
   return { adoption, companionWrites: artifacts.length ? adoption.filter(entry => artifacts.some(item => item.snapshot.filename === entry.filename)) : null };
 }
 
+// A copy of the verified bytes for a confirmation that reads them. Not enumerable: spreading the evidence leaves it out.
+const withCandidate = (evidence, bytes) => Object.defineProperty(evidence, 'candidateBytes', { value: Buffer.from(bytes) });
+
 async function executeReviewedPhysicalBuiltInBuild(generated, options = {}) {
   if (!reviewedPhysicalBuiltInEligible(generated)) throw new Error('Built-in adoption is available only for an exact reviewed physical SFF Transfer plan inside the sealed writer profile.');
   if (typeof options.confirmAdoption !== 'function') throw new Error('Reviewed built-in SFF adoption requires an explicit post-validation confirmation callback.');
@@ -1541,7 +1574,7 @@ async function executeReviewedPhysicalBuiltInBuild(generated, options = {}) {
       const currentTarget = captureTarget(fs, generated.outputSff);
       if (!sameTargetSnapshot(currentTarget, generated.targetSnapshot)) throw new Error('The target SFF changed while the built-in private candidate was validated. Nothing was replaced.');
       const activeBytes = currentTarget.exists ? fs.readFileSync(generated.outputSff) : Buffer.alloc(0), impact = candidateImpactSummary(activeBytes, verified.bytes), backend = { ...BUILTIN_SFF_REVIEWED_PHYSICAL_TRANSFER_BACKEND, writer: BUILTIN_SFF_V21_PNG8_BACKEND.id };
-      if (await options.confirmAdoption({ impact, validation: verified.verification, candidateHash: verified.hash, backend }) !== true) {
+      if (await options.confirmAdoption(withCandidate({ impact, validation: verified.verification, candidateHash: verified.hash, backend }, verified.bytes)) !== true) {
         const receipt = writeSffExecutionReceipt(generated, { backend, candidateHash: verified.hash, candidateByteLength: verified.bytes.length, validation: verified.verification, impact, outcome: 'validated-built-in-transfer-adoption-cancelled', adoption: null });
         return { cancelled: true, backend, validation: verified.verification, impact, adoption: null, executionReceiptPath: receipt.path };
       }
@@ -1577,7 +1610,7 @@ async function executeGeneratedBuild(generated, options = {}) {
       if (!sameTargetSnapshot(currentTarget, generated.targetSnapshot)) throw new Error('The target SFF changed while the private candidate was being built. Nothing was replaced.');
       if (generated.reviewedTemporaryPaletteCleanup) verifyTemporaryPaletteCleanupReview(generated.outputSff, readSff(generated.outputSff), generated.specification?.options?.shared?.deletedSpriteIdentities || [], generated.reviewedTemporaryPaletteCleanup);
       const activeBytes = currentTarget.exists ? fs.readFileSync(generated.outputSff) : Buffer.alloc(0), impact = candidateImpactSummary(activeBytes, verified.bytes);
-      if (typeof options.confirmAdoption === 'function' && await options.confirmAdoption({ impact, validation: verified.verification, candidateHash: verified.hash }) !== true) {
+      if (typeof options.confirmAdoption === 'function' && await options.confirmAdoption(withCandidate({ impact, validation: verified.verification, candidateHash: verified.hash }, verified.bytes)) !== true) {
         const executionReceipt = writeSffExecutionReceipt(generated, { candidateHash: verified.hash, candidateByteLength: verified.bytes.length, validation: verified.verification, impact, outcome: 'validated-adoption-cancelled', adoption: null });
         return { cancelled: true, output, validation: verified.verification, impact, adoption: null, executionReceiptPath: executionReceipt.path };
       }
@@ -1769,7 +1802,8 @@ async function compareSprMake2WithBuiltIn(request = {}) {
   return compareGeneratedBuild(generated);
 }
 
-async function cropSffArchive(uri, request = {}) {
+async function cropSffArchive(uri, request = {}, assertCurrent, checkDraft) {
+  assertCurrent?.();
   let filename = uri?.fsPath || uri?.path;
   if (!filename || !fs.existsSync(filename)) filename = await pickFile('Choose the SFF to crop', { 'SFF archive': ['sff'] });
   if (!filename) return;
@@ -1777,30 +1811,38 @@ async function cropSffArchive(uri, request = {}) {
   if (!capabilities.nativeBuilders) return vscode.window.showInformationMessage(missingCapabilityMessage('SFF archive crop', capabilities));
   const archive = readSff(filename), current = archive.sprites[Number.isInteger(Number(request.selectedIndex)) ? Number(request.selectedIndex) : 0];
   if (!current) return vscode.window.showWarningMessage('The selected SFF contains no sprites to crop.');
-  const scope = await chooseSffBatchScope(archive, request, 'Crop transparent borders in which SFF sprites?');
+  const scope = await chooseSffBatchScope(archive, request, 'Crop transparent borders in which SFF sprites?', { assertCurrent });
   if (!scope) return;
+  assertCurrent?.();
   const identities = scope.identities;
   const manifestPath = await pickFile('Choose the authoritative SprMaker2 source manifest', { 'CSV manifest': ['csv'] }); if (!manifestPath) return;
-  const selectedProfile = await chooseProjectBuildProfile(manifestPath); if (!selectedProfile) return;
+  assertCurrent?.();
+  const selectedProfile = await chooseProjectBuildProfile(manifestPath, undefined, { assertCurrent, rememberSelection: false }); if (!selectedProfile) return;
+  assertCurrent?.();
   const sourceRoot = await pickFolder('Choose the uncropped source sprite folder'); if (!sourceRoot) return;
+  assertCurrent?.();
   const approved = new Set(readManifest(manifestPath).map((row) => `${Number(row.ComputedGroup ?? row.Group ?? row.BaseGroup)},${Number(row.ImageIndex ?? row.Index)}`));
   const missing = identities.filter((identity) => !approved.has(identity));
   if (missing.length) return vscode.window.showErrorMessage(`Crop is blocked: ${missing.length} selected sprite(s) are absent from the authoritative manifest. No file was changed.`);
   const answer = await vscode.window.showWarningMessage(`Crop ${identities.length} sprite(s) and rebuild ${path.basename(filename)}?`, { modal: true, detail: 'SprMaker2 will crop only this scope, adjust its axes, preserve the current embedded palette table, and rebuild from reviewed uncropped sources. The current SFF is replaced only after the new archive succeeds.' }, 'Crop and Rebuild');
   if (answer !== 'Crop and Rebuild') return;
+  if(checkDraft)await checkDraft();
   try {
     const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Cropping ${identities.length} SFF sprite(s)` }, () =>
       withTargetLease(filename, async () => {
         const run = createPrivateRun(fs, filename);
         try {
+          assertCurrent?.();
           const currentArchive = readSff(filename);
           if (sffBatchScope.archiveFingerprint(currentArchive) !== scope.sourceFingerprint) throw new Error('The SFF changed after the batch scope was reviewed. Reopen the action; no file was changed.');
           const targetSnapshot = { filename: path.resolve(filename), exists: true, hash: hash(currentArchive.buffer) };
           const plan = await createBuildPackage({ sourceRoot, manifestPath, outputDirectory: run.directory, outputSff: filename, candidateOutputSff: run.candidate, targetSnapshot, paletteSourceSff: filename, buildProfile: selectedProfile.profile, autocropIdentities: identities, manifestScopeIdentities: identities, includeStagedPalettes: false, batchScope: scope });
           await runSprMake({ ...plan, outputDirectory: run.directory, candidateOutputSff: run.candidate });
+          if(checkDraft)await checkDraft();
           const loaded = loadCandidateBytes(fs, run.candidate);
           const verified = verifyLoadedCandidate(fs, loaded, (sealedPath) =>
             verifyCandidateArchive(sealedPath, plan), { directory: run.directory });
+          assertCurrent?.();
           return adoptCandidate(fs, verified, targetSnapshot, sffMutationOptions(filename, `sff-autocrop-${scope.mode}-${scope.resolutionHash.slice(0, 12)}`));
         } finally {
           cleanupPrivateRun(fs, run);
@@ -2028,4 +2070,4 @@ function registerSffCommands(context) {
   );
 }
 
-module.exports = { registerSffCommands, createBuildPackage, executeGeneratedBuild, executeReviewedPhysicalBuiltInBuild, reviewedPhysicalBuiltInEligible, executeComparedSprMake2Build, runSprMake, sprMake2Compatibility, normalizeSprMake2IndexedPng, candidateImpactSummary, writeSffExecutionReceipt, cropSffArchive, suggestSffAxes, chooseSffBatchScope, resolveStagedPalettes, expectedPaletteContract, spriteSharingKey, readManifest, writeManifest, projectProfiles, stagePrivateSprMakeRun, verifyCandidateArchive, validateExistingSprMake2Output, builtInComparisonAvailability, compareGeneratedBuild, compareSprMake2WithBuiltIn };
+module.exports = { registerSffCommands, imagePaletteIds, createBuildPackage, executeGeneratedBuild, executeReviewedPhysicalBuiltInBuild, reviewedPhysicalBuiltInEligible, executeComparedSprMake2Build, runSprMake, sprMake2Compatibility, normalizeSprMake2IndexedPng, candidateImpactSummary, writeSffExecutionReceipt, cropSffArchive, suggestSffAxes, chooseSffBatchScope, resolveStagedPalettes, expectedPaletteContract, spriteSharingKey, readManifest, writeManifest, projectProfiles, stagePrivateSprMakeRun, verifyCandidateArchive, validateExistingSprMake2Output, builtInComparisonAvailability, compareGeneratedBuild, compareSprMake2WithBuiltIn };

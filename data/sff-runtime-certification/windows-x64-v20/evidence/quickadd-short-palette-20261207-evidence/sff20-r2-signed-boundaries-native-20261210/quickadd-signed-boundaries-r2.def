@@ -1,0 +1,79 @@
+[Info]
+name = "Quick Add SFF 2.0 Signed Boundaries r2"
+mugenversion = 1.0
+[Camera]
+startx = 0
+starty = 0
+boundleft = 0
+boundright = 0
+boundhigh = 0
+boundlow = 0
+[PlayerInfo]
+p1startx = -70
+p1starty = 0
+p1facing = 1
+p2startx = 70
+p2starty = 0
+p2facing = -1
+leftbound = -1000
+rightbound = 1000
+[Bound]
+screenleft = 15
+screenright = 15
+[StageInfo]
+zoffset = 200
+autoturn = 1
+resetBG = 1
+localcoord = 320,240
+[Shadow]
+intensity = 0
+[BGDef]
+spr = quickadd-signed-boundaries-r2.sff
+debugbg = 1
+
+; Expected actual sprite top-lefts in stage units: reference (-40,75),
+; linked placement control (0,75), high-ID boundary (40,75).
+[BG Direct Reference Lowest Group High Index]
+type = normal
+spriteno = 0,65000
+start = 32727,-32693
+delta = 0,0
+layerno = 1
+trans = none
+mask = 1
+tile = 5,4
+tilespacing = 0,0
+
+[BG Reference Position Origin]
+type = dummy
+start = 0,75
+delta = 0,0
+
+[BG Reference Positionlink Control]
+type = normal
+spriteno = 0,65000
+start = 32767,-32768
+positionlink = 1
+delta = 0,0
+layerno = 1
+trans = none
+mask = 1
+tile = 5,4
+tilespacing = 0,0
+
+[BG High Boundary Position Origin]
+type = dummy
+start = 0,75
+delta = 0,0
+
+[BG Boundary Maximum Addressable Group And Index]
+type = normal
+spriteno = 65534,65535
+start = -32728,32767
+positionlink = 1
+delta = 0,0
+layerno = 1
+trans = none
+mask = 1
+tile = 5,4
+tilespacing = 0,0

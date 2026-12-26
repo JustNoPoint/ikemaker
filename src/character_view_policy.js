@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { registerAuthoringPanel, isClosingFile, contextOwnsFile } = require('./authoring_context_registry');
+const { registerAuthoringPanel, isClosingFile, contextOwnsFile, trackFront } = require('./authoring_context_registry');
 const registeredPanels = new Set();
 const rememberedCode = new Map();
 let synchronizing = false;
@@ -155,6 +155,9 @@ function publishVerifiedOwner(panel, notify = true) {
 }
 
 function registerOwnerContext(entry, owner, allowUnkeyed = false) {
+  // Navigation can retain several DEFs even when the viewer has already
+  // resolved one exact assignment for its loaded asset.
+  owner = entry.authoringOwnerDef || owner;
   if (!owner && !entry.characterKey && !(allowUnkeyed && entry.characterFolder)) return;
   const root = owner ? path.dirname(owner) : entry.characterFolder;
   registerAuthoringPanel(entry.panel, {
@@ -180,12 +183,13 @@ function registerCharacterPanel(panel, filename, kind, onActivate, options = {})
   const folder = characterFolder(filename);
   const verified = verifiedOwner(options.verifiedOwnerNavigation);
   const ownerDefs = ownerSet(options.ownerDefs || [options.ownerDef], verified);
-  const entry = { panel, filename: path.resolve(filename), kind, characterFolder: folder, characterKey: characterKey(filename), onActivate, onOwnersChanged: typeof options.onOwnersChanged === 'function' ? options.onOwnersChanged : null, ownerDefs, standalone: options.standalone === true && !ownerDefs.size, restoredUnowned: options.restoredUnowned === true && !ownerDefs.size };
+  const entry = { panel, filename: path.resolve(filename), kind, characterFolder: folder, characterKey: characterKey(filename), onActivate, onOwnersChanged: typeof options.onOwnersChanged === 'function' ? options.onOwnersChanged : null, ownerDefs, authoringOwnerDef: ownerDefValue(options.authoringOwnerDef), standalone: options.standalone === true && !ownerDefs.size, restoredUnowned: options.restoredUnowned === true && !ownerDefs.size };
   registeredPanels.add(entry);
   entry.verifiedOwner = verified && ownerDefs.has(verified.ownerDef) ? verified : null;
   registerOwnerContext(entry, entry.verifiedOwner?.ownerDef || [...ownerDefs][0] || '');
   if (entry.verifiedOwner) publishVerifiedOwner(panel, false);
   panel.onDidChangeViewState((event) => { if (event.webviewPanel.active) activateCharacter(entry); });
+  trackFront(entry);
   panel.onDidDispose(() => registeredPanels.delete(entry));
   return entry;
 }
@@ -199,9 +203,12 @@ function addCharacterPanelOwner(panel, ownerDef) {
   return true;
 }
 
+// Read-only identity of one viewer: what it shows and, when it has one, the DEF it acts for.
+function characterPanelIdentity(panel) { const entry=panelEntry(panel);return entry?{filename:entry.filename,kind:entry.kind,ownerDefs:[...entry.ownerDefs],ownerDef:entry.authoringOwnerDef}:null; }
+
 function characterPanelOwners(panel) { const entry=[...registeredPanels].find(item=>item.panel===panel);return entry?[...entry.ownerDefs]:[]; }
 
-function rebindCharacterPanel(panel, filename, ownerDefs = []) {
+function rebindCharacterPanel(panel, filename, ownerDefs = [], authoringOwnerDef = '') {
   const entry=[...registeredPanels].find(item=>item.panel===panel);
   if(!entry)return false;
   const exactFilename=path.resolve(filename), previousVerified=entry.verifiedOwner;
@@ -209,7 +216,7 @@ function rebindCharacterPanel(panel, filename, ownerDefs = []) {
   const exactOwners = ownerSet(ownerDefs, sameFile ? previousVerified : null);
   entry.verifiedOwner = sameFile && previousVerified && exactOwners.has(previousVerified.ownerDef) ? previousVerified : null;
   entry.filename=exactFilename;entry.characterFolder=characterFolder(exactFilename);entry.characterKey=characterKey(exactFilename);
-  entry.ownerDefs=exactOwners;entry.standalone=!exactOwners.size;entry.restoredUnowned=false;
+  entry.ownerDefs=exactOwners;entry.authoringOwnerDef=ownerDefValue(authoringOwnerDef);entry.standalone=!exactOwners.size;entry.restoredUnowned=false;
   registerOwnerContext(entry, entry.verifiedOwner?.ownerDef || [...exactOwners][0] || '', true);
   if (previousVerified) publishVerifiedOwner(panel);
   entry.onOwnersChanged?.([...exactOwners]);
@@ -251,4 +258,4 @@ function configureCharacterCodeSync(vscode) {
   });
 }
 
-module.exports = { characterFolder, characterLabel, characterKey, reusableViewColumn, sourceColumnFor, matchingPeer, rememberCodeFile, forgetCharacter, registerCharacterPanel, addCharacterPanelOwner, characterPanelOwners, rebindCharacterPanel, matchingCharacterPanels, sharedCharacterPanels, restoredUnownedCharacterPanels, releaseCharacterPanelOwner, hasCharacterPanel, configureCharacterCodeSync, setVerifiedOwnerNavigation, verifiedOwnerPresentation };
+module.exports = { characterFolder, characterLabel, characterKey, reusableViewColumn, sourceColumnFor, matchingPeer, rememberCodeFile, forgetCharacter, registerCharacterPanel, addCharacterPanelOwner, characterPanelIdentity, characterPanelOwners, rebindCharacterPanel, matchingCharacterPanels, sharedCharacterPanels, restoredUnownedCharacterPanels, releaseCharacterPanelOwner, hasCharacterPanel, configureCharacterCodeSync, setVerifiedOwnerNavigation, verifiedOwnerPresentation };

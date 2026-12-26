@@ -70,7 +70,8 @@ function parseCollisionBlock(lines, headerLine, kind, isDefault, count) {
   return { boxes: effectiveRecords.map(record => [...record.rect]), records: effectiveRecords, indexedRecords: effectiveRecords, stableRecords, authoredRecords, diagnostics, compilerInvalid: malformed || assignments < boundedCount || unsafePositive || declared > boundedCount, evidenceEndLine, line: headerLine + 1, headerLine: headerLine + 1, isDefault, declared, declaredText, boundedCount, endLine: cursor - 1 };
 }
 
-function parseAir(text) {
+function parseAir(text, options = {}) {
+  const previewChannel = options && (options.channel === 'stable' || options.channel === 'nightly') ? options.channel : null;
   const lines = String(text || '').split(/\r?\n/), actions = [];
   let action = null;
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
@@ -167,15 +168,52 @@ function parseAir(text) {
     const target = firstByNumber.get(item.copyAction);
     if (!target) { item.copyResolution = 'unresolved-without-common-context'; item.copyError = `Copy Action ${item.copyAction} could not be resolved in this AIR source; a separate common AIR context was not loaded.`; return item; }
     resolving.add(item.number); const resolved = resolve(target, [...chain, item.number]); resolving.delete(item.number);
-    if (resolved.copyError || !resolved.frames.length) { item.copyError = resolved.copyError || `Copy Action ${item.copyAction} has no resolved frames.`; return item; }
+    if (resolved.copyError || (!previewChannel && !resolved.frames.length)) { item.copyError = resolved.copyError || `Copy Action ${item.copyAction} has no resolved frames.`; return item; }
     const authority = resolved.copyAuthority || resolved;
     item.frames = resolved.frames.map((frame) => cloneFrame(frame, item, authority, [...chain, item.number, target.number]));
     item.loopStart = resolved.loopStart; item.copyResolved = true; item.copyAuthority = authority;
     item.resolvedFrom = authority.number; item.readOnly = true;
     return item;
   }
+  // Project empty actions before resolving copies. Keep physical source rows for editor navigation.
+  if (previewChannel) {
+    const tempItems = [];
+    for (let index = authored.length - 2; index >= 0; index -= 1) {
+      const item = authored[index];
+      if (item.frames.length || Number.isInteger(item.copyAction) || item.shadowedDuplicate) continue;
+      let nextIndex = index + 1, target = authored[nextIndex];
+      // The engine has not registered this ID until the empty run finishes.
+      while (target.number === item.number && !target.frames.length &&
+             !Number.isInteger(target.copyAction) && nextIndex + 1 < authored.length) {
+        target = authored[++nextIndex];
+      }
+      if (previewChannel === 'nightly' && target.number !== item.number) continue;
+      if (previewChannel === 'stable' && target.shadowedDuplicate && firstByNumber.get(target.number).line < item.line) {
+        target = firstByNumber.get(target.number);
+      }
+      if (Number.isInteger(target.copyAction)) {
+        item.copyAction = target.copyAction;
+        item.fallthroughAction = target.number;
+        item.readOnly = true;
+        tempItems.push(item);
+        continue;
+      }
+      if (!target.frames.length) continue;
+      const authority = target.copyAuthority || target;
+      item.frames = target.frames.map(frame => cloneFrame(frame, item, authority, [item.number, target.number]));
+      item.loopStart = target.loopStart;
+      item.fallthroughAction = target.number;
+      item.resolvedFrom = authority.number;
+      item.readOnly = true;
+      item.copyAuthority = authority;
+    }
+    for (const item of tempItems) {
+      resolve(item);
+      delete item.copyAction;
+    }
+  }
   for (const item of authored) resolve(item);
-  for (let index = authored.length - 2; index >= 0; index -= 1) {
+  if (!previewChannel) for (let index = authored.length - 2; index >= 0; index -= 1) {
     const item = authored[index]; if (item.frames.length || Number.isInteger(item.copyAction)) continue;
     const target = authored.slice(index + 1).find(candidate => candidate.frames.length && !candidate.shadowedDuplicate);
     if (!target) continue;

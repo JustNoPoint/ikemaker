@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { configureViewerTopology, preferredViewerColumn, reserveViewerColumns, releaseViewerColumns } = require('./viewer_group');
+const { configureViewerTopology, companionColumn, reserveViewerColumns, releaseViewerColumns } = require('./viewer_group');
 const { adapt } = require('./universal_toolbar_adapter');
 const { SLOTS } = require('./viewer_toolbar_contract');
 const { MESSAGE_TYPE, universalToolbarStyle, renderUniversalToolbar, universalToolbarClientScript: baseUniversalToolbarClientScript, createUniversalToolbarDispatcher } = require('./universal_toolbar_webview');
@@ -269,6 +269,7 @@ function validBodyMessage(message) {
   if(message.type==='fit-header-height')return keys.length===3&&keys[0]==='contentHeight'&&keys[1]==='type'&&keys[2]==='viewportHeight'&&Number.isFinite(message.contentHeight)&&Number.isFinite(message.viewportHeight)&&message.contentHeight>=60&&message.contentHeight<=600&&message.viewportHeight>=80&&message.viewportHeight<=3000;
   if(message.type==='dropdown-layout')return keys.length===4&&keys[0]==='contentHeight'&&keys[1]==='open'&&keys[2]==='type'&&keys[3]==='viewportHeight'&&typeof message.open==='boolean'&&Number.isFinite(message.contentHeight)&&message.contentHeight>=0&&message.contentHeight<=1800&&Number.isFinite(message.viewportHeight)&&message.viewportHeight>=80&&message.viewportHeight<=3000;
   if(message.type==='focus-air-browser')return keys.length===1&&keys[0]==='type';
+  if(message.type==='focus-air-viewer')return keys.length===1&&keys[0]==='type';
   if(message.type==='reopen-air-browser')return keys.length===1&&keys[0]==='type';
   if(message.type==='close-air-source')return keys.length===1&&keys[0]==='type';
   if(message.type==='air-return-rendered')return keys.length===2&&keys[0]==='token'&&keys[1]==='type'&&typeof message.token==='string'&&/^[a-f0-9]{48}$/.test(message.token);
@@ -280,12 +281,19 @@ function airBrowserControlState(filename, kind, routedSourceLookup, directSessio
   const lookup = routedSourceLookup || ((candidate) => {
     try { return require('./air_docking_workspace').sourceHandoffDetails(candidate); } catch (_) { return null; }
   });
-  const route = lookup(filename),routed=Boolean(route&&route.available!==false),reopenAvailable=Boolean(route&&!routed&&route.origin);
-  return { returnAvailable: routed || (kind === 'air' && directSessionLookup(filename)), closeAvailable: routed, reopenAvailable };
+  const route = lookup(filename);
+  if (route?.sourceOrigin === 'viewer') return { returnAvailable: false, closeAvailable: false, reopenAvailable: false, viewerReturnAvailable: route.available === true };
+  const routed=Boolean(route&&route.available!==false),reopenAvailable=Boolean(route&&!routed&&route.origin);
+  const browseAvailable=!route&&kind==='air'&&directSessionLookup(filename);
+  return { returnAvailable: routed, closeAvailable: routed, reopenAvailable, ...(browseAvailable ? { browseAvailable: true } : {}) };
 }
-function airBrowserControlsAvailable(filename, kind, routedSourceLookup, directSessionLookup) { return airBrowserControlState(filename, kind, routedSourceLookup, directSessionLookup).returnAvailable; }
+function airBrowserControlsAvailable(filename, kind, routedSourceLookup, directSessionLookup) { const controls=airBrowserControlState(filename,kind,routedSourceLookup,directSessionLookup);return controls.returnAvailable||controls.browseAvailable===true; }
+function matchesAirReturnRoute(request, route) {
+  return Boolean(request && route?.available === true && String(route.origin || '').toLowerCase() === request.origin &&
+    (route.browserId || '') === (request.browserId || '') && (route.bindingGeneration ?? null) === (request.bindingGeneration ?? null));
+}
 function exactAirReturnRenderAdoption(request, rendered, selectedFile, attachedPanel, route) {
-  return Boolean(request&&rendered===true&&attachedPanel&&request.panel===attachedPanel&&typeof selectedFile==='string'&&path.resolve(selectedFile).toLowerCase()===request.filename&&route&&route.available===true&&String(route.origin||'').toLowerCase()===request.origin);
+  return Boolean(request&&rendered===true&&attachedPanel&&request.panel===attachedPanel&&typeof selectedFile==='string'&&path.resolve(selectedFile).toLowerCase()===request.filename&&matchesAirReturnRoute(request,route));
 }
 
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
@@ -367,19 +375,25 @@ function parseCompanionState(value) {
 function companionHtml(context, actions, favorites, toolbarModel = textToolbarModel(), navigationState = {}) {
   const sharedMenuCss='.launch-controls .viewer-dropdown>div{display:block!important;width:auto!important;min-width:220px!important;max-width:none!important;max-height:min(70vh,620px)!important;overflow:auto!important;padding:5px!important;font-size:var(--vscode-font-size,13px)!important}.launch-controls .viewer-dropdown>div>button{display:block!important;width:100%!important;padding:6px 8px!important;white-space:nowrap!important}.launch-controls .viewer-dropdown>div>hr{width:auto!important;height:0!important;border:0!important;border-top:1px solid var(--vscode-menu-separatorBackground,var(--vscode-panel-border))!important;margin:5px!important;grid-row:auto!important}';
   const universal=renderUniversalToolbar(toolbarModel,{surfaceId:'companion.text-toolbar'});
-  const toolbar=viewerToolbar.iconToolbarHtml('code'),menus=`<style>${entityHeader.style()}</style>${entityHeader.html()}${viewerToolbar.menuHtml('code')}<style>${sharedMenuCss}</style>${universal}`;
+  const history=require('./viewer_history_controls');
+  const toolbar=viewerToolbar.iconToolbarHtml('code',{history:true});
+  const menus=`<style>${entityHeader.style()}${history.style()}</style>${entityHeader.html()}${viewerToolbar.menuHtml('code',{history:true})}<style>${sharedMenuCss}</style>${universal}`;
   const files=Array.isArray(navigationState.files)?navigationState.files.slice(0,512):[],selected=Math.max(0,Math.min(files.length-1,Number(navigationState.index)||0));
   const button=(file,index)=>{const label=file.label||path.basename(file.filename||''),status=Array.isArray(file.status)?file.status.slice(0,8):[],origin=file.origin||'Connected',kind=file.kind||fileKind(file.filename,file.languageId),detail=[origin,...status,fileKindLabel(kind)],summary=` · ${detail.join(', ')}`,selectedState=index===selected,identity=file.id||entityFileOrderKey(file.filename||label);return `<button type="button" role="tab" aria-selected="${selectedState}" draggable="true" aria-label="${escapeHtml((file.pinned?'Pinned · ':'')+label+summary)}" tabindex="${selectedState?'0':'-1'}" data-connected-index="${index}" data-file-identity="${escapeHtml(identity)}" data-file-pinned="${file.pinned?'true':'false'}" data-file-kind="${escapeHtml(kind)}" data-file-origin="${escapeHtml(origin.toLowerCase())}" title="${escapeHtml((file.filename||label)+summary)}"><span>${file.pinned?'📌 ':''}${escapeHtml(label)}</span><small>${escapeHtml(detail.join(' · '))}</small></button>`;};
   const tabParts=[];for(let index=0;index<files.length;index++){const file=files[index],label=file.label||path.basename(file.filename||'');if(file.hidden){const identity=file.id||entityFileOrderKey(file.filename||label);tabParts.push(`<button type="button" class="hidden-tab-marker" data-hidden-identity="${escapeHtml(identity)}" aria-label="Hidden tab: ${escapeHtml(label)}. Click to unhide." aria-pressed="${index===selected}" title="${escapeHtml(label)} · Click to unhide"></button>`);continue;}tabParts.push(button(file,index));}const tabs=tabParts.join(''),hiddenCount=files.filter(file=>file.hidden).length;
   const airControls=navigationState.airBrowserControls||{returnAvailable:false,closeAvailable:false,reopenAvailable:false};
-  const airOriginBanner=(airControls.returnAvailable||airControls.reopenAvailable)?`
+  const airOriginBanner=airControls.viewerReturnAvailable?`
+      <section class="air-origin-banner" role="navigation" aria-label="AIR source return">
+        <span class="air-origin-label" role="status" aria-live="polite">Opened from AIR Viewer</span>
+        <button type="button" class="air-browser-return" data-focus-air-viewer>← Return to AIR Viewer</button>
+      </section>`:(airControls.returnAvailable||airControls.reopenAvailable)?`
       <section class="air-origin-banner" role="navigation" aria-label="AIR source return">
         <span class="air-origin-label" role="status" aria-live="polite">${airControls.returnAvailable?'Opened from AIR Actions Browser':'AIR Actions Browser closed'}</span>
         <span class="air-origin-actions">
           ${airControls.returnAvailable?'<button type="button" class="air-browser-return" data-focus-air-browser aria-label="Return to AIR Actions Browser" title="Return to AIR Actions Browser">← Return to AIR Browser</button>':'<button type="button" class="air-browser-return" data-reopen-air-browser aria-label="Reopen exact AIR Actions Browser" title="Reopen the exact AIR Actions Browser that opened this source">↻ Reopen AIR Actions Browser</button>'}
           ${airControls.closeAvailable?'<button type="button" class="air-browser-return" data-close-air-source aria-label="Close source and return to AIR Actions Browser" title="Close this source and return to AIR Actions Browser">Close Source &amp; Return</button>':''}
         </span>
-      </section>`:'';
+      </section>`:airControls.browseAvailable?'<button type="button" class="air-browser-return" data-browse-air-browser>Focus open AIR Browser</button>':'';
   const navigation=files.length?`
     <style>
       html,body{width:100%;height:100%;overflow-x:hidden;overflow-y:auto}
@@ -415,9 +429,12 @@ function companionHtml(context, actions, favorites, toolbarModel = textToolbarMo
         document.querySelector('[data-grouped-files-toggle]')?.addEventListener('click',()=>vscode.postMessage({type:'toggle-grouped-files'}));
         document.querySelector('[data-header-only-toggle]')?.addEventListener('click',()=>vscode.postMessage({type:'toggle-header-only'}));
         document.querySelector('[data-focus-air-browser]')?.addEventListener('click',()=>vscode.postMessage({type:'focus-air-browser'}));
+        document.querySelector('[data-browse-air-browser]')?.addEventListener('click',()=>vscode.postMessage({type:'focus-air-browser'}));
+        document.querySelector('[data-focus-air-viewer]')?.addEventListener('click',()=>vscode.postMessage({type:'focus-air-viewer'}));
         document.querySelector('[data-reopen-air-browser]')?.addEventListener('click',()=>vscode.postMessage({type:'reopen-air-browser'}));
         document.querySelector('[data-close-air-source]')?.addEventListener('click',()=>vscode.postMessage({type:'close-air-source'}));
         window.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.defaultPrevented||!document.querySelector('[data-focus-air-browser]'))return;event.preventDefault();vscode.postMessage({type:'focus-air-browser'})});
+        window.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.defaultPrevented||!document.querySelector('[data-focus-air-viewer]'))return;event.preventDefault();vscode.postMessage({type:'focus-air-viewer'})});
         const airReturnRenderToken=${JSON.stringify(navigationState.airReturnRenderToken||'')};
         if(airReturnRenderToken&&document.querySelector('[data-focus-air-browser]'))requestAnimationFrame(()=>vscode.postMessage({type:'air-return-rendered',token:airReturnRenderToken}));
         viewport.addEventListener('scroll',sync,{passive:true});
@@ -433,7 +450,7 @@ function companionHtml(context, actions, favorites, toolbarModel = textToolbarMo
       })()</script>
     </main>`:`<main class="navigation-browser"><p role="status">${escapeHtml(navigationState.unavailableReason||'No connected code files are available.')}</p></main>`;
   const restoreJson=JSON.stringify(navigationState.restore||null).replace(/</g,'\\u003c');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${viewerToolbar.style()}:root{color-scheme:light dark}*{box-sizing:border-box}html,body{overflow:hidden}body{margin:0;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:12px var(--vscode-font-family)}button,input{font:inherit;color:inherit}.launch-controls{display:flex;flex-direction:column;align-items:stretch;overflow:visible;border-bottom:1px solid var(--vscode-panel-border)}.launch-controls>.viewer-dropdown-toolbar{order:0}.launch-controls>.ikemaker-universal-toolbar{order:1}.viewer-dropdown>div{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-auto-columns:minmax(220px,max-content);width:max-content;max-width:calc(100vw - 16px);max-height:none!important;overflow:visible!important;padding:5px;font-size:var(--vscode-font-size,13px)}.viewer-dropdown>div>button{padding:6px 8px}.viewer-dropdown>div>hr{width:1px;height:100%;border:0;border-left:1px solid var(--vscode-menu-separatorBackground,var(--vscode-panel-border));margin:0 3px;grid-row:1 / span 3}.viewer-dropdown:nth-last-of-type(-n+4)>div{left:auto;right:0}.navigation-browser{padding:3px 8px 7px}.navigation-browser button{--tab-kind:var(--vscode-panel-border);background:color-mix(in srgb,var(--tab-kind) 10%,var(--vscode-button-secondaryBackground,var(--vscode-input-background)));border:1px solid color-mix(in srgb,var(--tab-kind) 72%,var(--vscode-panel-border));box-shadow:inset 0 2px var(--tab-kind);padding:4px 7px}.navigation-browser button[data-file-kind="def"]{--tab-kind:#4f9bd8}.navigation-browser button[data-file-kind="air"]{--tab-kind:#a77bd8}.navigation-browser button[data-file-kind="zss"],.navigation-browser button[data-file-kind="cns"],.navigation-browser button[data-file-kind="st"]{--tab-kind:#44a88d}.navigation-browser button[data-file-kind="cmd"],.navigation-browser button[data-file-kind="inp"],.navigation-browser button[data-file-kind="jnp"],.navigation-browser button[data-file-kind="dat"]{--tab-kind:#d19a55}.navigation-browser button[data-file-kind="lua"]{--tab-kind:#5c9dd5}.navigation-browser button:focus-visible,.navigation-browser input:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}.navigation-browser button[aria-selected="true"]{border-color:var(--vscode-focusBorder);background:color-mix(in srgb,var(--tab-kind) 24%,var(--vscode-editor-background));color:var(--vscode-foreground)}.navigation-browser button small{display:block;color:var(--vscode-descriptionForeground);font-size:10px}.navigation-browser button[aria-selected="true"] small{color:inherit}.connected-nav{display:grid;grid-template-columns:58px minmax(80px,1fr) 58px 27px 27px minmax(80px,auto);gap:5px;align-items:center;margin:3px 0 5px}.connected-nav button{box-sizing:border-box;width:27px;height:27px;padding:0;box-shadow:none}.header-only-toggle{border-color:var(--vscode-focusBorder)!important}.header-only-toggle[aria-pressed="true"]{background:var(--vscode-list-activeSelectionBackground)!important;color:var(--vscode-list-activeSelectionForeground)!important}.tab-viewport{max-width:100%;overflow:hidden;scroll-behavior:smooth}.tabs{display:flex;flex-flow:row nowrap;gap:3px;width:max-content;min-width:100%}.tabs button{flex:0 0 auto;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tabs button:has(small:is(:not(:empty))){min-height:38px}@media(forced-colors:active){.navigation-browser button[aria-selected="true"],.header-only-toggle[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:1px}}</style></head><body><div class="launch-controls">${menus}${toolbar}<span class="viewer-toolbar-context" data-toolbar-context role="status" aria-live="polite"></span><span class="viewer-toolbar-options" data-mode="workspace" data-viewer-colors="on" data-toolbar-surface="code" hidden></span></div>${navigation}<script>const vscode=acquireVsCodeApi();const persistedRestore=${restoreJson};const priorState=vscode.getState?.()||{};vscode.setState({...priorState,restore:persistedRestore});
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${viewerToolbar.style()}:root{color-scheme:light dark}*{box-sizing:border-box}html,body{overflow:hidden}body{margin:0;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:12px var(--vscode-font-family)}button,input{font:inherit;color:inherit}.launch-controls{display:flex;flex-direction:column;align-items:stretch;overflow:visible;border-bottom:1px solid var(--vscode-panel-border)}.launch-controls>.viewer-dropdown-toolbar{order:0}@media(max-height:200px){body .launch-controls>.viewer-dropdown-toolbar{order:-1!important}}.launch-controls>.ikemaker-universal-toolbar{order:1}.viewer-dropdown>div{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-auto-columns:minmax(220px,max-content);width:max-content;max-width:calc(100vw - 16px);max-height:none!important;overflow:visible!important;padding:5px;font-size:var(--vscode-font-size,13px)}.viewer-dropdown>div>button{padding:6px 8px}.viewer-dropdown>div>hr{width:1px;height:100%;border:0;border-left:1px solid var(--vscode-menu-separatorBackground,var(--vscode-panel-border));margin:0 3px;grid-row:1 / span 3}.viewer-dropdown:nth-last-of-type(-n+4)>div{left:auto;right:0}.navigation-browser{padding:3px 8px 7px}.navigation-browser button{--tab-kind:var(--vscode-panel-border);background:color-mix(in srgb,var(--tab-kind) 10%,var(--vscode-button-secondaryBackground,var(--vscode-input-background)));border:1px solid color-mix(in srgb,var(--tab-kind) 72%,var(--vscode-panel-border));box-shadow:inset 0 2px var(--tab-kind);padding:4px 7px}.navigation-browser button[data-file-kind="def"]{--tab-kind:#4f9bd8}.navigation-browser button[data-file-kind="air"]{--tab-kind:#a77bd8}.navigation-browser button[data-file-kind="zss"],.navigation-browser button[data-file-kind="cns"],.navigation-browser button[data-file-kind="st"]{--tab-kind:#44a88d}.navigation-browser button[data-file-kind="cmd"],.navigation-browser button[data-file-kind="inp"],.navigation-browser button[data-file-kind="jnp"],.navigation-browser button[data-file-kind="dat"]{--tab-kind:#d19a55}.navigation-browser button[data-file-kind="lua"]{--tab-kind:#5c9dd5}.navigation-browser button:focus-visible,.navigation-browser input:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}.navigation-browser button[aria-selected="true"]{border-color:var(--vscode-focusBorder);background:color-mix(in srgb,var(--tab-kind) 24%,var(--vscode-editor-background));color:var(--vscode-foreground)}.navigation-browser button small{display:block;color:var(--vscode-descriptionForeground);font-size:10px}.navigation-browser button[aria-selected="true"] small{color:inherit}.connected-nav{display:grid;grid-template-columns:58px minmax(80px,1fr) 58px 27px 27px minmax(80px,auto);gap:5px;align-items:center;margin:3px 0 5px}.connected-nav button{box-sizing:border-box;width:27px;height:27px;padding:0;box-shadow:none}.header-only-toggle{border-color:var(--vscode-focusBorder)!important}.header-only-toggle[aria-pressed="true"]{background:var(--vscode-list-activeSelectionBackground)!important;color:var(--vscode-list-activeSelectionForeground)!important}.tab-viewport{max-width:100%;overflow:hidden;scroll-behavior:smooth}.tabs{display:flex;flex-flow:row nowrap;gap:3px;width:max-content;min-width:100%}.tabs button{flex:0 0 auto;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tabs button:has(small:is(:not(:empty))){min-height:38px}@media(forced-colors:active){.navigation-browser button[aria-selected="true"],.header-only-toggle[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:1px}}</style></head><body><div class="launch-controls" data-ikm-code-companion>${menus}${toolbar}<span class="viewer-toolbar-context" data-toolbar-context role="status" aria-live="polite"></span><span class="viewer-toolbar-options" data-mode="workspace" data-viewer-colors="on" data-toolbar-surface="code" hidden></span></div>${navigation}<script>const vscode=acquireVsCodeApi();const persistedRestore=${restoreJson};const priorState=vscode.getState?.()||{};vscode.setState({...priorState,restore:persistedRestore});
     const headerBody=document.body;
     let keepBottom=priorState.headerAtBottom===true,desiredTop=Number(priorState.headerScrollTop)||0;
     let pointerDown=false,userScrollUntil=0;
@@ -457,7 +474,7 @@ function companionHtml(context, actions, favorites, toolbarModel = textToolbarMo
     restoreHeaderScroll();
     const headerSizeObserver=new ResizeObserver(()=>{if(!pointerDown)restoreHeaderScroll()});
     for(const element of [headerBody,...document.querySelectorAll('.launch-controls,.navigation-browser')])headerSizeObserver.observe(element);
-    ${universalToolbarClientScript({vscodeVariable:'vscode'})}${viewerToolbar.clientScript()}const tabButtons=[...document.querySelectorAll('[data-connected-index]')],tabViewport=document.querySelector('.tab-viewport'),slider=document.getElementById('connected-slider');const reveal=index=>{const button=tabButtons[index];if(!button||!tabViewport)return;const left=Math.max(0,button.offsetLeft-(tabViewport.clientWidth-button.offsetWidth)/2);tabViewport.scrollTo({left,behavior:'smooth'})};const choose=index=>{if(!tabButtons.length)return;const bounded=(index+tabButtons.length)%tabButtons.length;reveal(bounded);vscode.postMessage({type:'select-connected',index:bounded})};tabButtons.forEach(button=>button.addEventListener('click',()=>choose(Number(button.dataset.connectedIndex))));document.querySelectorAll('[data-move]').forEach(button=>button.addEventListener('click',()=>choose((Number(slider?.value)||1)-1+Number(button.dataset.move))));slider?.addEventListener('input',event=>choose(Number(event.target.value)-1));document.querySelector('.tabs')?.addEventListener('keydown',event=>{const at=tabButtons.indexOf(event.target);if(at<0)return;let next;if(event.key==='ArrowRight')next=Math.min(tabButtons.length-1,at+1);else if(event.key==='ArrowLeft')next=Math.max(0,at-1);else if(event.key==='Home')next=0;else if(event.key==='End')next=tabButtons.length-1;else return;event.preventDefault();tabButtons[next]?.focus();choose(next)});let headerFitSent=false;const reportHeaderFit=()=>{if(headerFitSent)return;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(headerFitSent)return;const launch=document.querySelector('.launch-controls'),navigation=document.querySelector('.navigation-browser');if(!launch||!navigation)return;const top=Math.min(launch.getBoundingClientRect().top,navigation.getBoundingClientRect().top),bottom=Math.max(launch.getBoundingClientRect().bottom,navigation.getBoundingClientRect().bottom),contentHeight=Math.ceil(bottom-top),viewportHeight=Math.ceil(document.documentElement.clientHeight);if(Number.isFinite(contentHeight)&&Number.isFinite(viewportHeight)&&contentHeight>=60&&contentHeight<=600&&viewportHeight>=80&&viewportHeight<=3000){headerFitSent=true;vscode.postMessage({type:'fit-header-height',contentHeight,viewportHeight})}}))};document.fonts?.ready?.then(reportHeaderFit,reportHeaderFit);window.addEventListener('load',reportHeaderFit,{once:true});reportHeaderFit();${viewerCloseClientScript()}</script></body></html>`;
+    ${universalToolbarClientScript({vscodeVariable:'vscode'})}${viewerToolbar.clientScript()}${history.clientScript({standalone:true})}const tabButtons=[...document.querySelectorAll('[data-connected-index]')],tabViewport=document.querySelector('.tab-viewport'),slider=document.getElementById('connected-slider');const reveal=index=>{const button=tabButtons[index];if(!button||!tabViewport)return;const left=Math.max(0,button.offsetLeft-(tabViewport.clientWidth-button.offsetWidth)/2);tabViewport.scrollTo({left,behavior:'smooth'})};const choose=index=>{if(!tabButtons.length)return;const bounded=(index+tabButtons.length)%tabButtons.length;reveal(bounded);vscode.postMessage({type:'select-connected',index:bounded})};tabButtons.forEach(button=>button.addEventListener('click',()=>choose(Number(button.dataset.connectedIndex))));document.querySelectorAll('[data-move]').forEach(button=>button.addEventListener('click',()=>choose((Number(slider?.value)||1)-1+Number(button.dataset.move))));slider?.addEventListener('input',event=>choose(Number(event.target.value)-1));document.querySelector('.tabs')?.addEventListener('keydown',event=>{const at=tabButtons.indexOf(event.target);if(at<0)return;let next;if(event.key==='ArrowRight')next=Math.min(tabButtons.length-1,at+1);else if(event.key==='ArrowLeft')next=Math.max(0,at-1);else if(event.key==='Home')next=0;else if(event.key==='End')next=tabButtons.length-1;else return;event.preventDefault();tabButtons[next]?.focus();choose(next)});let headerFitSent=false;const reportHeaderFit=()=>{if(headerFitSent)return;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(headerFitSent)return;const launch=document.querySelector('.launch-controls'),navigation=document.querySelector('.navigation-browser');if(!launch||!navigation)return;const top=Math.min(launch.getBoundingClientRect().top,navigation.getBoundingClientRect().top),bottom=Math.max(launch.getBoundingClientRect().bottom,navigation.getBoundingClientRect().bottom),contentHeight=Math.ceil(bottom-top),viewportHeight=Math.ceil(document.documentElement.clientHeight);if(Number.isFinite(contentHeight)&&Number.isFinite(viewportHeight)&&contentHeight>=60&&contentHeight<=600&&viewportHeight>=80&&viewportHeight<=3000){headerFitSent=true;vscode.postMessage({type:'fit-header-height',contentHeight,viewportHeight})}}))};document.fonts?.ready?.then(reportHeaderFit,reportHeaderFit);window.addEventListener('load',reportHeaderFit,{once:true});reportHeaderFit();${viewerCloseClientScript()}</script></body></html>`;
 }
 
 const rawCompanionHtml = companionHtml;
@@ -475,7 +492,7 @@ function register(vscode, extensionContext, isAssignedText) {
   configureViewerTopology(()=>({all:vscode.window.tabGroups?.all||[],active:vscode.window.tabGroups?.activeTabGroup||null}));
   let panel=null,activeEditor=vscode.window.activeTextEditor,active={document:activeEditor?.document||null,classification:{supported:false,kind:'',role:'',writable:false}},bound={document:null,classification:{supported:false,kind:'',role:'',writable:false,label:'No supported text editor'},descriptor:null,contextEntry:null,contextModel:null},contextQueue=Promise.resolve(),connectedFiles=[],connectedIndex=0,workspaceNavigation=false,workspaceDescriptor=null,nativeColumn=activeEditor?.viewColumn,statusSignature='',statusTimer=null,layoutMode='text-attached',layoutGeneration=0,headerFitApplied=false,headerRepairing=false,serializerRestoring=false,repairProtectedHeader=async()=>false,startupRepairTimer=null,airReturnRenderRequest=null,airReturnRenderGeneration=0,entityRetargetGeneration=0,entityRetargetLock=false,entityUnavailableReason='',currentFileOrganization={order:[],pinned:[],hidden:[]},dropdownLayoutState=null,dropdownLayoutQueue=Promise.resolve();
   const settleAirReturnRender=(accepted=false)=>{const request=airReturnRenderRequest;if(!request)return false;airReturnRenderRequest=null;clearTimeout(request.timer);request.resolve(Boolean(accepted));return true;};
-  const beginAirReturnRender=filename=>{settleAirReturnRender(false);const exact=path.resolve(filename),route=(()=>{try{return require('./air_docking_workspace').sourceHandoffDetails(exact);}catch(_){return null;}})(),origin=route?.origin||'';if(!route||route.available===false||!origin)return null;let resolve;const promise=new Promise(done=>{resolve=done}),request={token:crypto.randomBytes(24).toString('hex'),filename:exact.toLowerCase(),origin:String(origin).toLowerCase(),generation:++airReturnRenderGeneration,panel:null,resolve,promise,timer:null};request.timer=setTimeout(()=>{if(airReturnRenderRequest===request)settleAirReturnRender(false);},1500);airReturnRenderRequest=request;return request;};
+  const beginAirReturnRender=(filename,expected)=>{settleAirReturnRender(false);const exact=path.resolve(filename),route=(()=>{try{return require('./air_docking_workspace').sourceHandoffDetails(exact);}catch(_){return null;}})(),origin=route?.origin||'';if(!route||route.available!==true||!origin||expected&&!matchesAirReturnRoute({...expected,origin:String(expected.origin||'').toLowerCase()},route))return null;let resolve;const promise=new Promise(done=>{resolve=done}),request={token:crypto.randomBytes(24).toString('hex'),filename:exact.toLowerCase(),origin:String(origin).toLowerCase(),browserId:route.browserId||'',bindingGeneration:route.bindingGeneration??null,generation:++airReturnRenderGeneration,panel:null,resolve,promise,timer:null};request.timer=setTimeout(()=>{if(airReturnRenderRequest===request)settleAirReturnRender(false);},1500);airReturnRenderRequest=request;return request;};
   const config = () => vscode.workspace.getConfiguration('ikemenZss');
   let textTabLayoutQueue=Promise.resolve();
   const syncTextTabLayout=()=>textTabLayoutQueue=textTabLayoutQueue.then(()=>applyTextTabLayout(vscode,extensionContext,{headerOnly:config().get(HEADER_ONLY_SETTING,false),grouped:config().get(GROUPED_FILES_SETTING,false)}));
@@ -488,6 +505,45 @@ function register(vscode, extensionContext, isAssignedText) {
   const suppressionKey = 'ikemen.textToolbar.headerlessOpenSources.v1';
   const sourceKey = filename => typeof filename === 'string' && path.isAbsolute(filename)
     ? (process.platform === 'win32' ? path.resolve(filename).toLowerCase() : path.resolve(filename)) : '';
+  function duplicateHeader(bound, connectedFiles, binding, key) {
+    const d = bound?.descriptor;
+    if (d?.type !== 'character') return false;
+    const defKey = key(binding?.defPath);
+    if (!defKey) return false;
+    const owners = [d.ownerDef, d.ownerFile].filter((o) => typeof o === 'string' && o.length > 0);
+    if (!owners.length || !owners.every((o) => key(o) === defKey)) return false;
+    const doc = bound?.document;
+    const uri = doc?.uri;
+    if (!doc || doc.isClosed || !uri || uri.scheme !== 'file') return false;
+    if (uri.authority || uri.query || uri.fragment) return false;
+    const fileKey = key(doc.fileName);
+    if (!fileKey || fileKey !== key(binding?.filename) || !/\.(zss|cns)$/i.test(fileKey)) return false;
+    const rows = Array.isArray(binding?.files) ? binding.files : [];
+    const covered = (name) => {
+      const k = key(name);
+      return !!k && rows.some((r) => r && !r.problem && key(r.filename) === k && key(r.real) === k);
+    };
+    return covered(binding?.filename) && Array.isArray(connectedFiles) && connectedFiles.every((r) => covered(r?.filename));
+  }
+  // This is a handoff of the matching companion only. Native editor groups,
+  // saved layout choices and unrelated source-return panels stay untouched.
+  const prepareViewerHeader = binding => {
+    const prior = panel;
+    if (!prior || !duplicateHeader(bound, connectedFiles, binding, sourceKey)) return;
+    return () => {
+      if (panel !== prior || layoutMode !== 'text-attached' || serializerRestoring ||
+          headerRepairing || entityRetargetLock || airReturnRenderRequest || dropdownLayoutState !== null ||
+          config().get(HEADER_ONLY_SETTING,false) || config().get(GROUPED_FILES_SETTING,false) ||
+          !duplicateHeader(bound, connectedFiles, binding, sourceKey)) return;
+      const route = airBrowserControlState(binding.filename, bound.classification.kind);
+      if (Object.values(route).some(Boolean)) return;
+      binding.assertCurrent();
+      layoutGeneration++;
+      selectionRequest++;
+      // Let disposal mark this companion closed. A later explicit open must attach normally.
+      prior.dispose();
+    };
+  };
   const savedSources = extensionContext.workspaceState.get(suppressionKey, []);
   const headerless = new Set((Array.isArray(savedSources) ? savedSources : []).map(sourceKey).filter(Boolean));
   const suppressed = filename => headerless.has(sourceKey(filename));
@@ -733,8 +789,9 @@ function register(vscode, extensionContext, isAssignedText) {
     // and auxiliary browsers from ever being routed into the header group.
     const requestedHeaderColumn=options?.headerColumn===vscode.ViewColumn?.Beside?vscode.ViewColumn.Beside:Number.isInteger(options?.headerColumn)&&options.headerColumn>0?options.headerColumn:0;
     if(!restoredPanel&&layoutMode==='explicitly-closed')layoutMode='text-attached';
-    panel = restoredPanel||vscode.window.createWebviewPanel('ikemenTextCompanion', 'IKEMaker Code Navigation', requestedHeaderColumn||preferredViewerColumn(vscode.ViewColumn.Beside, vscode.window.activeTextEditor?.viewColumn), { enableScripts: true, retainContextWhenHidden: true });headerFitApplied=false;
+    panel = restoredPanel||vscode.window.createWebviewPanel('ikemenTextCompanion', 'IKEMaker Code Navigation', requestedHeaderColumn||companionColumn(vscode.ViewColumn.Beside, vscode.window.activeTextEditor?.viewColumn), { enableScripts: true, retainContextWhenHidden: true });headerFitApplied=false;
     if(airReturnRenderRequest)airReturnRenderRequest.panel=panel;
+    require('./engine_selector').track(panel,()=>bound.descriptor?.ownerDef||bound.document?.fileName||'');
     if(options.scopedLayout===true){panel.reveal?.(requestedHeaderColumn,true);nativeColumn=options.viewColumn;}
     else if(config().get(HEADER_ONLY_SETTING,false)||requestedHeaderColumn===1){panel.reveal?.(1,true);nativeColumn=2;}else nativeColumn=nativeColumnFor(nativeColumn,panel.viewColumn);
     const retainedPanelPermissions=options.scopedLayout===true?require('./viewer_group').trackedPanels().filter(item=>item.viewColumn===requestedHeaderColumn).map(item=>require('./viewer_group').permitOwnedViewerColumn(item,panel,requestedHeaderColumn)):[];
@@ -758,7 +815,17 @@ function register(vscode, extensionContext, isAssignedText) {
     }});
     const openExactSource=async()=>{const document=bound.document,context=bound.contextModel?.snapshot(),sourceFingerprint=document?.getText?fingerprint(document.getText()):'',sourceVersion=document?String(document.version??sourceFingerprint):'',request={uri:uriKey(document),version:sourceVersion,fingerprint:sourceFingerprint,contextId:context?.identity||'',selectionRevision:context?.selectionRevision??-1};nativeColumn=nativeColumnFor(nativeColumn);const result=await exactSources.open('text-companion.exact-source',request,()=>vscode.window.showTextDocument(document,{preview:false,viewColumn:nativeColumn}));if(!result.available)vscode.window.showInformationMessage(result.reason);return result;};
     const execute=(command,withSeed=true)=>vscode.commands.executeCommand(command,...(withSeed&&bound.seed?[bound.seed,...labOwnerArgs(command,bound.descriptor?.ownerDef)]:[]));
-    const openTextConnected=async target=>{if(target==='air'){const returned=await require('./air_source_return').openAirSourceReturn(bound.document?.fileName||bound.seed,bound.descriptor?.ownerDef||'',{getDocuments:()=>vscode.workspace.textDocuments,inform:message=>vscode.window.showInformationMessage(message),open:(filename,options)=>require('./air_viewer').openAirPreview(vscode.Uri.file(filename),options)});if(returned.handled)return returned.opened;}return navigation.openConnected(bound.seed,target,undefined,undefined,undefined,bound.descriptor?.ownerDef?{def:path.resolve(bound.descriptor.ownerDef)}:undefined,{origin:'text'});};
+    const openTextConnected=async target=>{
+      if(target==='air'){
+        const source=bound.document?.fileName||bound.seed,airBrowser=require('./air_docking_workspace'),handoff=airBrowser.sourceHandoffDetails(source);
+        if(handoff?.sourceOrigin==='viewer'&&handoff.available)return airBrowser.focusSourceViewer(source);
+        if(!handoff){
+          const returned=await require('./air_source_return').openAirSourceReturn(source,bound.descriptor?.ownerDef||'',{getDocuments:()=>vscode.workspace.textDocuments,inform:message=>vscode.window.showInformationMessage(message),open:(filename,options)=>require('./air_viewer').openAirPreview(vscode.Uri.file(filename),options)});
+          if(returned.handled)return returned.opened;
+        }
+      }
+      return navigation.openConnected(bound.seed,target,undefined,undefined,undefined,bound.descriptor?.ownerDef?{def:path.resolve(bound.descriptor.ownerDef)}:undefined,{origin:'text'});
+    };
     const handlers={
       close:async()=>{if(config().get(HEADER_ONLY_SETTING,false)){panel?.reveal?.(panel.viewColumn,true);return vscode.window.showInformationMessage('Code Navigation protects access to the text editor while native tabs are hidden. Turn off Header-Only Text Layout before closing it.');}return panel?.dispose();},new:async()=>execute(TOOLBAR_COMMANDS.new,false),open:async()=>execute(TOOLBAR_COMMANDS.open,false),project:async()=>execute(TOOLBAR_COMMANDS.project,false),help:async()=>execute(TOOLBAR_COMMANDS.help,false),settings:async()=>execute(TOOLBAR_COMMANDS.settings,false),'suite-switch':async()=>execute(TOOLBAR_COMMANDS['suite-switch'],false),
       save:async()=>bound.document?.save(),'save-as':async()=>require('./text_save_as').run({vscode,focused:bound.document,documents:vscode.workspace.textDocuments}),'auto-save':async()=>{await require('./save_controls').toggleText(bound.document?.fileName||'');render();},'text-source':openExactSource,'connected-resources':async()=>openTextConnected('source'),backup:async()=>execute('ikemen.makeBackup'),recovery:async()=>execute('ikemen.mutations.openHistory'),run:async()=>execute('ikemen.launchGame'),versus:async()=>execute('ikemen.launchMirrorCurrent'),training:async()=>execute('ikemen.launchTrainingCurrent'),
@@ -767,8 +834,17 @@ function register(vscode, extensionContext, isAssignedText) {
     const dispatcher=createUniversalToolbarDispatcher({handlersBySurface:{'companion.text-toolbar':handlers},getToolbar:async()=>textToolbarModel(bound)});
     activation=panel.onDidChangeViewState?.(event=>{if(event.webviewPanel.active)claimSelection();});
     panel.webview.onDidReceiveMessage(async message => {
+      if(message?.type==='ikemaker.header.landing')return require('./header_landing').receive(panel,message);
       if(message?.type==='ikemenBrowserShortcut')return require('./viewer_browser_shortcut').handle(message,bound.document?.fileName||'', 'text',panel,{api:vscode,classification:bound.classification});
       if(message?.type===MESSAGE_TYPE){try{await dispatcher.dispatch('companion.text-toolbar',message);}catch{}return;}
+      if(message?.type==='viewerHistory'&&message.direction==='ready'){
+        navigation.registerHistoryPanel(panel,()=>bound);
+        return;
+      }
+      if(message?.type==='viewerHistory'){
+        if(panel?.active!==true||entityRetargetLock||message.direction==='edit')return;
+        return require('./viewer_history_controls').handle(message,panel,()=>navigation.sourceHistoryPoint(panel));
+      }
       if(await viewerToolbar.handleCommand(message,bound.document?.fileName||'',panel,bound.descriptor?.ownerDef))return;
       if(await viewerToolbar.handle(message,panel))return;
       if(!validBodyMessage(message))return;
@@ -776,13 +852,14 @@ function register(vscode, extensionContext, isAssignedText) {
       if(message.type==='dropdown-layout')return setDropdownLayout(message);
       if(message.type==='air-return-rendered'){
         const request=airReturnRenderRequest,current=bound.document?.fileName?path.resolve(bound.document.fileName).toLowerCase():'',route=(()=>{try{return require('./air_docking_workspace').sourceHandoffDetails(bound.document?.fileName||'');}catch(_){return null;}})();
-        const exact=Boolean(request&&request.panel===panel&&message.token===request.token&&current===request.filename&&route?.available!==false&&String(route?.origin||'').toLowerCase()===request.origin);
+        const exact=Boolean(request&&request.panel===panel&&message.token===request.token&&current===request.filename&&matchesAirReturnRoute(request,route));
         if(exact)settleAirReturnRender(true);
         return;
       }
       if(message.type==='toggle-grouped-files')return toggleGroupedFiles();
       if(message.type==='toggle-header-only')return toggleHeaderOnlyLayout();
       if(message.type==='focus-air-browser')return vscode.commands.executeCommand('air.focusActionsBrowser',bound.document?.uri||vscode.Uri.file(bound.document.fileName));
+      if(message.type==='focus-air-viewer')return vscode.commands.executeCommand('air.focusSourceViewer',bound.document?.uri||vscode.Uri.file(bound.document.fileName));
       if(message.type==='reopen-air-browser')return vscode.commands.executeCommand('air.reopenActionsBrowser',bound.document?.uri||vscode.Uri.file(bound.document.fileName));
       if(message.type==='close-air-source')return vscode.commands.executeCommand('air.closeSourceAndReturn',bound.document?.uri||vscode.Uri.file(bound.document.fileName));
       if(message.type==='reorder-connected'||message.type==='pin-connected'||message.type==='hide-connected'||message.type==='unhide-all-connected')return organizeConnected(message);
@@ -889,7 +966,7 @@ function register(vscode, extensionContext, isAssignedText) {
       nativeColumn=2;
     }
     if(!await selectConnected(connectedIndex,{forceWorkColumn:!options?.transitionPanel,forceBind:Boolean(options?.selectedFile),exactColumn:scopedLayout?.nativeColumn})||generation!==layoutGeneration){layoutMode='text-attached';return false;}
-    const selectedForReturn=bound.document?.fileName?path.resolve(bound.document.fileName):'',renderRequest=selectedForReturn?beginAirReturnRender(selectedForReturn):null;
+    const selectedForReturn=bound.document?.fileName?path.resolve(bound.document.fileName):'',renderRequest=selectedForReturn?beginAirReturnRender(selectedForReturn,options?.airBrowserOrigin):null;
     const restored=attachCompanion(null,{files:connectedFiles.map(file=>file.filename),viewColumn:nativeColumn,headerColumn,scopedLayout:Boolean(scopedLayout),context:options?.context||workspaceDescriptor||{}});if(renderRequest&&restored){renderRequest.panel=restored;render();}if(restored){if(scopedLayout){try{await require('./text_origin_layout').finishOriginTextLayout(vscode,restored,scopedLayout,connectedFiles[connectedIndex]?.filename);nativeColumn=scopedLayout.nativeGroup.viewColumn;}catch(error){layoutMode='text-attached';if(renderRequest&&airReturnRenderRequest===renderRequest)settleAirReturnRender(false);void vscode.window.showInformationMessage(error.message);return Object.freeze({attached:false,aborted:true,originClosed:true});}}else{await require('./text_transition_layout').attachHeaderLayout(vscode,restored,connectedFiles[connectedIndex]?.filename);nativeColumn=2;}}layoutMode='text-attached';await protectHeaderGroup();
     if(!restored){if(renderRequest&&airReturnRenderRequest===renderRequest)settleAirReturnRender(false);return false;}
     const selectedFile=bound.document?.fileName?path.resolve(bound.document.fileName):'';
@@ -1075,7 +1152,7 @@ function register(vscode, extensionContext, isAssignedText) {
     return repairProtectedHeader();
   };
   const ready=updateContext(vscode.window.activeTextEditor).then(()=>syncTextTabLayout()).then(()=>{if(config().get(HEADER_ONLY_SETTING,false))startupRepairTimer=setTimeout(()=>{startupRepairTimer=null;repairMissingRestoredHeader().catch(()=>{});},250);});
-  return { classify, actionsFor, primaryCommand, ready, toggle, open:openCompanion, bound:()=>bound, active:()=>active, connected:()=>({files:connectedFiles,index:connectedIndex,navigationMode:'tabs',nativeColumn,organization:currentFileOrganization}), createRetargetAdapter };
+  return { classify, actionsFor, primaryCommand, ready, toggle, prepareViewerHeader, open:openCompanion, bound:()=>bound, active:()=>active, connected:()=>({files:connectedFiles,index:connectedIndex,navigationMode:'tabs',nativeColumn,organization:currentFileOrganization}), createRetargetAdapter };
 }
 
 function createTextNavigationRetargetAdapter(registration,services={}){

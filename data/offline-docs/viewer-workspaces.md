@@ -93,28 +93,17 @@ Asset Auto Save defaults to off. It controls automatic SFF axis and Production W
 
 Production Workflow now follows the same Auto Save toggle. With it off, changes remain drafts until **Save Workflow**. **Discard Unsaved Changes** discards the current character and project-board drafts after confirmation. Drafts survive a restart in local VS Code workspace storage; they are not written into the project folder. Turning autosave on applies to subsequent edits; use Save Workflow to commit an existing draft immediately. **Save to project** on the issue form is an explicit save of that project board only.
 
-## Normal and Advanced asset presentation
+## Project engine target and asset viewers
 
-New users choose mode, collaboration, and focus areas on one setup page. **Normal** starts selected, with **Single user** and **Character** focus. Normal provides everyday creation and editing for Sprites, Animations, Sounds, Palettes, characters, and code. Advanced sections start collapsed; SFF’s extra Tools pane and SND’s build/profile pane start hidden. Groups remain accessible. Saved personal toolbar and layout customizations take precedence.
+Open **Tools → Project Engine Target**, **IKEMaker Home → Project Engine Target**, or **IKEMaker: Choose Project Engine Target**. New and unassigned IKEMEN projects can choose the Stable IKEMEN GO 1.0 compatibility target or an exact, locally registered Nightly build. Nightly features depend on the selected build. The preview shows the project folder, exact registry and target. Cancel leaves them unchanged. Project & Team Manager also lets you choose from registered custom builds.
 
-In Normal mode, opening another asset replaces the previous clean asset viewer in its editor group. Selection, search and scrolling are remembered during the current VS Code session. Unapplied SFF axes/review fields, AIR collision edits, and AIR frame-plan edits block switching; Save/Apply or Revert first. Failure to load or communicate with a viewer keeps the existing viewer available. Native source documents and other IKEMaker tools are not automatically closed. Opening AIR code does not automatically launch a viewer in Normal mode; use Animations when you want the visual editor.
+All viewer tools are available subject to the actual file, engine target and workspace permissions. **Focus & Team** records preferred Home focus areas and collaboration. Use **Pin Tools to Home** for project shortcuts.
 
-Use **Tools → Mode & Focus**, **IKEMaker Home → Mode & Focus**, or **IKEMaker: Change Mode** in the Command Palette to choose Advanced when you want multiple asset viewers and deeper controls. Existing edits stay open; single-viewer behavior takes effect on the next asset opening. The Interface Mode setting replaces the two older asset-presentation switches.
-
-This version simplifies the asset viewers; it does not lock down all VS Code tabs or consolidate every IKEMaker tool into one application window.
-
-## First-time mode and focus choice
-
-On first desktop use, one page offers **Player**, **Normal**, or **Advanced**. Player shows roster, stories, play, and the full Palette Workshop. Normal adds everyday creation and editing. Advanced adds deeper authoring and multiple viewers. The initial choices are Normal, Single user, and Character focus.
-
-Choose again with **Tools → Mode & Focus**, **IKEMaker Home → Mode & Focus**, or **IKEMaker: Change Mode** in the Command Palette. Normal and Advanced let you choose Single user or Team and any combination of Full Game, Character, Stage, Screenpack, and Storyboard focuses. Full Game is an independent game-level focus. Player hides these choices while retaining them for later. Cancel postpones first-time setup without saving a mode. Existing mode and project preferences remain in place.
-
-Mode changes open a matching Home screen and preserve existing tabs and unfinished work. Open viewers update their presentation when dialogs close. Player Home exposes Characters & Stages, Stories, Play, and Palette Workshop. Focus and collaboration affect what tools are shown, not the contents of project files. Existing projects without a saved focus continue showing all tools until you choose one; new-project defaults do not overwrite their settings.
-
+Multiple asset viewers can stay open. To explicitly replace the focused asset viewer, use **Open Visual Asset → Open in current visual tab**. Finish or revert pending edits before replacing that tab. Open in new tab keeps the existing viewer and its edits open.
 
 ### Asset logs
 
-**Open SFF Group Log** and **Open AIR Action Log** open an existing log without rewriting it. If no log exists, IKEMaker asks before creating one. To regenerate convention names and entries, use **Refresh SFF Group Log…** or **Refresh AIR Action Log…** in the Tools sidebar or Command Palette in Advanced mode. Review the destination and entry counts before applying. Custom names, notes and comments remain; removed archive entries stay in a separate retained section. Save or revert an open dirty log before refreshing. Concurrent log or archive changes stop the refresh rather than overwriting newer work.
+**Open SFF Group Log** and **Open AIR Action Log** open an existing log without rewriting it. If no log exists, IKEMaker asks before creating one. To regenerate convention names and entries, use **Refresh SFF Group Log…** or **Refresh AIR Action Log…** in the Tools sidebar or Command Palette. Review the destination and entry counts before applying. Custom names, notes and comments remain; removed archive entries stay in a separate retained section. Save or revert an open dirty log before refreshing. Concurrent log or archive changes stop the refresh rather than overwriting newer work.
 
 ### Recovery messages
 

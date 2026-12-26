@@ -855,6 +855,7 @@
       {
         "name": "remappal",
         "placeholder": "dst_pal_grp, dst_pal_item",
+        "description": "group, index drawn in place of every palette with the same colour count. Needs ownpal. Looked up literally: the RemapPal selected-slot rule does not apply. A missing palette is ignored. Ignored for common FX animations.",
         "required": false
       },
       {
@@ -1209,6 +1210,7 @@
       {
         "name": "remappal",
         "placeholder": "dst_pal_grp, dst_pal_item",
+        "description": "group, index drawn in place of every palette with the same colour count. Needs ownpal. Looked up literally: the RemapPal selected-slot rule does not apply. A missing palette is ignored.",
         "required": false
       },
       {
@@ -3098,6 +3100,7 @@
       {
         "name": "remappal",
         "placeholder": "dst_pal_grp, dst_pal_item",
+        "description": "group, index drawn in place of every palette with the same colour count. Needs ownpal. Looked up literally: the RemapPal selected-slot rule does not apply. A missing palette is ignored.",
         "required": false
       },
       {
@@ -3189,27 +3192,29 @@
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#redlifeset-new"
   },
   {
-    "description": "Changes one of the player’s palettes to another.",
+    "description": "Draws one of the player’s SFF palettes, named by group, index, in place of another. dest is required; source is optional. Source group -1 or no source: every palette with the same colour count as dest. Dest group -1: restores source. Both -1: clears all remaps. A missing palette or a different colour count changes nothing. Palettes with identical colour data follow the source; on SFF v1, source 1, 1 also covers the palettes of sprites 0,0 and 9000,0. Dynamic values are evaluated at run time. Stable 1.0 (81c6da7): dest is always the literal group, index. Nightly (f39d863): only when source evaluates to 1, 1 and dest to 1, current PalNo, and the character has a selectable palette mapping, the palette mapped to that slot is used; writing palNo or the same number gives the same result.",
     "name": "RemapPal",
     "params": [
       {
         "name": "source",
         "placeholder": "src_pal_grp, src_pal_item",
+        "description": "group, index of the palette to replace; index defaults to 0. Group -1, or no source: all palettes with dest's colour count.",
         "required": false
       },
       {
         "name": "dest",
         "placeholder": "dst_pal_grp, dst_pal_item",
-        "required": false
+        "description": "group, index of the palette to draw instead; index defaults to 0. Group -1 restores source.",
+        "required": true
       }
     ],
     "status": "old",
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#remappal-old"
   },
   {
-    "description": "Remaps one sprite with another (or does this for multiple sprites at once, based on character’s CNS RemapPreset data)",
+    "description": "Draws another sprite (group, number) in place of one, or applies a named RemapPreset from the character’s CNS data. When set, reset runs first, then preset, then source and dest, in whatever order they are written. source and dest need both numbers: a missing number or -1 in any position adds no remap, so there is no wildcard and no single-entry removal. A new dest for the same source replaces the old one. redirectid makes another player the target. Stable 1.0 (81c6da7): preset must be a quoted literal; how lifebar portraits follow remaps is not verified. Nightly (f39d863): animated lifebar portrait frames follow the remaps. A static lifebar portrait also follows a remap of the fight screen’s face.spr sprite, which can replace the character’s own lifebar portrait.",
     "name": "RemapSprite",
-    "params": [{"name":"preset","placeholder":"\"preset name\"","required":false,"capabilityAugmentations":[{"capabilityId":"zss.expanded-string-expressions","placeholder":"string expression","descriptionAppend":"A newer verified Nightly evaluates the remap preset name at runtime."}]}],
+    "params": [{"name":"reset","placeholder":"reset_flag","description":"Nonzero clears all of the target’s sprite remaps before anything else in this controller is applied.","required":false},{"name":"preset","placeholder":"\"preset name\"","description":"Name of a RemapPreset in the target’s data. An unknown name does nothing. Stable 1.0 accepts only a quoted literal.","required":false,"capabilityAugmentations":[{"capabilityId":"zss.expanded-string-expressions","placeholder":"string expression","descriptionAppend":"A newer verified Nightly evaluates the remap preset name at runtime."}]},{"name":"source","placeholder":"src_grp, src_num","description":"Sprite to replace; give both numbers. If one is missing or -1, dest adds nothing.","required":false},{"name":"dest","placeholder":"dst_grp, dst_num","description":"Sprite to draw instead; give both numbers. If one is missing or -1, nothing is added.","required":false},{"name":"redirectid","placeholder":"player_id","description":"Player ID whose sprite remaps change; preset is looked up in that player’s data.","required":false}],
     "status": "new",
     "url": "https://potsmugen.github.io/ikemen-merged-docs/sctrl#remapsprite-new"
   },

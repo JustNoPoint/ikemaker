@@ -33,9 +33,10 @@ function read(text) {
     String(text).split('\n').forEach((raw, offset) => {
         const line = raw.trim(), n = offset + 1;
         if (!line || line.startsWith(';')) return;
-        if (line.startsWith('[') && line.endsWith(']')) {
+        const header = /^\[([^\]]*)\]\s*(?:;.*)?$/.exec(line);
+        if (header) {
             finish();
-            const section = /^(\S+)\s+(.+)$/.exec(line.slice(1, -1).trim());
+            const section = /^(\S+)\s+(.+)$/.exec(header[1].trim());
             const ids = section && pair(section[2]);
             if (!ids) errors.push(`line ${n}: can't read section "${line}"`);
             else current = { type: section[1].toLowerCase(), group: ids[0], index: ids[1], line: n };
@@ -53,7 +54,7 @@ function read(text) {
             if (!value) errors.push(`line ${n}: file value is empty`);
             else current.file = value;
         } else {
-            const values = pair(value);
+            const values = pair(value.split(';', 1)[0]);
             if (!values) errors.push(`line ${n}: bad ${key} "${value}"`);
             else current[key] = key === 'axis' ? { x: values[0], y: values[1] } : { group: values[0], index: values[1] };
         }

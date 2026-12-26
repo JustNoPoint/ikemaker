@@ -100,4 +100,127 @@ function cleanup(text,request,artwork=()=>null) {
   const detail=(request.mode==='normalize'?'Normalize existing declarations; sort '+options.sort+'. '+(request.reindex?'Renumbering enabled: compare the slot mappings and index-sensitive code below.':'Numeric box identities retained; code references are not rewritten.'):'Silhouette proposals: '+options.kind+', up to '+options.count+' boxes, '+options.layout+', alpha cutoff '+options.alphaThreshold)+ '\nScope: '+(request.explicitOnly?'only frame-local declarations':'local and inherited/default ownership as listed')+'\n'+rows.join('\n')+'\nInherited blocks made local: '+materialized+'. Comment lines/end-of-line comments retained or moved with their boxes: '+commentsMoved+'.\nIndex-sensitive assigned source review: '+(referenceLines.length?referenceLines.join('\n'):(request.referenceStatus||'No source inventory supplied; index-sensitive references remain unverified.'))+'\nShared defaults remain shared; silhouette proposals create local overrides. Unselected kinds and actions are preserved.';
   return {patches,rows,detail,indexMappings:mappings,commentsMoved,materialized,references};
 }
-module.exports={scan,settings,silhouetteBoxes,compareBoxes,normalizeBlock,cleanup,SORTS};
+function inspectAuthoredCollisionAction(range, current, fail) {
+  if (current?.readOnly || !current?.frames.length ||
+      /\r(?!\n)|\0|;[^\r\n]*\bIKEMaker\s+(?:generated layer animation\b|link-except\s*=)/i.test(range.text)) fail();
+  const { actions: [action], lines } = scan(range.text);
+  if (action.frames.length !== current.frames.length) fail();
+  const blocks = new Map(action.blocks.map(block => [block.start, block]));
+  const frames = new Set(action.frames.map(frame => frame.start));
+  let block;
+  const declared = new Map();
+  for (const row of lines.slice(1)) {
+    if (block && row.index < block.end) continue;
+    block = blocks.get(row.index);
+    if (block) {
+      if (declared.get(block.kind) === 'local' || (block.isDefault && declared.has(block.kind)) ||
+          block.boxes.some(box => box.slot >= block.boxes.length ||
+            box.rect.some(value => value < -2147483648 || value > 2147483647))) fail();
+      declared.set(block.kind, block.isDefault ? 'default' : 'local');
+    } else if (frames.has(row.index)) {
+      if (row[0].replace(/;.*/, '').split(',').length > 10) fail();
+      declared.clear();
+    } else if (!/^(?:LoopStart|Interpolate[ \t]+(?:Offset|Scale|Angle|Blend))?$/i.test(row[0].replace(/;.*/, '').trim())) fail();
+  }
+  if (declared.size) fail();
+  return { action, lines };
+}
+
+function linkedCollisionBaseActions(source) {
+  const markers = source.matchAll(/^[ \t]*;[ \t]*IKEMaker generated layer animation\b[^\r\n]*?;[ \t]*base[ \t]*=[ \t]*(-?\d+)\b/gim);
+  return new Set(Array.from(markers, marker => Number(marker[1])));
+}
+
+function planBoxClear(text, actionNumber, frameIndex, group) {
+  const { actionSourceRanges, applyActionPatches, parseAir } = require('./air_preview_model');
+  const wholeAction = frameIndex === null;
+  const kinds = group === 'both' ? ['clsn1', 'clsn2'] : [group];
+  if (!kinds.every(kind => ['clsn1', 'clsn2'].includes(kind)) || !Number.isSafeInteger(actionNumber) ||
+      (!wholeAction && (!Number.isSafeInteger(frameIndex) || frameIndex < 0))) {
+    throw new Error('Choose an exact authored AIR scope and collision group.');
+  }
+  const bom = text.startsWith('\uFEFF') ? 1 : 0;
+  const source = text.slice(bom);
+  const ranges = actionSourceRanges(source);
+  const matches = ranges.filter(range => range.number === actionNumber);
+  const fail = () => { throw new Error('The selected AIR Action or frame has ambiguous collision source. Review it in AIR Source.'); };
+  if (matches.length !== 1 || source.split(/\r?\n/).filter(line => /^\s*\[\s*begin\s+action\b/i.test(line)).length !== ranges.length) fail();
+  const [range] = matches;
+  const parsed = parseAir(source);
+  if (parsed.some(action => action.readOnly && action.resolvedFrom === actionNumber)) {
+    throw new Error('Another Action inherits this Action. Review the shared source before clearing boxes.');
+  }
+  const current = parsed.find(action => action.number === actionNumber);
+  if (!wholeAction && !current?.frames[frameIndex]) fail();
+  if (wholeAction && linkedCollisionBaseActions(source).has(actionNumber)) {
+    throw new Error('A generated layer Action links to this Action. Review the linked source before clearing its boxes.');
+  }
+
+  const { action, lines } = inspectAuthoredCollisionAction(range, current, fail);
+
+  const offset = range.start + bom;
+  const patches = [], rows = [];
+  const fileEol = range.text.match(/\r?\n/)?.[0] || '\n';
+  const addZeroPatch = block => {
+    const replacement = block.header.replace(/(:[ \t]*)\d+/, (_count, prefix) => prefix + '0') + block.boxes.map(box =>
+      box.leading.join('') + (box.comment ? box.indent + box.comment + (box.raw.match(/\r?\n$/)?.[0] || fileEol) : '')
+    ).join('');
+    patches.push({ start: offset + block.start, end: offset + block.end, text: replacement });
+  };
+  const groupName = kind => kind === 'clsn1' ? 'Clsn1' : 'Clsn2';
+  if (wholeAction) {
+    for (const kind of kinds) {
+      const chosen = action.blocks.filter(block => block.kind === kind && block.boxes.length > 0);
+      const defaults = chosen.filter(block => block.isDefault).length;
+      const locals = chosen.length - defaults;
+      const count = chosen.reduce((total, block) => total + block.boxes.length, 0);
+      chosen.forEach(addZeroPatch);
+      rows.push(chosen.length
+        ? `Clear ${count} authored ${groupName(kind)} ${count === 1 ? 'box' : 'boxes'} from ${defaults} shared ${defaults === 1 ? 'default' : 'defaults'} and ${locals} local ${locals === 1 ? 'block' : 'blocks'}.`
+        : groupName(kind) + ' is already empty.');
+    }
+  } else {
+    const frame = action.frames[frameIndex], frameRow = lines[current.frames[frameIndex].line - range.lineIndex - 1];
+    if (frameRow?.index !== frame.start) fail();
+    const eol = frameRow[0].match(/\r?\n$/)?.[0] || fileEol;
+    const indent = /^[ \t]*/.exec(frameRow[0])[0];
+    let inserted = '';
+    for (const kind of kinds) {
+      const name = groupName(kind);
+      const local = frame.local[kind], count = frame.effective[kind]?.boxes.length || 0;
+      if (count !== current.frames[frameIndex][kind + 'AuthoredRecords'].length) fail();
+      if (!count) {
+        rows.push(name + ' is already empty.');
+        continue;
+      }
+      if (local) addZeroPatch(local);
+      else inserted += indent + name + ': 0' + eol;
+      rows.push(`Clear ${count} ${name} ${count === 1 ? 'box' : 'boxes'} using a local zero declaration.`);
+    }
+    if (inserted) patches.push({ start: offset + frame.start, end: offset + frame.start, text: inserted });
+  }
+  const afterText = applyActionPatches(text, patches);
+  const after = parseAir(afterText).find(item => item.number === actionNumber);
+  const geometry = (frame, field) => JSON.stringify(frame[field].map(box => [box.index, box.rawRect || box.rect]));
+  if (after?.frames.length !== current.frames.length || current.frames.some((before, index) =>
+    ['clsn1', 'clsn2'].some(kind => {
+      const next = after.frames[index];
+      const records = kind + 'AuthoredRecords', defaults = kind + 'DefaultAuthoredRecords';
+      return (wholeAction && kinds.includes(kind) ? next[defaults].length !== 0 : geometry(before, defaults) !== geometry(next, defaults)) ||
+        ((wholeAction || index === frameIndex) && kinds.includes(kind)
+          ? next[records].length !== 0
+          : geometry(before, records) !== geometry(next, records));
+    }))) fail();
+  return { patches, beforeText: text, afterText, rows, framesInScope: wholeAction ? current.frames.length : 1 };
+}
+
+function planFrameBoxClear(text, actionNumber, frameIndex, group) {
+  if (frameIndex === null) throw new Error('Choose an exact authored AIR frame.');
+  return planBoxClear(text, actionNumber, frameIndex, group);
+}
+
+function planActionBoxClear(text, actionNumber, group) {
+  return planBoxClear(text, actionNumber, null, group);
+}
+
+module.exports={scan,settings,silhouetteBoxes,compareBoxes,normalizeBlock,cleanup,inspectAuthoredCollisionAction,linkedCollisionBaseActions,planFrameBoxClear,planActionBoxClear,SORTS};

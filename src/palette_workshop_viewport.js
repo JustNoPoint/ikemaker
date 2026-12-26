@@ -12,7 +12,7 @@ function installPaletteWorkshopViewport() {
   let appliedTop = window.scrollY, appliedLeft = window.scrollX;
   const nativeScrollTo=window.scrollTo;
   window.scrollTo=function(...args){if(backgroundFocus&&!internalScroll)userIntent();return nativeScrollTo.apply(this,args)};
-  const scrollSelector = '#libraryList,#embeddedPaletteList,.colors,.comparison-grid,.large-preview,.template-canvas-palette-panel,[data-layout-board]';
+  const scrollSelector = '#libraryList,#embeddedPaletteList,.colors,.comparison-grid,.large-preview,.template-canvas-palette-panel,[data-layout-board],[id^="pane-pwBanks-"],[id^="pane-pwProof-"]';
   function locator(node) {
     if (!node || node === document.body) return null;
     if (node.id) return '#' + CSS.escape(node.id);
@@ -147,7 +147,13 @@ function installPaletteWorkshopViewport() {
       if (node) { node.scrollTop = entry.top; node.scrollLeft = entry.left; }
     }
     const focused = state.focus && resolve(state.focus);
-    if (focused && state.focus.node !== focused && document.activeElement === document.body) focused.focus({ preventScroll: true });
+    if (focused && state.focus.node !== focused && document.activeElement === document.body) {
+      // Keep compact header auto-reveal for real keyboard focus only.
+      const restoringColor = focused.id === 'liveColor' || focused.getAttribute('aria-keyshortcuts') === 'Space Enter';
+      if (restoringColor) focused.setAttribute('data-palette-viewport-restore-focus', '');
+      try { focused.focus({ preventScroll: true }); }
+      finally { if (restoringColor) focused.removeAttribute('data-palette-viewport-restore-focus'); }
+    }
     if (state.viewport) {
       state.top = restoreAnchor(state.anchor, state.top, state.left);
       anchor = state.anchor;
@@ -158,6 +164,9 @@ function installPaletteWorkshopViewport() {
     const type = event.data?.type;
     if (typeof type !== 'string' || !type.startsWith('palette')) return;
     if (navigation.has(type)) { userIntent(); return; }
+    capture();
+  }, true);
+  function capture() {
     if (!document.querySelector('.palette-desk')) return;
     // Keyboard paging and wheel scrolling continue asynchronously in Chromium.
     // An echo between input and the last compositor scroll event must not
@@ -170,7 +179,7 @@ function installPaletteWorkshopViewport() {
     if (pending) release();
     const focus = document.activeElement;
     const state = {
-      generation: ++generation, left, top, anchor: retainedAnchor, viewport,
+      generation: ++generation, left, top, anchor: focus?.id === 'liveColor' ? null : retainedAnchor, viewport,
       minHeight: document.body.style.minHeight,
       disclosures: Array.from(document.querySelectorAll('#sections details'), node => ({ node, selector: locator(node), open: node.open })),
       scrollers: Array.from(document.querySelectorAll(scrollSelector), node => {
@@ -187,8 +196,8 @@ function installPaletteWorkshopViewport() {
     document.body.style.minHeight = document.body.getBoundingClientRect().height + 'px';
     state.observer.observe(document.body);
     state.timer = setTimeout(() => { if (pending === state) { restore(state); release(); } }, 500);
-  }, true);
-  return function finishPaletteViewportUpdate() {
+  }
+  function finishPaletteViewportUpdate() {
     const state = pending;
     if (!state) return;
     restore(state);
@@ -197,7 +206,10 @@ function installPaletteWorkshopViewport() {
       if (window.scrollX !== state.left || window.scrollY !== state.top) { release(); return; }
       restore(state);
     });
-  };
+  }
+  finishPaletteViewportUpdate.release = () => { anchor = null; release(); };
+  finishPaletteViewportUpdate.preserve = render => { capture(); render(); finishPaletteViewportUpdate(); };
+  return finishPaletteViewportUpdate;
 }
 
 module.exports = { installPaletteWorkshopViewport };

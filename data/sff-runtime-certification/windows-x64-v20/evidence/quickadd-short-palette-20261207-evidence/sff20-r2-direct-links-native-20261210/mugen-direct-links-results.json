@@ -1,0 +1,140 @@
+{
+  "kind": "supplemental-stock-mugen-sff-runtime-results",
+  "fixtureManifestSha256": "450c56d86f965b600c9fbdaf8c96572bd82102d2b82c54884667b33075502041",
+  "writerProfile": "sff-v2.0-raw8-compare-only",
+  "adoptionAllowed": false,
+  "platformId": "windows-x64",
+  "tester": "Codex Sol, native Windows desktop",
+  "testedAt": "2026-12-10T13:36:48.856Z",
+  "osVersion": "Windows 10.0.26300 x64",
+  "mugenBuild": "Stock Elecbyte M.U.G.E.N 1.0, native version 1.00 (2011.01.18), executable SHA256 887d00a04e94cd8df394304822b2a36f956516aa60c113576fd8ba9d3f9a06c4",
+  "fixtureId": "direct-links",
+  "fixtureByteHash": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+  "checks": {
+    "load": "pass",
+    "reopen": "pass",
+    "identityTable": "pending",
+    "renderComparison": "fail",
+    "transparency": "pass",
+    "linkedData": "pass"
+  },
+  "checkEvidence": {
+    "load": [
+      {
+        "id": "mugen-load.invocation.json",
+        "sha256": "f580a590ed66d28e95130dedcc7c0c3fd969d8656a5d1090ab5b04358b58193b",
+        "description": "Initial stock process with exact fixture and wrapper"
+      },
+      {
+        "id": "mugen-load.runtime.log",
+        "sha256": "4e4a4d2df5f00902fe516f25c3c692c21114fdd9ded62a20039af6caf3b9e5ec",
+        "description": "Native log: stage background loaded, 16-bit mode"
+      },
+      {
+        "id": "mugen-load-0.jpg",
+        "sha256": "63067fdf931718831570dff985885e8894cc69eacfb5fc81eecae8885d9e4c61",
+        "description": "Native stage visual success"
+      }
+    ],
+    "reopen": [
+      {
+        "id": "mugen-reopen.invocation.json",
+        "sha256": "6d0c4311fb25603ac13ece423380225f82a515ba6a24bc4414974ce82f3a5fce",
+        "description": "Fresh-process stock launch with same fixture and wrapper"
+      },
+      {
+        "id": "mugen-reopen.runtime.log",
+        "sha256": "184d61977487c9e71318b6d50a68a041b26e4709449e3b9e36188e377417a73f",
+        "description": "Native log: stage background loaded again"
+      },
+      {
+        "id": "mugen-reopen-0.jpg",
+        "sha256": "536ae7a6eefd9f5bb125112afae66417d17fca4e39ff4d03e55f58109a6537a4",
+        "description": "Both identities visible after fresh launch"
+      }
+    ],
+    "identityTable": [],
+    "renderComparison": [
+      {
+        "id": "quickadd-direct-links-r2.def",
+        "sha256": "fc83f435ec0bf99e942c4a40f6b6e1c5491bd2363a3198e59d9be186af427c84",
+        "description": "Separate source and linked identities, same masked draw settings"
+      },
+      {
+        "id": "render-layout.json",
+        "sha256": "cc3c4babd022d576d098fbc8800ae6d43268b1bc58b71036fab4f88b65038d47",
+        "description": "Expected RGBA PNG mapping and both native origins and displacement"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "7d7739c8cb9e0f982e6b6f1749bf42e94f34770250241c3ec69883c64a302382",
+        "description": "Native initial framebuffer"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "57df5b437b8a14cd80096ba59a49f5aa9543d95808ecec0a9029fa9d85fb954b",
+        "description": "Native fresh-process framebuffer"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "4b2f1606ea94cf4d618ae246a8487a8b2dcd3832d1a46efb8e6d10bcf8378eb2",
+        "description": "Both identity patterns compare across every tile, with exact masked magenta and measured opaque RGB deltas"
+      }
+    ],
+    "transparency": [
+      {
+        "id": "quickadd-direct-links-r2.def",
+        "sha256": "fc83f435ec0bf99e942c4a40f6b6e1c5491bd2363a3198e59d9be186af427c84",
+        "description": "Separate source and linked identities, same masked draw settings"
+      },
+      {
+        "id": "render-layout.json",
+        "sha256": "cc3c4babd022d576d098fbc8800ae6d43268b1bc58b71036fab4f88b65038d47",
+        "description": "Expected RGBA PNG mapping and both native origins and displacement"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "7d7739c8cb9e0f982e6b6f1749bf42e94f34770250241c3ec69883c64a302382",
+        "description": "Native initial framebuffer"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "57df5b437b8a14cd80096ba59a49f5aa9543d95808ecec0a9029fa9d85fb954b",
+        "description": "Native fresh-process framebuffer"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "4b2f1606ea94cf4d618ae246a8487a8b2dcd3832d1a46efb8e6d10bcf8378eb2",
+        "description": "Both identity patterns compare across every tile, with exact masked magenta and measured opaque RGB deltas"
+      }
+    ],
+    "linkedData": [
+      {
+        "id": "quickadd-direct-links-r2.def",
+        "sha256": "fc83f435ec0bf99e942c4a40f6b6e1c5491bd2363a3198e59d9be186af427c84",
+        "description": "Separate source and linked identities, same masked draw settings"
+      },
+      {
+        "id": "render-layout.json",
+        "sha256": "cc3c4babd022d576d098fbc8800ae6d43268b1bc58b71036fab4f88b65038d47",
+        "description": "Expected RGBA PNG mapping and both native origins and displacement"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "7d7739c8cb9e0f982e6b6f1749bf42e94f34770250241c3ec69883c64a302382",
+        "description": "Native initial framebuffer"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "57df5b437b8a14cd80096ba59a49f5aa9543d95808ecec0a9029fa9d85fb954b",
+        "description": "Native fresh-process framebuffer"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "4b2f1606ea94cf4d618ae246a8487a8b2dcd3832d1a46efb8e6d10bcf8378eb2",
+        "description": "Both identity patterns compare across every tile, with exact masked magenta and measured opaque RGB deltas"
+      }
+    ]
+  },
+  "notes": "Strict expected-versus-native RGB match failed for opaque samples in the stock 16-bit framebuffer. Maximum per-channel delta observed is 6; no tolerance is applied. Both identities produce identical per-cell samples over all 20 tiles each in both processes. Alpha-zero exposes exact magenta backing; effective visible linked color/pixel output and relative axes passed. Logs identify 16-bit mode; sampling does not prove the exact source of the RGB difference or the full palette/physical ordering."
+}

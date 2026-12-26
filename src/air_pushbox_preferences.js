@@ -4,9 +4,12 @@ const path = require('path');
 const { parseAir } = require('./air_preview_model');
 const { sourceFingerprint } = require('./air_batch_scope');
 const { frameRole } = require('./air_clsn2_batch_model');
+const { identity: canonicalIdentity } = require('./viewer_character_owner_choice');
 
 const POSES = Object.freeze(['stand', 'crouch', 'air', 'down']);
 const STORAGE = 'ikemaker.air.pushboxVisibility.v1';
+const OVERLAY_STORAGE = 'ikemaker.air.pushboxOverlays.v1';
+const OVERLAYS = Object.freeze(['authored', 'draft']);
 
 function identity(filename) {
   if (!filename) return '';
@@ -16,6 +19,15 @@ function identity(filename) {
 
 function scopeKey(airPath, ownerDef) {
   return STORAGE + '.' + sourceFingerprint(JSON.stringify([identity(airPath), identity(ownerDef)]));
+}
+
+function overlayKey(airPath, ownerDef, identify = canonicalIdentity) {
+  if (!airPath || !ownerDef) return '';
+  return OVERLAY_STORAGE + '.' + sourceFingerprint(JSON.stringify([identify(airPath), identify(ownerDef)]));
+}
+
+function normalizeOverlays(value) {
+  return { authored: value?.authored === true, draft: value?.draft === true };
 }
 
 function actionRevisions(text, actions = parseAir(text)) {
@@ -70,17 +82,45 @@ class AirPushboxPreferences {
     ) : [];
   }
 
-  async write(airPath, ownerDef, transform) {
-    if (!this.state?.update) throw new Error('Workspace storage for push-box overlay choices is unavailable.');
-    const key = scopeKey(airPath, ownerDef), prior = this.writes.get(key) || Promise.resolve();
-    const write = prior.catch(() => undefined).then(async () => {
-      const current = this.records(airPath, ownerDef), next = transform(current);
-      if (next !== current) await this.state.update(key, next.length ? next : undefined);
-      return next;
+  overlays(airPath, ownerDef) {
+    const key = overlayKey(airPath, ownerDef);
+    if (!key) return normalizeOverlays();
+    const legacyKey = overlayKey(airPath, ownerDef, identity);
+    return normalizeOverlays(this.state?.get?.(key) ?? (legacyKey !== key ? this.state?.get?.(legacyKey) : null));
+  }
+
+  async chooseOverlay(airPath, ownerDef, overlay, visible, assertCurrent = () => {}) {
+    const key = overlayKey(airPath, ownerDef);
+    if (!key || !OVERLAYS.includes(overlay) || typeof visible !== 'boolean') {
+      throw new Error('Choose an exact AIR owner and valid push-box overlay.');
+    }
+    return this.enqueue(key, async () => {
+      assertCurrent();
+      const next = { ...this.overlays(airPath, ownerDef), [overlay]: visible };
+      await this.state.update(key, next);
+      const saved = this.state.get(key);
+      if (saved?.authored !== next.authored || saved?.draft !== next.draft) {
+        throw new Error('The remembered push-box overlay could not be verified.');
+      }
+      return saved;
     });
+  }
+
+  async enqueue(key, operation) {
+    if (!this.state?.update) throw new Error('Workspace storage for push-box overlay choices is unavailable.');
+    const prior = this.writes.get(key) || Promise.resolve();
+    const write = prior.catch(() => undefined).then(operation);
     this.writes.set(key, write);
     try { return await write; }
     finally { if (this.writes.get(key) === write) this.writes.delete(key); }
+  }
+
+  async write(airPath, ownerDef, transform) {
+    return this.enqueue(scopeKey(airPath, ownerDef), async () => {
+      const current = this.records(airPath, ownerDef), next = transform(current);
+      if (next !== current) await this.state.update(scopeKey(airPath, ownerDef), next.length ? next : undefined);
+      return next;
+    });
   }
 
   async choose(airPath, ownerDef, action, element, revision, poses) {
@@ -127,4 +167,4 @@ class AirPushboxPreferences {
   }
 }
 
-module.exports = { POSES, scopeKey, actionRevisions, suggestedPoses, poseKey, projectPreferences, AirPushboxPreferences };
+module.exports = { POSES, OVERLAYS, scopeKey, actionRevisions, suggestedPoses, poseKey, projectPreferences, AirPushboxPreferences };

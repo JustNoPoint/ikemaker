@@ -41,10 +41,10 @@ function normalizeProject(item = {}) {
     distributionIntent: DISTRIBUTION_INTENTS.includes(clean(item.distributionIntent).toLowerCase()) ? clean(item.distributionIntent).toLowerCase() : 'undecided',
     contentBasis: CONTENT_BASES.includes(clean(item.contentBasis).toLowerCase()) ? clean(item.contentBasis).toLowerCase() : 'mixed',
     sourceResearch: Boolean(item.sourceResearch), ownership: 'game',
-    engineTarget: engineRegistry.normalizeTarget(item.engineTarget),
+    ...(typeof item.engineTarget?.buildId === 'string' && item.engineTarget.buildId.trim() ? { engineTarget: engineRegistry.normalizeTarget(item.engineTarget) } : {}),
     engineAdoptionHistory: Array.isArray(item.engineAdoptionHistory) ? item.engineAdoptionHistory.map((entry) => ({
       adoptedAt: clean(entry.adoptedAt) || null,
-      previousTarget: engineRegistry.normalizeTarget(entry.previousTarget),
+      previousTarget: entry.previousTarget === null ? null : engineRegistry.normalizeTarget(entry.previousTarget),
       newTarget: engineRegistry.normalizeTarget(entry.newTarget),
       catalogRevision: Math.max(0, Number(entry.catalogRevision) || 0),
       migrationRecord: clean(entry.migrationRecord), verificationSummary: clean(entry.verificationSummary)

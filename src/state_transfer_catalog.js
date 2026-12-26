@@ -10,6 +10,23 @@ const { adjacentDocumentation } = require('./analyzer');
 
 const DEFAULT_STATE_LIMITS = Object.freeze({ files: 256, fileBytes: 2 * 1024 * 1024, totalBytes: 16 * 1024 * 1024, records: 100000 });
 
+// One file's declarations and transfers depend only on its name, grammar, capabilities and text, so they are remembered
+// by exactly those. Each caller still reads and hashes the file, and gets its own copy.
+const parsedSources = new Map(), PARSED_SOURCES = 320, PARSED_BYTES = 32 * 1024 * 1024;
+let parsedBytes = 0;
+function parsedState(text, contentHash, filename, languageId, capabilities) {
+  const {serialize, deserialize} = require('node:v8');
+  const key = [filename, languageId, JSON.stringify(capabilities ?? null), contentHash].join('\0'), held = parsedSources.get(key);
+  if (held) { parsedSources.delete(key); parsedSources.set(key, held); return deserialize(held); }
+  const parsed = parseStateSource(text, filename, languageId, { capabilities }), data = serialize(parsed);
+  parsedSources.set(key, data); parsedBytes += data.length;
+  while (parsedSources.size > PARSED_SOURCES || parsedBytes > PARSED_BYTES) {
+    const oldest = parsedSources.keys().next().value;
+    parsedBytes -= parsedSources.get(oldest).length; parsedSources.delete(oldest);
+  }
+  return parsed;
+}
+
 function openDocuments(vscode) {
   return new Map((vscode.workspace.textDocuments || []).filter(document => document?.fileName).map(document => [normalized(document.fileName), document]));
 }
@@ -201,7 +218,7 @@ async function buildStateTransferCatalog(vscode, seed, service = require('./map_
       totalBytes += loaded.snapshot.bytes;
       if (loaded.snapshot.bytes > limits.fileBytes) { limitations.push(`${path.basename(source.filename)} exceeds the per-file state-source limit.`); continue; }
       if (totalBytes > limits.totalBytes) { limitations.push('The runtime state-source byte limit was exceeded.'); break; }
-      const languageId = loaded.document?.languageId || (/\.zss$/i.test(source.filename) ? 'zss' : 'ikemen-cns'), parsed = parseStateSource(loaded.text, source.filename, languageId, { capabilities: overrides.capabilities });
+      const languageId = loaded.document?.languageId || (/\.zss$/i.test(source.filename) ? 'zss' : 'ikemen-cns'), parsed = parsedState(loaded.text, loaded.snapshot.hash, source.filename, languageId, overrides.capabilities);
       recordCount += parsed.declarations.length + parsed.transfers.length;
       if (recordCount > limits.records) { limitations.push('The runtime state record limit was exceeded.'); break; }
       const entry = { ...source, order, uri: loaded.document?.uri || vscode.Uri.file(source.filename), version: loaded.snapshot.version, dirty: loaded.snapshot.dirty, hash: loaded.snapshot.hash, bytes: loaded.snapshot.bytes, text: loaded.text, grammar: parsed.grammar, declarations: parsed.declarations, transfers: parsed.transfers };

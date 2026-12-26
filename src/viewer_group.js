@@ -46,7 +46,20 @@ function fallbackIsReserved(value){
   return groups.length===1&&reservedGroups().has(groups[0]);
 }
 function latestAvailablePanel(avoidColumn=0){return [...tracked].reverse().find(panel=>valid(panel?.viewColumn)&&panel.viewColumn!==avoidColumn&&!panelIsReserved(panel));}
-function preferredViewerColumn(fallback, avoidColumn = 0) {
+// A viewer opens as a normal tab in the active editor group. The text header's own groups are the only exception.
+// Only an explicit Open Beside or Float makes another group.
+function activeViewerColumn(){
+  const group=topology()?.active;
+  return valid(group?.viewColumn)&&!reservedGroups().has(group)&&!numericReservations().has(group.viewColumn)?group.viewColumn:0;
+}
+function preferredViewerColumn(fallback) {
+  const active=activeViewerColumn();if(active)return active;
+  const other=companionColumn(fallback);
+  // Without a live group list the active group is the safe answer; a reserved group still needs another one.
+  return other===-2&&!topology()?.active&&!fallbackIsReserved(fallback)?-1:other;
+}
+// A companion (the text header, coding assistance) belongs next to the source, not on top of it.
+function companionColumn(fallback, avoidColumn = 0) {
   const remembered=[...tracked].reverse().find(panel=>panel?.viewColumn===column&&column!==avoidColumn&&!panelIsReserved(panel));if(remembered)return column;
   const available=latestAvailablePanel(avoidColumn);if(available){column=available.viewColumn;return column;}
   if(valid(column)&&column!==avoidColumn&&!fallbackIsReserved(column))return column;
@@ -182,4 +195,4 @@ function revealInViewerGroup(panel, preserveFocus = false, fallback = 1) {
 }
 function resetViewerGroupForTests() { ownedColumnPermissions=new WeakMap();column = 0; tracked.clear(); reservations.clear(); topologyProvider=null; }
 
-module.exports = { permitOwnedViewerColumn,trackedPanels:()=>[...tracked], configureViewerTopology, preferredViewerColumn, focusedVisualWorkspaceColumn, trackViewerPanel, revealInViewerGroup, restoredAssetColumn, reserveViewerColumns, releaseViewerColumns, relocateReservedViewerPanels, closeViewerGroupForText, resetViewerGroupForTests };
+module.exports = { permitOwnedViewerColumn,trackedPanels:()=>[...tracked], configureViewerTopology, preferredViewerColumn, companionColumn, focusedVisualWorkspaceColumn, trackViewerPanel, revealInViewerGroup, restoredAssetColumn, reserveViewerColumns, releaseViewerColumns, relocateReservedViewerPanels, closeViewerGroupForText, resetViewerGroupForTests };

@@ -1,5 +1,5 @@
 'use strict';
-function clientScript() { return `(()=>{
+function clientScript() { return `const catalogView=(()=>{
   ${require('./list_drag_client').clientScript()}
   const moveRows=(${require('./view_list_move').moveSelectedRows.toString()}),archiveKey=()=>String(model.filename||'').replace(/\\\\/g,'/').toLowerCase();let activeKey=archiveKey(),views=retained.paletteViews||{},order=views[activeKey]?.order||[],marks=new Set(views[activeKey]?.marks||[]),last=null;
   const sort=document.getElementById('paletteSort'),option=document.createElement('option');option.value='custom';option.textContent='Saved view order';sort.append(option);
@@ -16,5 +16,56 @@ function clientScript() { return `(()=>{
   paletteList.addEventListener('keydown',event=>{if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const chosen=selected(),start=Math.min(...chosen.map(id=>order.indexOf(id)).filter(index=>index>=0))+1,maximum=order.length-chosen.length+1;move(Math.max(1,Math.min(maximum,start+(event.key==='ArrowUp'?-1:1))),chosen)});
   installListDrag({root:paletteList,selector:'.palette-move-handle',targetSelector:'[data-palette-id]',preventNative:true,edgeVelocity:listEdgeVelocity,drop:(source,target,after)=>{reconcile();const id=source.dataset.paletteId,targetId=target.dataset.paletteId,chosen=marks.has(id)?[...marks]:[id],remaining=order.filter(key=>!chosen.includes(key)),index=remaining.indexOf(targetId);if(index<0)return;move(index+1+(after?1:0),chosen)}});
   reconcile();renderCatalog();
+  const normalize=(${require('./palette_catalog_state').toString()});
+  let focusRow=null;
+  paletteList.addEventListener('focusin',event=>{
+    focusRow=event.target.closest('[data-palette-id]')?.dataset.paletteId||null;
+  });
+  return {
+    snapshot(){
+      return normalize({filename:model.filename,sourceHash:model.sourceHash,selection:catalogById()?.stableId,
+        filters:catalogFilters,order,marks:[...marks],focusRow,scrollTop:paletteList.scrollTop},model);
+    },
+    restore(input,focus=false){
+      const state=normalize(input,model);
+      order=state.order;marks=new Set(state.marks);last=null;
+      document.getElementById('paletteMoveUndo').disabled=true;
+      catalogSelection=state.selection||'';catalogFilters=state.filters;
+      persist();saveCatalogState();renderCatalog();
+      focusRow=state.focusRow;
+      paletteList.scrollTop=state.scrollTop;
+      if(focus){
+        const rows=Array.from(paletteList.querySelectorAll('button[data-palette-id]'));
+        const explicit=focusRow?rows.find(row=>row.dataset.paletteId===focusRow):null;
+        const target=explicit||rows.find(row=>row.dataset.paletteId===catalogSelection);
+        (target||document.getElementById('paletteFind')).focus({preventScroll:true});
+        if(explicit){
+          // Keep saved offsets for partially visible rows. Reveal only a fully clipped focus anchor.
+          const er=explicit.getBoundingClientRect(),ecs=getComputedStyle(explicit);
+          if(er.width>0&&er.height>0&&ecs.visibility!=='hidden'){
+            let left=0,top=0,right=innerWidth,bottom=innerHeight;
+            for(let a=explicit.parentElement;a;a=a.parentElement){
+              const acs=getComputedStyle(a);
+              if(acs.display==='none'||acs.visibility==='hidden')continue;
+              if(!/(hidden|auto|scroll|clip)/.test(acs.overflow+acs.overflowX+acs.overflowY))continue;
+              const ar=a.getBoundingClientRect();
+              if(ar.width<=0||ar.height<=0)continue;
+              if(acs.overflowX!=='visible'){
+                left=Math.max(left,ar.left+a.clientLeft);
+                right=Math.min(right,ar.left+a.clientLeft+a.clientWidth);
+              }
+              if(acs.overflowY!=='visible'){
+                top=Math.max(top,ar.top+a.clientTop);
+                bottom=Math.min(bottom,ar.top+a.clientTop+a.clientHeight);
+              }
+            }
+            const iw=Math.min(er.right,right)-Math.max(er.left,left);
+            const ih=Math.min(er.bottom,bottom)-Math.max(er.top,top);
+            if(iw<=0||ih<=0)explicit.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
+          }
+        }
+      }
+    }
+  };
 })();`; }
 module.exports = { clientScript };

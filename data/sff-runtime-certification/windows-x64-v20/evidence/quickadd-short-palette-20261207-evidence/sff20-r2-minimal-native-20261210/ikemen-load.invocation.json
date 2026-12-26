@@ -1,0 +1,21 @@
+{
+  "run": "load",
+  "key": "ikemen",
+  "pid": 21632,
+  "start": "2026-12-10T07:29:21.1058152-06:00",
+  "exe": "<NATIVE-RUN-ROOT>\\ikemen-dist\\Ikemen_GO.exe",
+  "exeSha256": "c869a7fb0112257a6a581fa2d66ca76a9860b5b6ec500be38f8e480f6bf79cf7",
+  "workdir": "<NATIVE-RUN-ROOT>\\ikemen-dist",
+  "args": [
+    "-p1",
+    "kfm",
+    "-p2",
+    "kfm",
+    "-s",
+    "stages/quickadd-minimal-r2.def"
+  ],
+  "fixture": "<NATIVE-RUN-ROOT>\\ikemen-dist\\stages\\quickadd-minimal-r2.sff",
+  "sha256": "f8b52d4d4189fded939f8e409075c132f31fd585c2e49b5314fc11b4bd8e08a2",
+  "stage": "<NATIVE-RUN-ROOT>\\ikemen-dist\\stages\\quickadd-minimal-r2.def",
+  "stageSha256": "84f31522ec60ef73b07cfd71784d59f05ddd82d8f56b6a0e22b2a24139ebd9f2"
+}

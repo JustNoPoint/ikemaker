@@ -5672,6 +5672,7 @@ Redirection returns `true` if it successfully finds the requested player/helper,
 - `decisiveRound`
 - `defence`
 - `defenceMul`
+- `dialogueVar` ([Nightly 691cddf only](../../nightly-691cddf.md#dialoguevar))
 - `displayName`
 - `dizzy`
 - `dizzyPoints`

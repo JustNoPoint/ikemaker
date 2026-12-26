@@ -1,0 +1,864 @@
+[
+  {
+    "run": "load",
+    "sha256": "eb6b929eb98c50862cf71059bafc0e488cc970adddfac94814a8e23fe62c70e0",
+    "size": [
+      1280,
+      720
+    ],
+    "probes": [
+      {
+        "label": "direct-reference",
+        "identity": "0,65000",
+        "expectedPng": "expected/signed-boundaries-p00001-g00000-i65000.png",
+        "backgroundStart": [
+          32727,
+          -32693
+        ],
+        "axis": [
+          32767,
+          -32768
+        ],
+        "parentStart": [
+          0,
+          0
+        ],
+        "predictedFramebufferTopLeft": [
+          480,
+          172
+        ],
+        "observedNonMagentaBounds": [
+          480.0,
+          172.0,
+          519.0,
+          203.0
+        ],
+        "tileSize": [
+          2,
+          2
+        ],
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedRgba": [
+              76,
+              83,
+              70,
+              255
+            ],
+            "expectedCompositeRgb": [
+              76,
+              83,
+              70
+            ],
+            "all20TileSampleRgb": [
+              74,
+              80,
+              65
+            ],
+            "maxChannelDelta": 5.0
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedRgba": [
+              83,
+              82,
+              83,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "maxChannelDelta": 0.0
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedRgba": [
+              204,
+              211,
+              198,
+              255
+            ],
+            "expectedCompositeRgb": [
+              204,
+              211,
+              198
+            ],
+            "all20TileSampleRgb": [
+              205,
+              210,
+              197
+            ],
+            "maxChannelDelta": 1.0
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedRgba": [
+              19,
+              18,
+              147,
+              255
+            ],
+            "expectedCompositeRgb": [
+              19,
+              18,
+              147
+            ],
+            "all20TileSampleRgb": [
+              16,
+              16,
+              148
+            ],
+            "maxChannelDelta": 3.0
+          }
+        ]
+      },
+      {
+        "label": "positionlink-reference",
+        "identity": "0,65000",
+        "expectedPng": "expected/signed-boundaries-p00001-g00000-i65000.png",
+        "backgroundStart": [
+          32767,
+          -32768
+        ],
+        "axis": [
+          32767,
+          -32768
+        ],
+        "parentStart": [
+          0,
+          75
+        ],
+        "predictedFramebufferTopLeft": [
+          640,
+          172
+        ],
+        "observedNonMagentaBounds": [
+          640.0,
+          172.0,
+          679.0,
+          203.0
+        ],
+        "tileSize": [
+          2,
+          2
+        ],
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedRgba": [
+              76,
+              83,
+              70,
+              255
+            ],
+            "expectedCompositeRgb": [
+              76,
+              83,
+              70
+            ],
+            "all20TileSampleRgb": [
+              74,
+              80,
+              65
+            ],
+            "maxChannelDelta": 5.0
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedRgba": [
+              83,
+              82,
+              83,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "maxChannelDelta": 0.0
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedRgba": [
+              204,
+              211,
+              198,
+              255
+            ],
+            "expectedCompositeRgb": [
+              204,
+              211,
+              198
+            ],
+            "all20TileSampleRgb": [
+              205,
+              210,
+              197
+            ],
+            "maxChannelDelta": 1.0
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedRgba": [
+              19,
+              18,
+              147,
+              255
+            ],
+            "expectedCompositeRgb": [
+              19,
+              18,
+              147
+            ],
+            "all20TileSampleRgb": [
+              16,
+              16,
+              148
+            ],
+            "maxChannelDelta": 3.0
+          }
+        ]
+      },
+      {
+        "label": "max-boundary",
+        "identity": "65534,65535",
+        "expectedPng": "expected/signed-boundaries-p00000-g65534-i65535.png",
+        "backgroundStart": [
+          -32728,
+          32767
+        ],
+        "axis": [
+          -32768,
+          32767
+        ],
+        "parentStart": [
+          0,
+          75
+        ],
+        "predictedFramebufferTopLeft": [
+          800,
+          172
+        ],
+        "observedNonMagentaBounds": [
+          800.0,
+          172.0,
+          859.0,
+          203.0
+        ],
+        "tileSize": [
+          3,
+          2
+        ],
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedRgba": [
+              31,
+              30,
+              31,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "maxChannelDelta": 0.0
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedRgba": [
+              38,
+              29,
+              44,
+              255
+            ],
+            "expectedCompositeRgb": [
+              38,
+              29,
+              44
+            ],
+            "all20TileSampleRgb": [
+              32,
+              28,
+              41
+            ],
+            "maxChannelDelta": 6.0
+          },
+          {
+            "cell": [
+              2,
+              0
+            ],
+            "expectedRgba": [
+              17,
+              32,
+              5,
+              255
+            ],
+            "expectedCompositeRgb": [
+              17,
+              32,
+              5
+            ],
+            "all20TileSampleRgb": [
+              16,
+              32,
+              0
+            ],
+            "maxChannelDelta": 5.0
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedRgba": [
+              24,
+              31,
+              18,
+              255
+            ],
+            "expectedCompositeRgb": [
+              24,
+              31,
+              18
+            ],
+            "all20TileSampleRgb": [
+              24,
+              28,
+              16
+            ],
+            "maxChannelDelta": 3.0
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedRgba": [
+              6,
+              253,
+              204,
+              255
+            ],
+            "expectedCompositeRgb": [
+              6,
+              253,
+              204
+            ],
+            "all20TileSampleRgb": [
+              0,
+              254,
+              205
+            ],
+            "maxChannelDelta": 6.0
+          },
+          {
+            "cell": [
+              2,
+              1
+            ],
+            "expectedRgba": [
+              58,
+              209,
+              8,
+              255
+            ],
+            "expectedCompositeRgb": [
+              58,
+              209,
+              8
+            ],
+            "all20TileSampleRgb": [
+              57,
+              210,
+              8
+            ],
+            "maxChannelDelta": 1.0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "run": "reopen",
+    "sha256": "4aaf1e466ec9db57acb91666c03671dc3870c2ad551e9b3728f35464d846daf3",
+    "size": [
+      1280,
+      720
+    ],
+    "probes": [
+      {
+        "label": "direct-reference",
+        "identity": "0,65000",
+        "expectedPng": "expected/signed-boundaries-p00001-g00000-i65000.png",
+        "backgroundStart": [
+          32727,
+          -32693
+        ],
+        "axis": [
+          32767,
+          -32768
+        ],
+        "parentStart": [
+          0,
+          0
+        ],
+        "predictedFramebufferTopLeft": [
+          480,
+          172
+        ],
+        "observedNonMagentaBounds": [
+          480.0,
+          172.0,
+          519.0,
+          203.0
+        ],
+        "tileSize": [
+          2,
+          2
+        ],
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedRgba": [
+              76,
+              83,
+              70,
+              255
+            ],
+            "expectedCompositeRgb": [
+              76,
+              83,
+              70
+            ],
+            "all20TileSampleRgb": [
+              74,
+              80,
+              65
+            ],
+            "maxChannelDelta": 5.0
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedRgba": [
+              83,
+              82,
+              83,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "maxChannelDelta": 0.0
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedRgba": [
+              204,
+              211,
+              198,
+              255
+            ],
+            "expectedCompositeRgb": [
+              204,
+              211,
+              198
+            ],
+            "all20TileSampleRgb": [
+              205,
+              210,
+              197
+            ],
+            "maxChannelDelta": 1.0
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedRgba": [
+              19,
+              18,
+              147,
+              255
+            ],
+            "expectedCompositeRgb": [
+              19,
+              18,
+              147
+            ],
+            "all20TileSampleRgb": [
+              16,
+              16,
+              148
+            ],
+            "maxChannelDelta": 3.0
+          }
+        ]
+      },
+      {
+        "label": "positionlink-reference",
+        "identity": "0,65000",
+        "expectedPng": "expected/signed-boundaries-p00001-g00000-i65000.png",
+        "backgroundStart": [
+          32767,
+          -32768
+        ],
+        "axis": [
+          32767,
+          -32768
+        ],
+        "parentStart": [
+          0,
+          75
+        ],
+        "predictedFramebufferTopLeft": [
+          640,
+          172
+        ],
+        "observedNonMagentaBounds": [
+          640.0,
+          172.0,
+          679.0,
+          203.0
+        ],
+        "tileSize": [
+          2,
+          2
+        ],
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedRgba": [
+              76,
+              83,
+              70,
+              255
+            ],
+            "expectedCompositeRgb": [
+              76,
+              83,
+              70
+            ],
+            "all20TileSampleRgb": [
+              74,
+              80,
+              65
+            ],
+            "maxChannelDelta": 5.0
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedRgba": [
+              83,
+              82,
+              83,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "maxChannelDelta": 0.0
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedRgba": [
+              204,
+              211,
+              198,
+              255
+            ],
+            "expectedCompositeRgb": [
+              204,
+              211,
+              198
+            ],
+            "all20TileSampleRgb": [
+              205,
+              210,
+              197
+            ],
+            "maxChannelDelta": 1.0
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedRgba": [
+              19,
+              18,
+              147,
+              255
+            ],
+            "expectedCompositeRgb": [
+              19,
+              18,
+              147
+            ],
+            "all20TileSampleRgb": [
+              16,
+              16,
+              148
+            ],
+            "maxChannelDelta": 3.0
+          }
+        ]
+      },
+      {
+        "label": "max-boundary",
+        "identity": "65534,65535",
+        "expectedPng": "expected/signed-boundaries-p00000-g65534-i65535.png",
+        "backgroundStart": [
+          -32728,
+          32767
+        ],
+        "axis": [
+          -32768,
+          32767
+        ],
+        "parentStart": [
+          0,
+          75
+        ],
+        "predictedFramebufferTopLeft": [
+          800,
+          172
+        ],
+        "observedNonMagentaBounds": [
+          800.0,
+          172.0,
+          859.0,
+          203.0
+        ],
+        "tileSize": [
+          3,
+          2
+        ],
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedRgba": [
+              31,
+              30,
+              31,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "maxChannelDelta": 0.0
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedRgba": [
+              38,
+              29,
+              44,
+              255
+            ],
+            "expectedCompositeRgb": [
+              38,
+              29,
+              44
+            ],
+            "all20TileSampleRgb": [
+              32,
+              28,
+              41
+            ],
+            "maxChannelDelta": 6.0
+          },
+          {
+            "cell": [
+              2,
+              0
+            ],
+            "expectedRgba": [
+              17,
+              32,
+              5,
+              255
+            ],
+            "expectedCompositeRgb": [
+              17,
+              32,
+              5
+            ],
+            "all20TileSampleRgb": [
+              16,
+              32,
+              0
+            ],
+            "maxChannelDelta": 5.0
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedRgba": [
+              24,
+              31,
+              18,
+              255
+            ],
+            "expectedCompositeRgb": [
+              24,
+              31,
+              18
+            ],
+            "all20TileSampleRgb": [
+              24,
+              28,
+              16
+            ],
+            "maxChannelDelta": 3.0
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedRgba": [
+              6,
+              253,
+              204,
+              255
+            ],
+            "expectedCompositeRgb": [
+              6,
+              253,
+              204
+            ],
+            "all20TileSampleRgb": [
+              0,
+              254,
+              205
+            ],
+            "maxChannelDelta": 6.0
+          },
+          {
+            "cell": [
+              2,
+              1
+            ],
+            "expectedRgba": [
+              58,
+              209,
+              8,
+              255
+            ],
+            "expectedCompositeRgb": [
+              58,
+              209,
+              8
+            ],
+            "all20TileSampleRgb": [
+              57,
+              210,
+              8
+            ],
+            "maxChannelDelta": 1.0
+          }
+        ]
+      }
+    ]
+  }
+]

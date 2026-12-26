@@ -1,6 +1,6 @@
 'use strict';
 
-const { collectRecords } = require('./analyzer');
+const { collectRecords, permitsCallPrefix } = require('./analyzer');
 
 function symbolsFromRecords(records) {
   return [
@@ -48,7 +48,15 @@ function referencesFor(entries, symbol, includeDeclaration = true) {
 function definitionsFor(entries, symbol) {
   const candidates = referencesFor(entries, symbol, true);
   if (symbol.kind === 'function' || symbol.kind === 'state' || symbol.kind === 'local' || symbol.kind === 'constant' || symbol.kind === 'resource') return candidates.filter((item) => item.declaration);
-  if (symbol.kind === 'map' || symbol.kind === 'variable') return candidates.filter((item) => item.access === 'write');
+  if (symbol.kind === 'map' || symbol.kind === 'variable') {
+    // A reference search may include the whole key family. Go to Definition
+    // must not jump to a different slot or a different runtime owner.
+    const owner = item => String(item.runtimeOwner || 'self').toLowerCase();
+    const known = item => item.literal !== false && item.mapSlot !== null && owner(item) !== 'redirected';
+    if (!known(symbol)) return [];
+    return candidates.filter(item => (item.access === 'write' || item.access === 'add') &&
+      known(item) && (item.mapSlot ?? 0) === (symbol.mapSlot ?? 0) && owner(item) === owner(symbol));
+  }
   return [];
 }
 
@@ -77,7 +85,7 @@ function unquotedCode(line) {
 }
 
 function maskedCode(text) {
-  const source=String(text||''),output=[...source];let quote='',comment=false;
+  const source=String(text||''),output=source.split('');let quote='',comment=false;
   for(let index=0;index<source.length;index+=1){const value=source[index];if(comment){if(value==='\n')comment=false;else output[index]=' ';continue;}if(quote){if(value!=='\r'&&value!=='\n')output[index]=' ';if(value===quote&&source[index-1]!=='\\')quote='';continue;}if(value==='"'||value==="'"){quote=value;output[index]=' ';continue;}if(value==='#'){comment=true;output[index]=' ';}}
   return output.join('');
 }
@@ -99,6 +107,7 @@ function functionCallAtOffset(text, offset) {
     }
     const inName = position >= start && position <= end, inArguments = code[cursor] === '(' && position >= cursor && (close < 0 || position <= close);
     if (!inName && !inArguments) continue;
+    if (!permitsCallPrefix(source, match.index)) continue;
     let activeParameter = 0, depth = 0;
     if (code[cursor] === '(' && position > cursor) {
       for (let index = cursor + 1; index < position; index += 1) {
@@ -114,7 +123,7 @@ function functionCallAtOffset(text, offset) {
 }
 
 function offsetAtLineCharacter(source, line, character) {
-  const lines = String(source || '').split(/\r?\n/), wanted = Math.max(0, Math.min(Number(line) || 0, lines.length - 1));
+  const lines = String(source || '').split('\n'), wanted = Math.max(0, Math.min(Number(line) || 0, lines.length - 1));
   let offset = 0; for (let index = 0; index < wanted; index += 1) offset += lines[index].length + 1;
   return offset + Math.max(0, Math.min(Number(character) || 0, lines[wanted]?.length || 0));
 }

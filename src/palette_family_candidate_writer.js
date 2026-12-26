@@ -41,42 +41,95 @@ function assertBound(input, sourceBytes) {
 }
 function remapPlane(bytes, oldToNew) { const out = Buffer.alloc(bytes.length); for (let i = 0; i < bytes.length; i++) { const value = oldToNew[bytes[i]]; if (!Number.isInteger(value)) throw new Error(`Reviewed topology omits used source index ${bytes[i]}.`); out[i] = value; } return out; }
 function finalTables(input, inventory, summary) {
+  const candidate = input.topologyCandidate;
   const byPhysical = new Map(inventory.palettes.map(item => [item.physicalIndex, item]));
-  const tables = new Map(input.topologyCandidate.candidatePaletteTables.map(item => [item.physicalIndex, { ...item, colors: item.colors.map(c => c.slice()) }]));
+  const selected = new Set(input.expansionPlan.selections.map(item => item.physicalIndex));
+  const aliases = new Map(candidate.aliasDecisions.map(item => [item.physicalIndex, item]));
+  const tables = new Map(candidate.candidatePaletteTables.map(item => [item.physicalIndex, { ...item, colors: item.colors.map(color => color.slice()) }]));
+  const decisions = new Map();
+
   for (const row of summary.rows) {
     if (row.status !== 'reviewed' || !row.color) throw new Error('Every family color row must be reviewed before candidate build.');
-    const palette = byPhysical.get(row.physicalIndex); if (!palette) throw new Error(`Reviewed palette #${row.physicalIndex} is missing.`);
-    const owner = tables.get(row.physicalIndex) || tables.get(palette.effectiveOwnerPhysicalIndex); if (!owner) throw new Error(`No candidate palette table owns reviewed palette #${row.physicalIndex}.`);
-    owner.colors[row.index] = row.color.slice();
+    const palette = byPhysical.get(row.physicalIndex);
+    if (!palette || !selected.has(row.physicalIndex)) throw new Error(`Reviewed palette #${row.physicalIndex} is missing from the selected family.`);
+    const table = tables.get(row.physicalIndex) || tables.get(palette.effectiveOwnerPhysicalIndex);
+    if (!table) throw new Error(`No candidate palette table owns reviewed palette #${row.physicalIndex}.`);
+    const key = `${table.physicalIndex}:${row.index}`;
+    const existing = decisions.get(key);
+    if (existing && !existing.every((value, channel) => value === row.color[channel])) {
+      throw new Error(`Reviewed colors disagree for shared palette owner #${table.physicalIndex}, index ${row.index}. Use the same color or materialize the linked palette.`);
+    }
+    decisions.set(key, row.color);
+    table.colors[row.index] = row.color.slice();
+  }
+
+  const outputHashes = new Map([...tables].map(([index, table]) => [index, family.sha(table.colors)]));
+  for (const palette of inventory.palettes) {
+    const table = tables.get(palette.physicalIndex) || tables.get(palette.effectiveOwnerPhysicalIndex);
+    if (!table || (table.materialized && table.physicalIndex === palette.physicalIndex)) continue;
+    if (outputHashes.get(table.physicalIndex) === palette.colorsHash) continue;
+    const owner = palette.effectiveOwnerPhysicalIndex;
+    if (!selected.has(owner)) throw new Error(`Select and review stored palette #${owner} before changing its inherited colors.`);
+    if (palette.physicalIndex === owner) continue;
+    const alias = aliases.get(palette.physicalIndex);
+    if (!alias || alias.effectiveOwnerPhysicalIndex !== owner || alias.decision !== 'keep-inherited-owner-color') {
+      throw new Error(`Linked palette #${palette.physicalIndex} would inherit changed colors from owner #${owner}. Select it and review its link handling first.`);
+    }
   }
   return tables;
 }
-function paletteRows(parsed, candidateTables) {
+
+function paletteRows(parsed, inventory, candidateTables) {
+  const reviewed = new Map(inventory.palettes.map(item => [item.physicalIndex, item]));
+  if (parsed.palettes.length !== reviewed.size) throw new Error('The SFF palette count differs from the reviewed Family inventory.');
   return parsed.palettes.map((entry, index) => {
-    const table = candidateTables.get(index), materialized = table?.materialized === true;
-    let owner = entry, seen = new Set(); while (owner && !owner.dataSize) { if (seen.has(owner.index)) throw new Error('Palette link cycle.'); seen.add(owner.index); owner = parsed.palettes[owner.link]; }
-    const sourceColors = owner.colorsRgba || owner.colors;
-    const finalColors = table?.colors || sourceColors;
-    const keepLink = !materialized && !entry.dataSize;
-    return { entryId: `palette:${index}`, group: entry.group, number: entry.number, colors: finalColors.map(value => value.slice()), ...(keepLink ? { contentLinkTargetEntryId: `palette:${entry.link}` } : {}), source: { relativePath: `embedded/palette-${index}.rgba`, byteHash: sha(Buffer.from(finalColors.flat())), decodedHash:sha(Buffer.from(finalColors.flat())),width:16,height:16, provenance: { familyCandidate: true } } };
+    const evidence = reviewed.get(index);
+    const owner = resolveStored(parsed.palettes, index, 'Palette');
+    if (!evidence || evidence.coordinate.group !== entry.group || evidence.coordinate.number !== entry.number ||
+        evidence.dataSize !== entry.dataSize || evidence.effectiveOwnerPhysicalIndex !== owner.index ||
+        (!entry.dataSize && evidence.link !== entry.link)) {
+      throw new Error(`Palette #${index} has different ownership or identity from the reviewed Family inventory.`);
+    }
+
+    const ownTable = candidateTables.get(index);
+    const keepLink = !entry.dataSize && !ownTable?.materialized;
+    if (keepLink) {
+      let target = parsed.palettes[entry.link];
+      while (!target.dataSize) {
+        if (candidateTables.get(target.index)?.materialized) {
+          throw new Error(`Palette #${index} would change effective owner because an intermediate palette #${target.index} was materialized. Review that dependent palette first.`);
+        }
+        target = parsed.palettes[target.link];
+      }
+    }
+
+    // Encoders compare the projected RGBA of both sides of each link.
+    const finalColors = ownTable?.colors || candidateTables.get(owner.index)?.colors || owner.colorsRgba;
+    const colorsHash = sha(Buffer.from(finalColors.flat()));
+    return {
+      entryId: `palette:${index}`, group: entry.group, number: entry.number, colors: finalColors.map(color => color.slice()),
+      ...(keepLink ? { contentLinkTargetEntryId: `palette:${entry.link}` } : {}),
+      source: { relativePath: `embedded/palette-${index}.rgba`, byteHash: colorsHash, decodedHash: colorsHash,
+        width: 16, height: 16, provenance: { familyCandidate: true } }
+    };
   });
 }
 function sourceOwner(parsed, index) { let entry = parsed.sprites[index], seen = new Set(); while (entry && !entry.dataSize) { if (seen.has(entry.index)) throw new Error('Sprite link cycle.'); seen.add(entry.index); entry = parsed.sprites[entry.link]; } if (!entry) throw new Error(`Sprite #${index} has no stored owner.`); return entry; }
-function buildV20(sourceBytes, parsed, input, candidateTables) {
+function buildV20(parsed, input, palettes) {
   const mapped = input.topologyCandidate.imageRemaps, remapOwners = new Set(mapped.map(item => item.dataOwnerPhysicalIndex)), oldToNew = input.topologyCandidate.slotTopology.reduce((out, slot) => { if (slot.kind === 'source') out[slot.sourceIndex] = slot.destinationIndex; return out; }, {}), decoded = {};
   const sprites = parsed.sprites.map((entry, index) => { const owner = resolveStored(parsed.sprites, index, 'sprite'), pixels = remapOwners.has(owner.index) ? remapPlane(owner.decodedIndexes, oldToNew) : Buffer.from(owner.decodedIndexes); decoded[`sprite:${index}`] = pixels; return { entryId: `sprite:${index}`, group: entry.group, number: entry.number, width: entry.width, height: entry.height, axisX: entry.axisX, axisY: entry.axisY, pixels: { kind: 'indexed8', decodedHash: sha(pixels) }, paletteEntryId: `palette:${entry.paletteIndex}`, ...(entry.dataSize ? {} : { contentLinkTargetEntryId: `sprite:${entry.link}` }), source: { kind: 'complete-image', relativePath: `embedded/sprite-${index}.raw`, byteHash: sha(pixels), decodedHash: sha(pixels), provenance: { familyCandidate: true } } }; });
-  const palettes = paletteRows(parsed, candidateTables);
+
   const storage = {}; sprites.forEach(row => { if (row.contentLinkTargetEntryId) storage[row.entryId] = 'share-identical'; }); palettes.forEach(row => { if (row.contentLinkTargetEntryId) storage[row.entryId] = 'share-identical'; });
   const specification = createSffBuildSpecificationV2({ planId: `palette-family-${input.topologyCandidate.candidateHash.slice(0, 16)}`, selection: { targetId: 'sff-v2.0', backendId: 'ikemaker-builtin-sff-v2.0' }, archive: { identity: path.basename(input.sffFilename) }, logical: { sourceRoot: 'embedded', sprites, palettes, provenance: { paletteFamily: true } }, encodingIntent: { compression: { default: 'raw8' }, crop: { default: 'none' }, storage: { byEntryId: storage }, paletteMode: 'embedded', backendOptions: { 'ikemaker-builtin-sff-v2.0': {} } }, capabilityRequest: { requiredFeatures: ['transparency.index0-binary'] }, review: { familySummaryHash: input.colorSummary.summaryHash } });
   return { bytes: createSffV20Raw8Bytes(specification, { decodedPixelsByEntryId: decoded }), specification };
 }
-function buildV21(sourceBytes, parsed, input, candidateTables) {
+function buildV21(sourceBytes, parsed, input, palettes) {
   const remapOwners = new Set(input.topologyCandidate.imageRemaps.map(item => item.dataOwnerPhysicalIndex)), oldToNew = input.topologyCandidate.slotTopology.reduce((out, slot) => { if (slot.kind === 'source') out[slot.sourceIndex] = slot.destinationIndex; return out; }, {}), sources = new Map();
   const sprites = parsed.sprites.map((entry, index) => { const owner = sourceOwner(parsed, index), isIndexed = entry.format === FORMAT_PNG8; let png = Buffer.from(sourceBytes.subarray(owner.dataOffset + 4, owner.dataOffset + owner.dataSize)), decodedHash = isIndexed ? owner.decodedIndexHash : owner.decodedPixelHash;
-    if (isIndexed && remapOwners.has(owner.index)) { const decoded = readIndexedPng(png), pixels = remapPlane(decoded.indices, oldToNew); let assigned=parsed.palettes[entry.paletteIndex],seen=new Set();while(assigned&&!assigned.dataSize){if(seen.has(assigned.index))throw new Error('Palette link cycle.');seen.add(assigned.index);assigned=parsed.palettes[assigned.link];} const palette = candidateTables.get(entry.paletteIndex)?.colors || candidateTables.get(assigned.index)?.colors || assigned.colorsRgba; png = encodeIndexedPng({ width: entry.width, height: entry.height }, pixels, palette); decodedHash = sha(pixels); }
+    if (isIndexed && remapOwners.has(owner.index)) { const decoded = readIndexedPng(png), pixels = remapPlane(decoded.indices, oldToNew); const palette = palettes[entry.paletteIndex].colors; png = encodeIndexedPng({ width: entry.width, height: entry.height }, pixels, palette); decodedHash = sha(pixels); }
     const relativePath = `embedded/sprite-${index}.png`; sources.set(relativePath, png); const format = entry.format === FORMAT_PNG8 ? 'png8' : entry.format === FORMAT_PNG24 ? 'png24' : 'png32'; return { entryId: `sprite:${index}`, group: entry.group, number: entry.number, axisX: entry.axisX, axisY: entry.axisY, colorDepth: entry.colorDepth, format, compression: format, paletteId: isIndexed ? `palette:${entry.paletteIndex}` : null, duplicatePolicy: entry.dataSize ? 'preserve-separate' : 'share-identical', ...(entry.dataSize ? {} : { linkTargetEntryId: `sprite:${entry.link}` }), crop: { mode: 'none', axisDeltaX: 0, axisDeltaY: 0 }, source: { relativePath, byteHash: sha(png), decodedHash, width: entry.width, height: entry.height, provenance: { familyCandidate: true } } }; });
-  const palettes = paletteRows(parsed, candidateTables).map(row => ({ ...row, tableOrder: 'sff', duplicatePolicy: row.contentLinkTargetEntryId ? 'share-identical' : 'preserve-separate', ...(row.contentLinkTargetEntryId ? { linkTargetEntryId: row.contentLinkTargetEntryId } : {}) }));
-  const formats=[...new Set(sprites.map(row=>row.format))],requirements=['sff-v2.1','preserve-authored-physical-order','immutable-source-snapshots','candidate-before-adoption',...formats.map(format=>`sprite-${format}`),...(palettes.length?['embedded-palettes']:['true-color'])],specification=createSffBuildSpecification({planId:`palette-family-${input.topologyCandidate.candidateHash.slice(0,16)}`,sourceRoot:'embedded',target:{archiveIdentity:path.basename(input.sffFilename),archiveFingerprint:null,sffVersion:'2.1'},requirements,sprites,palettes,decisions:[],options:{shared:{fullRebuild:true},backends:{}}});
+  const paletteSpecs = palettes.map(row => ({ ...row, tableOrder: 'sff', duplicatePolicy: row.contentLinkTargetEntryId ? 'share-identical' : 'preserve-separate', ...(row.contentLinkTargetEntryId ? { linkTargetEntryId: row.contentLinkTargetEntryId } : {}) }));
+  const formats=[...new Set(sprites.map(row=>row.format))],requirements=['sff-v2.1','preserve-authored-physical-order','immutable-source-snapshots','candidate-before-adoption',...formats.map(format=>`sprite-${format}`),...(palettes.length?['embedded-palettes']:['true-color'])],specification=createSffBuildSpecification({planId:`palette-family-${input.topologyCandidate.candidateHash.slice(0,16)}`,sourceRoot:'embedded',target:{archiveIdentity:path.basename(input.sffFilename),archiveFingerprint:null,sffVersion:'2.1'},requirements,sprites,palettes:paletteSpecs,decisions:[],options:{shared:{fullRebuild:true},backends:{}}});
   return { bytes: createSffV21Bytes(specification, { sources }), specification };
 }
 function metadataCandidate(input, sourceHash, candidateHash, templateResult = null, syncedPlan = null) {
@@ -87,7 +140,7 @@ function metadataCandidate(input, sourceHash, candidateHash, templateResult = nu
 function buildCandidate(input) {
   const sourceBytes = fs.readFileSync(input.sffFilename), bound = assertBound(input, sourceBytes), targetVersion=sourceBytes[15]===2&&sourceBytes[25]===0?'2.0':sourceBytes[15]===2&&sourceBytes[25]===1?'2.1':'';
   const sourceParsed = targetVersion==='2.0' ? assertSffV20Raw8(sourceBytes) : targetVersion==='2.1' ? assertSffV21Mixed(sourceBytes) : null; if (!sourceParsed) throw new Error('Palette-family candidate writer supports exact SFF v2.0 and v2.1 archives only.');
-  const attachedTemplateRecordId=input.templateSync?templateRecordId(input.templateSync.authority.filename):'',priorPrimaryRecordId=input.archiveMetadata.primaryTemplateRecordId||'',templatePrimaryChanges=Boolean(input.templateSync&&priorPrimaryRecordId!==attachedTemplateRecordId),templateTopologyChanges=Boolean(input.templateSync?.plan&&(input.templateSync.plan.decisions?.some(item=>item.mode!=='defer')||input.templateSync.plan.migratedSourceIndexes?.length)),templateRecordUpdated=Boolean(input.templateSync&&(templateTopologyChanges||templatePrimaryChanges)),tables = finalTables(input, bound.inventory, bound.summary), built = targetVersion==='2.0' ? buildV20(sourceBytes, sourceParsed, input, tables) : buildV21(sourceBytes, sourceParsed, input, tables), candidateHash = hash(built.bytes),templateResult=templateRecordUpdated?templateSync.buildCandidate(input.templateSync):null,templateHasChanges=Boolean(templateResult&&templateResult.pngHash!==input.templateSync.authority.byteHash),registrations=(input.archiveMetadata.syncedPaletteImages||[]).filter(item=>item.enabled!==false&&item.templateRecordId===attachedTemplateRecordId),syncPalettes=bound.inventory.palettes.map(item=>{const table=tables.get(item.physicalIndex)||tables.get(item.effectiveOwnerPhysicalIndex);return{physicalIndex:item.physicalIndex,coordinate:item.coordinate,colors:table?.colors||item.colors}}),syncedPlan=templateResult&&registrations.length?syncedImages.createPlan({templatePngBytes:templateResult.pngBytes,templatePlanHash:input.templateSync.plan.planHash,templateZoneHash:sha(templateResult.metadataBytes),palettes:syncPalettes,registrations}):null, metadataBytes = metadataCandidate(input, hash(sourceBytes), candidateHash,templateResult,syncedPlan);
+  const attachedTemplateRecordId=input.templateSync?templateRecordId(input.templateSync.authority.filename):'',priorPrimaryRecordId=input.archiveMetadata.primaryTemplateRecordId||'',templatePrimaryChanges=Boolean(input.templateSync&&priorPrimaryRecordId!==attachedTemplateRecordId),templateTopologyChanges=Boolean(input.templateSync?.plan&&(input.templateSync.plan.decisions?.some(item=>item.mode!=='defer')||input.templateSync.plan.migratedSourceIndexes?.length)),templateRecordUpdated=Boolean(input.templateSync&&(templateTopologyChanges||templatePrimaryChanges)),tables = finalTables(input, bound.inventory, bound.summary), paletteSpecs = paletteRows(sourceParsed, bound.inventory, tables), built = targetVersion==='2.0' ? buildV20(sourceParsed, input, paletteSpecs) : buildV21(sourceBytes, sourceParsed, input, paletteSpecs), candidateHash = hash(built.bytes),templateResult=templateRecordUpdated?templateSync.buildCandidate(input.templateSync):null,templateHasChanges=Boolean(templateResult&&templateResult.pngHash!==input.templateSync.authority.byteHash),registrations=(input.archiveMetadata.syncedPaletteImages||[]).filter(item=>item.enabled!==false&&item.templateRecordId===attachedTemplateRecordId),syncPalettes=bound.inventory.palettes.map(item=>({physicalIndex:item.physicalIndex,coordinate:item.coordinate,colors:paletteSpecs[item.physicalIndex].colors})),syncedPlan=templateResult&&registrations.length?syncedImages.createPlan({templatePngBytes:templateResult.pngBytes,templatePlanHash:input.templateSync.plan.planHash,templateZoneHash:sha(templateResult.metadataBytes),palettes:syncPalettes,registrations}):null, metadataBytes = metadataCandidate(input, hash(sourceBytes), candidateHash,templateResult,syncedPlan);
   const templateManifest=input.templateSync?{attached:true,recordId:attachedTemplateRecordId,priorPrimaryRecordId,primaryChanges:templatePrimaryChanges,recordUpdated:templateRecordUpdated,planHash:input.templateSync.plan.planHash,authorityHash:input.templateSync.authority.authorityHash,sourceFilename:path.resolve(input.templateSync.authority.filename),sourcePngHash:input.templateSync.authority.byteHash,sourceMetadataHash:input.templateSync.authority.metadataHash,fullySynchronized:Boolean(input.templateSync.plan.fullySynchronized),hasChanges:templateHasChanges,candidatePath:templateHasChanges?path.resolve(`${input.candidatePath}.template.png`):'',candidatePngHash:templateResult?.pngHash||'',candidateMetadataHash:templateResult?.metadataHash||'',verificationHash:templateResult?.verification?.verificationHash||''}:{attached:false,fullySynchronized:true,hasChanges:false,primaryChanges:false,recordUpdated:false};
   const syncedManifest=syncedPlan?{planHash:syncedPlan.planHash,verificationHash:syncedImages.verifyPlan(syncedPlan,{templatePngBytes:templateResult.pngBytes}).verificationHash,outputs:syncedPlan.outputs.map(item=>({...item,candidatePath:path.resolve(`${input.candidatePath}.sync-${sha(item.recordId).slice(0,12)}.png`)}))}:{planHash:'',verificationHash:'',outputs:[],deferred:registrations.length&&!templateResult};
   const body = { schema: SCHEMA, version: VERSION, operationId: input.operationId, candidateOnly: true, adopted: false, sourceSffPath:path.resolve(input.sffFilename),sourceMetadataPath:path.resolve(input.metadataFilename),sourceSffHash: hash(sourceBytes), sourceMetadataHash: hash(fs.readFileSync(input.metadataFilename)), candidateSffHash: candidateHash, candidateMetadataHash: hash(metadataBytes), inventoryHash: bound.inventory.inventoryHash, expansionPlanHash: bound.expansion.planHash, topologyCandidateHash: input.topologyCandidate.candidateHash, colorSummaryHash: bound.summary.summaryHash, targetVersion, candidatePath: path.resolve(input.candidatePath), metadataCandidatePath: path.resolve(`${input.candidatePath}.domains.json`),template:templateManifest,syncedImages:syncedManifest };
@@ -124,7 +177,17 @@ function verifyCandidate(input) {
   if (actual.sprites.length !== before.sprites.length || actual.palettes.length !== before.palettes.length) throw new Error('Candidate changed archive physical counts.'); for (let index = 0; index < actual.sprites.length; index++) { const a=actual.sprites[index], b=before.sprites[index]; if (stable({identity:a.identity,axis:a.axis,dimensions:a.dimensions,paletteIndex:a.paletteIndex,link:a.link}) !== stable({identity:b.identity,axis:b.axis,dimensions:b.dimensions,paletteIndex:b.paletteIndex,link:b.link})) throw new Error(`Candidate changed unrelated sprite structure at physical #${index}.`); }
   const remapped=new Set(input.topologyCandidate.imageRemaps.map(item=>item.dataOwnerPhysicalIndex)),oldToNew=input.topologyCandidate.slotTopology.reduce((out,slot)=>{if(slot.kind==='source')out[slot.sourceIndex]=slot.destinationIndex;return out;},{});
   for(let index=0;index<sourceReport.sprites.length;index++){const source=sourceOwner(sourceReport,index),target=report.sprites[index];let wanted;if(manifest.targetVersion==='2.0'){const plane=remapped.has(source.index)?remapPlane(source.decodedIndexes,oldToNew):source.decodedIndexes;wanted=sha(plane);}else if(source.format===FORMAT_PNG8){const png=active.subarray(source.dataOffset+4,source.dataOffset+source.dataSize),plane=readIndexedPng(png).indices;wanted=sha(remapped.has(source.index)?remapPlane(plane,oldToNew):plane);}else wanted=source.decodedPixelHash;const observed=manifest.targetVersion==='2.0'?resolveStored(report.sprites,index,'sprite').decodedIndexHash:source.format===FORMAT_PNG8?target.decodedIndexHash:target.decodedPixelHash;if(observed!==wanted)throw new Error(`Candidate decoded pixels differ from the exact reviewed remap at sprite #${index} (${observed} != ${wanted}).`);}
-  for(let index=0;index<sourceReport.palettes.length;index++){let source=sourceReport.palettes[index];while(source&&!source.dataSize)source=sourceReport.palettes[source.link];const table=tables.get(index)||tables.get(source.index),wanted=table?.colors||source.colorsRgba,actualPalette=report.palettes[index];let actualOwner=actualPalette;while(actualOwner&&!actualOwner.dataSize)actualOwner=report.palettes[actualOwner.link];if(sha(Buffer.from(wanted.flat()))!==sha(Buffer.from(actualOwner.colorsRgba.flat())))throw new Error(`Candidate palette RGBA differs from reviewed table at physical #${index}.`);const materialized=tables.get(index)?.materialized===true,wantedLink=materialized||sourceReport.palettes[index].dataSize?null:sourceReport.palettes[index].link;if((actualPalette.dataSize?null:actualPalette.link)!==wantedLink)throw new Error(`Candidate palette link topology differs at physical #${index}.`);}
+  const wantedPalettes = paletteRows(sourceReport, bound.inventory, tables);
+  for (const [index, wanted] of wantedPalettes.entries()) {
+    const actual = report.palettes[index];
+    const owner = resolveStored(report.palettes, index, 'Candidate palette');
+    if (actual.group !== wanted.group || actual.number !== wanted.number) throw new Error(`Candidate changed palette identity at physical #${index}.`);
+    if (sha(Buffer.from(wanted.colors.flat())) !== sha(Buffer.from(owner.colorsRgba.flat()))) {
+      throw new Error(`Candidate palette RGBA differs from reviewed table at physical #${index}.`);
+    }
+    const wantedLink = wanted.contentLinkTargetEntryId ? sourceReport.palettes[index].link : null;
+    if ((actual.dataSize ? null : actual.link) !== wantedLink) throw new Error(`Candidate palette link topology differs at physical #${index}.`);
+  }
   const metadataDocument=domain.normalizeRegistry(JSON.parse(candidateMetadata.toString('utf8'))),archiveMetadata=metadataDocument.archives[input.archiveKey],evidence=archiveMetadata?.familyOperations?.at(-1);if(!evidence||evidence.operationId!==manifest.operationId||evidence.candidateSffHash!==manifest.candidateSffHash||evidence.colorSummaryHash!==manifest.colorSummaryHash||evidence.topologyCandidateHash!==manifest.topologyCandidateHash)throw new Error('Candidate palette metadata lacks matching schema-v2 family evidence.');
   let templateVerification=null;if(manifest.template?.attached){const authority=templateSync.verifyAuthority(input.templateSync.authority),plan=templateSync.verifyPlan(input.templateSync.plan,authority);if(plan.planHash!==manifest.template.planHash||authority.authorityHash!==manifest.template.authorityHash||authority.byteHash!==manifest.template.sourcePngHash||Boolean(plan.fullySynchronized)!==Boolean(manifest.template.fullySynchronized))throw new Error('Template synchronization evidence changed after candidate build.');if(manifest.template.recordUpdated){if(archiveMetadata.primaryTemplateRecordId!==manifest.template.recordId)throw new Error('Candidate Palette Domain metadata does not select the reviewed template as primary.');const record=archiveMetadata.templateRecords.find(item=>item.recordId===manifest.template.recordId&&item.familyPlanHash===plan.planHash);if(!record)throw new Error('Candidate Palette Domain metadata lacks the reviewed primary-template zone record.');if(manifest.template.priorPrimaryRecordId&&manifest.template.priorPrimaryRecordId!==manifest.template.recordId&&!archiveMetadata.templateRecords.some(item=>item.recordId===manifest.template.priorPrimaryRecordId))throw new Error('Candidate Palette Domain metadata did not retain the prior primary template as archived history.');const pngBytes=manifest.template.hasChanges?fs.readFileSync(manifest.template.candidatePath):fs.readFileSync(authority.filename),metadataBytes=Buffer.from(`${JSON.stringify(record.zoneDocument,null,2)}\n`),candidate={pngBytes,metadataBytes,pngHash:manifest.template.candidatePngHash,metadataHash:manifest.template.candidateMetadataHash,indexPlaneHash:record.indexPlaneHash,paletteHash:record.paletteHash,fullySynchronized:record.fullySynchronized};templateVerification=templateSync.verifyCandidate({authority,plan,paletteColors:input.templateSync.paletteColors,candidate});if(templateVerification.verificationHash!==manifest.template.verificationHash)throw new Error('Independent template raster/zone verification changed.');}else{templateVerification={verified:true,fullySynchronized:false,deferred:true,planHash:plan.planHash};}if(evidence.templatePlanHash!==plan.planHash||Boolean(evidence.templateFullySynchronized)!==Boolean(plan.fullySynchronized))throw new Error('Family metadata does not retain the template synchronization state.');}
   let syncedVerification=null;if(manifest.syncedImages?.outputs?.length){const templatePngBytes=fs.readFileSync(manifest.template.candidatePath),outputs=manifest.syncedImages.outputs.map(({candidatePath,...item})=>item),candidateBytes={};for(const item of manifest.syncedImages.outputs)candidateBytes[item.recordId]=fs.readFileSync(item.candidatePath);const plan={schema:syncedImages.SCHEMA,version:syncedImages.VERSION,templatePlanHash:manifest.template.planHash,templatePngHash:hash(templatePngBytes),templateIndexPlaneHash:templateVerification.indexPlaneHash||readIndexedPng(templatePngBytes).indexPlaneHash,templateZoneHash:outputs[0]?.templateZoneHash||'',outputs,planHash:manifest.syncedImages.planHash,candidateBytes};syncedVerification=syncedImages.verifyPlan(plan,{templatePngBytes});if(syncedVerification.verificationHash!==manifest.syncedImages.verificationHash)throw new Error('Synchronized palette-image verification changed after candidate build.');}

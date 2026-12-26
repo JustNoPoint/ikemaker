@@ -141,7 +141,7 @@ function currentPanelRequest(request){return Boolean(request?.panel)&&!request.p
 async function panelStatus(panel,busy,status){if(panel.ikemenAuthoringDisposed||activePanel!==panel)return false;try{return await panel.webview.postMessage({type:'libraryBusy',busy:Boolean(busy),status:String(status||'')});}catch(_){return false;}}
 function render(panel, view, override) {
   if(panel.ikemenAuthoringDisposed||activePanel!==panel)return false;
-  let output=override||page(view);const generation=crypto.randomBytes(16).toString('hex'),bridge=`const vscodeApi=acquireVsCodeApi(),libraryGeneration='${generation}',vscode={postMessage:message=>vscodeApi.postMessage((message?.type==='${MESSAGE_TYPE}'||${JSON.stringify([...['viewerToolbarReady','viewerToolbarAction','viewerToolbarCommand','viewerToolbarCrossSurface','viewerToolbarSave','viewerToolbarActivityReady','viewerToolbarActivitySave','viewerHistory','viewerBackToSource','viewerUsedBy','viewerSelectionChanged','ikemenRelatedWork','ikemenViewer','ikemenModeReady','assetWorkspaceOptions']])}.includes(message?.type))?message:{...message,generation:libraryGeneration}),getState:()=>vscodeApi.getState(),setState:value=>vscodeApi.setState(value)};`;
+  let output=override||page(view);const generation=crypto.randomBytes(16).toString('hex'),bridge=`const vscodeApi=acquireVsCodeApi(),libraryGeneration='${generation}',vscode={postMessage:message=>vscodeApi.postMessage((message?.type==='${MESSAGE_TYPE}'||${JSON.stringify([...['viewerToolbarReady','viewerToolbarAction','viewerToolbarCommand','viewerToolbarCrossSurface','viewerToolbarSave','viewerToolbarActivityReady','viewerToolbarActivitySave','viewerHistory','viewerBackToSource','viewerUsedBy','viewerSelectionChanged','ikemenRelatedWork','ikemenViewer']])}.includes(message?.type))?message:{...message,generation:libraryGeneration}),getState:()=>vscodeApi.getState(),setState:value=>vscodeApi.setState(value)};`;
   output=output.replace('const vscode=acquireVsCodeApi();',bridge);const ids=[...output.matchAll(/\bdata-id="([a-z0-9._-]{1,160})"/gi)].map(match=>match[1]);
   panel.ikemenAuthoringGeneration=generation;panel.ikemenAuthoringRenderedItemIds=new Set(ids);panel.ikemenAuthoringView=view;panel.title=view==='examples'?'Example Templates':view==='symbols'?'Project Symbols & Contracts':view==='favorites'?'Authoring Favorites':'Recipe Library';panel.webview.html=require('./webview_policy').protect(output,panel.webview.cspSource);return true;
 }
@@ -348,5 +348,5 @@ function register(api, context, options={}) {
 
 module.exports = {
   LIBRARY_TOOLBAR_COMMANDS, libraryToolbarModel, libraryPageShell, page, filteredPage,
-  register, favorites, recents, toggleFavorite, recordRecent, loadProjectSymbols, symbolCards, symbolsPage, exactProjectSymbolTarget, adoptProjectSymbolAuthority, open
+  register, visible, favorites, recents, toggleFavorite, recordRecent, loadProjectSymbols, symbolCards, symbolsPage, exactProjectSymbolTarget, adoptProjectSymbolAuthority, open
 };

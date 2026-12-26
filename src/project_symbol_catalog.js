@@ -84,6 +84,7 @@ function buildProjectSymbolCatalog(files, options = {}) {
   for (const file of admitted) {
     if (!file?.filename || typeof file.text !== 'string') { failures.push({ filename: file?.filename || '', reason: 'missing source text' }); continue; }
     const filename = path.resolve(file.filename), isAssigned = assigned.has(filename.toLowerCase()), cached=cachedRecords(file.text,filename,file.languageId||''),records=cached.records;
+    options.onInspectorSource?.({filename,text:file.text,records});
     sources[filename.toLowerCase()] = { filename, hash:cached.hash, bytes:Buffer.byteLength(file.text,'utf8') };
     records.maps.forEach(record => addRecord(groups, 'maps', record, filename, record.declaration ? 'declaration' : record.access || 'reference', isAssigned));
     records.variables.forEach(record => addRecord(groups, 'variables', record, filename, record.access || 'reference', isAssigned));

@@ -1,0 +1,18 @@
+{
+  "run": "load",
+  "key": "ikemen",
+  "pid": 30480,
+  "start": "2026-12-10T07:24:03.4537937-06:00",
+  "exe": "<NATIVE-RUN-ROOT>\\ikemen-dist\\Ikemen_GO.exe",
+  "workdir": "<NATIVE-RUN-ROOT>\\ikemen-dist",
+  "args": [
+    "-p1",
+    "kfm",
+    "-p2",
+    "kfm",
+    "-s",
+    "stages/quickadd-empty-r2.def"
+  ],
+  "fixture": "<NATIVE-RUN-ROOT>\\ikemen-dist\\stages\\quickadd-empty-r2.sff",
+  "sha256": "18c863605a6f2ecee9c77179d92424caf0f09b08e5e937b0e37c64d682ff7456"
+}

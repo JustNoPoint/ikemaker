@@ -44,7 +44,7 @@ const STANDARD_RECIPES = [
 const NIGHTLY_STRING_RECIPES = [
   {
     id:'nightly.recipe.string-map',kind:'recipe',source:'IKEMEN GO Nightly',family:'Nightly Strings',nightlyString:true,
-    label:'Typed String Map',detail:'Store and read a string-valued map while keeping string MapAdd unavailable.',compatibility:'nightly-string-runtime',beginnerSafe:false,
+    label:'Typed String Map',detail:'Store and read a string-valued map. Appending strings with MapAdd requires a supporting Nightly.',compatibility:'nightly-string-runtime',beginnerSafe:false,
     sections:[
       {id:'set',label:'Set string map value',detail:'Assign a quoted string to an auto-typed map.',snippet:'map(${1:MoveName}) := "${2:sLP}";${0}',nightlyString:true},
       {id:'read',label:'Read string map value',detail:'Use the typed map value in a string-capable expression.',snippet:'map(${1:MoveName})${0}',nightlyString:true}
@@ -53,7 +53,7 @@ const NIGHTLY_STRING_RECIPES = [
   {
     id:'nightly.recipe.string-function',kind:'recipe',source:'IKEMEN GO Nightly',family:'Nightly Strings',nightlyString:true,
     label:'String Function Flow',detail:'Pass a string through a ZSS local variable and authored function argument.',compatibility:'nightly-string-runtime',beginnerSafe:false,
-    sections:[{id:'call',label:'Call function with string',detail:'Create a local string and pass it to an authored function.',snippet:'let ${1:moveName} = "${2:sLP}";\n${3:LogMove}(\$${1:moveName});${0}',nightlyString:true}]
+    sections:[{id:'call',label:'Call function with string',detail:'Create a local string and pass it to an authored function.',snippet:'let ${1:moveName} = "${2:sLP}";\ncall ${3:LogMove}(\$${1:moveName});${0}',nightlyString:true}]
   },
   {
     id:'nightly.recipe.string-log',kind:'recipe',source:'IKEMEN GO Nightly',family:'Nightly Strings',nightlyString:true,

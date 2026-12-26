@@ -1,0 +1,6 @@
+Stock M.U.G.E.N 1.00 (2011.01.18) first run, PID 11344.
+Observed in actual desktop M.U.G.E.N Error dialog:
+Error message:
+BG error reading stages/quickadd-empty-r2.def
+
+Library error message: Error reading sprite quickadd-empty-r2.sff

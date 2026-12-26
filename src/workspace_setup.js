@@ -2,17 +2,14 @@
 const path=require('path');
 const mapping=require('../data/workspace-setup-map.json');
 const KEY='ikemaker.workspaceSetup.v1',DEFAULT_KEY='ikemaker.workspaceSetup.default.v2',SCOPES=['full-game','character','stage','screenpack','storyboard'],COLLABORATION=['solo','team'];
+const FOCUS_NAMES={'full-game':'Full Game',character:'Character',stage:'Stage',screenpack:'Screenpack',storyboard:'Storyboard'};
 const clone=value=>JSON.parse(JSON.stringify(value));
-function normalize(value={}){value=value||{};const configured=value.configured===true;let focuses=Array.isArray(value.focuses)?value.focuses.filter(scope=>SCOPES.includes(scope)):null;if(!focuses){const legacy=String(value.scope||'full-game');focuses=legacy==='ui'?['screenpack','storyboard']:legacy==='full-game'?[...SCOPES]:SCOPES.includes(legacy)?[legacy]:[...SCOPES]}return{configured,focuses:[...new Set(focuses)],collaboration:COLLABORATION.includes(value.collaboration)?value.collaboration:'solo',showAll:configured&&value.showAll===true,pins:[...new Set((value.pins||[]).map(String).filter(Boolean))]};}
+function normalize(value={}){value=value||{};const configured=value.configured===true;let focuses=Array.isArray(value.focuses)?value.focuses.filter(scope=>SCOPES.includes(scope)):null;if(!focuses){const legacy=String(value.scope||'full-game');focuses=legacy==='ui'?['screenpack','storyboard']:legacy==='full-game'?[...SCOPES]:SCOPES.includes(legacy)?[legacy]:[...SCOPES]}return{configured,focuses:[...new Set(focuses)],collaboration:COLLABORATION.includes(value.collaboration)?value.collaboration:'solo',pins:[...new Set((value.pins||[]).map(String).filter(Boolean))]};}
 function classify(command){if(mapping.sharedCommands.includes(command)||mapping.sharedPrefixes?.some(prefix=>command.startsWith(prefix))||String(command).startsWith('ikemen.workspaceSetup.'))return'shared';for(const rule of mapping.scopeRules)if(rule.prefixes.some(prefix=>command.startsWith(prefix)))return rule.scope;return'full-game';}
-function visible(command,setup){const value=normalize(setup);if(!value.configured||value.showAll||value.pins.includes(command))return true;const category=classify(command);return category==='shared'||value.focuses.includes(category);}
-function controlVisible(control,setup){const value=normalize(setup);if(mapping.soloControls.includes(control))return true;if(mapping.teamControls.includes(control))return !value.configured||value.collaboration==='team';return true;}
 class WorkspaceSetups{
  constructor(storage){this.storage=storage;this.entries=clone(storage?.get(KEY,{}))||{};this.writing=Promise.resolve();}
  read(projectId,defaultProfile){const id=String(projectId||'').toLowerCase();return normalize(Object.prototype.hasOwnProperty.call(this.entries,id)?this.entries[id]:defaultProfile);}
  async set(projectId,value){const id=String(projectId||'').trim().toLowerCase();if(!id)throw Error('A project identity is required.');this.entries={...this.entries,[id]:normalize({...value,configured:true})};await this.flush();return this.read(id);}
- async showAll(projectId,enabled=true){const current=this.read(projectId);return this.set(projectId,{...current,showAll:Boolean(enabled)});}
- async pin(projectId,command,enabled=true){const current=this.read(projectId),pins=new Set(current.pins);enabled?pins.add(command):pins.delete(command);return this.set(projectId,{...current,pins:[...pins]});}
  flush(){const snapshot=clone(this.entries);this.writing=this.writing.catch(()=>{}).then(()=>this.storage?.update(KEY,snapshot));return this.writing;}
 }
 
@@ -28,9 +25,10 @@ function activeUri(){
 }
 function projectIdentity(){
  if(!api)return{id:'unconfigured',projectId:'universal',name:'Current project',root:''};
- const uri=activeUri(),workspace=(uri&&api.workspace.getWorkspaceFolder?.(uri)?.uri?.fsPath)||api.workspace.workspaceFolders?.[0]?.uri?.fsPath||'';
+ const uri=activeUri(),folders=(api.workspace.workspaceFolders||[]).filter(folder=>folder.uri.scheme==='file');
+ const workspace=(uri&&api.workspace.getWorkspaceFolder?.(uri)?.uri?.fsPath)||(folders.length===1?folders[0].uri.fsPath:'');
  const seed=uri?.fsPath||workspace;
- if(!seed)return lastIdentity||{id:'unconfigured',projectId:'universal',name:'Current project',root:''};
+ if(!seed)return lastIdentity={id:'unconfigured',projectId:'universal',name:'Current project',root:''};
  const gameRoot=require('./character_context').gameRoot(seed)||workspace||path.dirname(seed);
  let project={id:'universal',name:path.basename(gameRoot)||'Current project'},registry='';
  try{
@@ -43,46 +41,85 @@ function projectIdentity(){
 }
 function defaultProfile(){return context?.globalState?.get(DEFAULT_KEY)||null;}
 function current(){const identity=projectIdentity();return setups?setups.read(identity.id,defaultProfile()):normalize();}
-function summary(value=current()){if(!value.configured)return'All tools (not customized)';const names={'full-game':'Full Game',character:'Character',stage:'Stage',screenpack:'Screenpack',storyboard:'Storyboard'},focus=value.focuses.map(scope=>names[scope]).join(', ')||'No focus selected',collaboration=value.collaboration==='team'?'Team':'Single user';return`${focus} · ${collaboration}${value.showAll?' · Show All Tools':''}`;}
-function onDidChange(listener){listeners.add(listener);return{dispose:()=>listeners.delete(listener)};}
-async function publish(){
- const value=current(),identity=projectIdentity();
- await Promise.allSettled([
-  api?.commands?.executeCommand?.('setContext','ikemen.workspaceSetup.configured',value.configured),
-  api?.commands?.executeCommand?.('setContext','ikemen.workspaceSetup.scope',value.focuses.join(',')),
-  api?.commands?.executeCommand?.('setContext','ikemen.workspaceSetup.collaboration',value.collaboration),
-  api?.commands?.executeCommand?.('setContext','ikemen.workspaceSetup.showAll',value.showAll)
- ]);
- for(const listener of [...listeners])try{listener({identity,setup:value});}catch(_){}
- await require('./interface_mode').refresh?.();
+
+function summary(value = current()) {
+  if (!value.configured) return 'Focus and team preferences are optional.';
+  return [value.focuses.map(scope => FOCUS_NAMES[scope]).join(', ') || 'No focus selected', value.collaboration === 'team' ? 'Team' : 'Single user'].join(' · ');
 }
-async function applyPreferences(value,{defaultForNew=false}={}){const identity=projectIdentity(),normalized=normalize({...value,configured:true});if(defaultForNew||!identity.root)await context.globalState.update(DEFAULT_KEY,normalized);if(identity.root)await setups.set(identity.id,normalized);await publish();return normalized;}
-async function choose(){
- if(changing)return changing;
- changing=(async()=>{
-  return require('./interface_mode').choose(false);
- })().finally(()=>{changing=null;});return changing;
+function onDidChange(listener) {
+  listeners.add(listener);
+  return { dispose: () => listeners.delete(listener) };
 }
-async function toggleShowAll(){const value=current();if(!value.configured)return choose();await applyPreferences({...value,showAll:!value.showAll});api.window.showInformationMessage(value.showAll?'Returned to the saved Workspace Setup.':'Showing all IKEMaker tools. Your saved focus remains available.');}
-async function pinTool(){
- const identity=projectIdentity(),value=current();if(!value.configured){const configured=await choose();if(!configured)return;}
- const commands=require('../package.json').contributes.commands.filter(item=>!visible(item.command,current())&&!item.command.startsWith('ikemen.workspaceSetup.')).map(item=>({label:item.title,description:item.command,command:item.command}));
- if(!commands.length)return api.window.showInformationMessage('Every contributed tool is already visible in this Workspace Setup.');
- const selected=await api.window.showQuickPick(commands,{title:'Pin an additional tool',placeHolder:'Pinned tools stay visible for this project.',matchOnDescription:true});if(!selected)return;
- await applyPreferences({...current(),pins:[...new Set([...current().pins,selected.command])]});api.window.showInformationMessage(`Pinned ${selected.label} for ${identity.name}.`);
+function publish() {
+  const identity = projectIdentity();
+  const setup = current();
+  for (const listener of listeners) listener({ identity, setup });
 }
-function configure(vscode,extensionContext){api=vscode;context=extensionContext;setups=new WorkspaceSetups(context.workspaceState);}
-function register(vscode,extensionContext){
- configure(vscode,extensionContext);
- const changed=()=>{const before=lastIdentity?.id;const next=projectIdentity().id;if(before&&before!==next)publish().catch(()=>{});};
- extensionContext.subscriptions.push(
-  vscode.commands.registerCommand('ikemen.workspaceSetup.change',choose),
-  vscode.commands.registerCommand('ikemen.workspaceSetup.showAll',toggleShowAll),
-  vscode.commands.registerCommand('ikemen.workspaceSetup.pin',pinTool),
-  vscode.window.onDidChangeActiveTextEditor(changed),
-  vscode.window.tabGroups?.onDidChangeTabs?.(changed)||{dispose(){}},
-  {dispose(){listeners.clear();}}
- );
- void publish();
+async function save(identity, value) {
+  if (projectIdentity().id !== identity.id) {
+    await api.window.showInformationMessage('The workspace changed. Reopen the preferences for the intended project.');
+    return false;
+  }
+  const normalized = normalize({ ...value, configured: true });
+  if (identity.root) await setups.set(identity.id, normalized);
+  else await context.globalState.update(DEFAULT_KEY, normalized);
+  publish();
+  return true;
 }
-module.exports={KEY,DEFAULT_KEY,SCOPES,COLLABORATION,mapping,normalize,classify,visible,controlVisible,WorkspaceSetups,configure,register,projectIdentity,current,defaultProfile,summary,onDidChange,publish,applyPreferences,choose,toggleShowAll,pinTool};
+function choose() {
+  if (changing) return changing;
+  changing = (async () => {
+    const identity = projectIdentity(), value = current();
+    const location = identity.root || 'Defaults for new projects';
+    const choices = SCOPES.map(scope => ({ label: FOCUS_NAMES[scope], scope, picked: value.focuses.includes(scope) }));
+    const picked = await api.window.showQuickPick(choices, {
+      title: 'Preferred focus areas',
+      placeHolder: location,
+      canPickMany: true,
+      ignoreFocusOut: true
+    });
+    if (!picked) return false;
+    const team = await api.window.showQuickPick(COLLABORATION.map(value => ({
+      label: value === 'team' ? 'Team' : 'Single user', value
+    })), { title: 'How are you working?', placeHolder: location, ignoreFocusOut: true });
+    if (!team) return false;
+    return save(identity, { ...value, focuses: picked.map(item => item.scope), collaboration: team.value });
+  })().finally(() => { changing = null; });
+  return changing;
+}
+function pinnableTools() {
+  const actions = require('./viewer_action_registry').publicCommandCatalog().actions;
+  return [...new Map(actions.filter(action => action.command && !action.command.startsWith('ikemen.workspaceSetup.'))
+    .map(action => [action.command, { label: action.label, command: action.command }])).values()];
+}
+async function pinTool() {
+  const identity = projectIdentity(), value = current();
+  const available = pinnableTools();
+  const selected = await api.window.showQuickPick(available.map(tool => ({ ...tool, picked: value.pins.includes(tool.command) })), {
+    title: 'Pin tools to IKEMaker Home', placeHolder: identity.root || 'Defaults for new projects', canPickMany: true
+  });
+  if (!selected) return false;
+  const known = new Set(available.map(tool => tool.command));
+  return save(identity, { ...value, pins: [...value.pins.filter(command => !known.has(command)), ...selected.map(tool => tool.command)] });
+}
+function configure(vscode, extensionContext) {
+  api = vscode;
+  context = extensionContext;
+  setups = new WorkspaceSetups(context.workspaceState);
+}
+function register(vscode, extensionContext) {
+  configure(vscode, extensionContext);
+  const changed = () => {
+    const before = lastIdentity?.id;
+    if (before !== projectIdentity().id) publish();
+  };
+  extensionContext.subscriptions.push(
+    vscode.commands.registerCommand('ikemen.workspaceSetup.change', choose),
+    vscode.commands.registerCommand('ikemen.workspaceSetup.pin', pinTool),
+    vscode.window.onDidChangeActiveTextEditor(changed),
+    vscode.window.tabGroups?.onDidChangeTabs?.(changed) || { dispose() {} },
+    { dispose() { listeners.clear(); } }
+  );
+  publish();
+}
+module.exports = { KEY, DEFAULT_KEY, SCOPES, COLLABORATION, normalize, classify, WorkspaceSetups, configure, register, projectIdentity, current, summary, onDidChange, pinnableTools };

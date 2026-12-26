@@ -20,7 +20,7 @@ function canonicalStateKey(value) {
 
 function parseEntries(lines, start, end, findings) {
   const entries = [], comments = [];
-  let current = null;
+  let current = null, malformed = 0;
   for (let line = start; line <= end; line += 1) {
     const part = splitComment(lines[line] || ''), code = part.code.trim();
     if (part.comment) comments.push({ line, text: part.comment });
@@ -29,6 +29,12 @@ function parseEntries(lines, start, end, findings) {
     if (match) {
       current = { key: match[1], normalized: normalizeKey(match[1]), value: match[2].trim(), line, comments: part.comment ? [part.comment] : [] };
       entries.push(current);
+    } else if (/^trigger/i.test(code)) {
+      // A line that starts with "trigger" but is not a parseable key (spaces, punctuation, "!=", or no "=" at all) must not
+      // be joined into the previous value as a continuation.
+      malformed += 1;
+      const equals = code.indexOf('=');
+      findings.push({ level: 'unsupported', line, code: 'malformed-trigger-name', message: `${equals < 0 ? code : code.slice(0, equals + 1)} is not a valid triggerall or numbered trigger assignment, so it was not converted.` });
     } else if (current) {
       current.value = `${current.value} ${code}`.trim();
       findings.push({ level: 'review', line, code: 'continued-expression', message: 'A continuation line was joined to the preceding value. Review the resulting expression.' });
@@ -36,7 +42,7 @@ function parseEntries(lines, start, end, findings) {
       findings.push({ level: 'unsupported', line, code: 'unparsed-line', message: `This line was not recognized: ${code}` });
     }
   }
-  return { entries, comments };
+  return { entries, comments, malformed };
 }
 
 function parseCnsSections(text) {
@@ -75,8 +81,8 @@ function catalogIndex(catalog) {
 }
 
 function convertController(section, parsed, catalog, findings) {
-  const { entries, comments } = parseEntries(parsed.lines, section.line + 1, section.endLine, findings);
-  const type = entries.find((item) => item.normalized === 'type');
+  const { entries, comments, malformed } = parseEntries(parsed.lines, section.line + 1, section.endLine, findings);
+  const type =entries.find((item) => item.normalized === 'type');
   if (!type?.value) {
     findings.push({ level: 'unsupported', line: section.line, code: 'missing-controller-type', message: `${section.header} has no controller type.` });
     return '';
@@ -89,6 +95,26 @@ function convertController(section, parsed, catalog, findings) {
     if (/^trigger/i.test(item.key) && !/^(?:triggerall|trigger\d+)$/i.test(item.key)) findings.push({ level: 'unsupported', line: item.line, code: 'malformed-trigger-name', message: `${item.key} is not a valid triggerall or numbered trigger key.` });
     if (/^(?:triggerall|trigger\d+)$/i.test(item.key) && !item.value) findings.push({ level: 'unsupported', line: item.line, code: 'empty-trigger', message: `${item.key} has no expression and cannot be translated safely.` });
   }
+  // Stock Ikemen GO (v1.0.0 compiler.go 6868-6883, 9097056 compiler.go 7396-7412) requires trigger1 and stops
+  // reading numbered groups at the first gap. Translating such groups would change meaning, so refuse them.
+  // Stock readDigit rejects a number with two or more digits that starts with 0, and parseTriggerNumber accepts 1..65536
+  // (v1.0.0 common.go 330-338 / 9097056 common.go 438-446; compiler.go parseTriggerNumber). trigger01 is NOT trigger1.
+  const groupRows = entries.filter((item) => /^trigger\d+$/.test(item.normalized)).map((item) => ({ item, digits: item.normalized.slice(7), number: Number(item.normalized.slice(7)) }));
+  const invalidRows = groupRows.filter((row) => !/^[1-9]\d*$/.test(row.digits) || !Number.isSafeInteger(row.number) || row.number > 65536);
+  const malformedNames = entries.filter((item) => /^trigger/i.test(item.key) && !/^(?:triggerall|trigger\d+)$/i.test(item.key));
+  const validRows = groupRows.filter((row) => !invalidRows.includes(row));
+  const groupNumbers = new Set(validRows.map((row) => row.number));
+  let firstMissing = 1; while (groupNumbers.has(firstMissing)) firstMissing += 1;
+  const strandedRows = validRows.filter((row) => row.number > firstMissing).sort((a, b) => a.number - b.number || a.item.line - b.item.line);
+  for (const row of invalidRows) findings.push({ level: 'unsupported', line: row.item.line, code: 'cns-invalid-trigger-number', message: `${row.item.key} is not a valid numbered trigger. Trigger numbers are 1 through 65536 with no leading zero (trigger01 is not trigger1), so no equivalent ZSS can be proven. Correct or remove it in the CNS and convert again.` });
+  const stranded = [...new Set(strandedRows.map((row) => row.item.normalized))];
+  const triggerLine = (entries.find((item) => item.normalized === 'triggerall') || groupRows[0]?.item || type).line;
+  if (firstMissing === 1) {
+    findings.push({ level: 'unsupported', line: triggerLine, code: 'cns-missing-trigger1', message: `${section.header} has no trigger1. The IKEMEN compiler requires trigger1 (triggerall alone is not a trigger), so no equivalent ZSS can be proven. Add the intended trigger1 to the CNS and convert again.` });
+  } else if (stranded.length) {
+    findings.push({ level: 'unsupported', line: strandedRows[0].item.line, code: 'cns-trigger-group-gap', message: `${section.header} has no trigger${firstMissing}. The IKEMEN compiler stops at the first missing trigger number and ignores ${stranded.join(', ')}, so no equivalent ZSS can be proven. Renumber the groups consecutively in the CNS and convert again.` });
+  }
+  if (firstMissing === 1 || stranded.length || invalidRows.length || malformedNames.length || malformed) return '';
   const params = [];
   for (const item of rawParams) {
     const shorthand = /^(f?var)\(\s*(.+?)\s*\)$/i.exec(item.key);
@@ -127,7 +153,7 @@ function convertController(section, parsed, catalog, findings) {
 
 function convertCnsToZss(text, options = {}) {
   const parsed = parseCnsSections(text), findings = [], output = [], catalog = catalogIndex(options.catalog || []);
-  let stateCount = 0, controllerCount = 0, currentState = false;
+  let stateCount = 0, controllerCount = 0, refusedCount = 0, currentState = false;
   const firstSection = parsed.sections[0]?.line ?? parsed.lines.length;
   for (let line = 0; line < firstSection; line += 1) {
     const part = splitComment(parsed.lines[line]); if (part.comment) output.push(`# ${part.comment}`); else if (part.code.trim()) findings.push({ level: 'review', line, code: 'preamble-code', message: 'Code before the first section was not converted.' });
@@ -148,17 +174,21 @@ function convertCnsToZss(text, options = {}) {
       currentState = true; stateCount += 1; continue;
     }
     if (/^state(?:\s|$)/i.test(section.header)) {
-      if (!currentState) findings.push({ level: 'review', line: section.line, code: 'controller-without-statedef', message: `${section.header} appears before a StateDef.` });
-      const converted = convertController(section, parsed, catalog, findings);
+      if (!currentState && options.fragment !== true) findings.push({ level: 'review', line: section.line, code: 'controller-without-statedef', message: `${section.header} appears before a StateDef.` });
+      const before = findings.length, converted = convertController(section, parsed, catalog, findings);
       if (converted) { output.push('', converted); controllerCount += 1; }
+      // A typed controller refused for its trigger layout is still a recognizable controller.
+      else if (findings.slice(before).some((item) => /^cns-(?:missing-trigger1|trigger-group-gap|invalid-trigger-number)$|^malformed-trigger-name$/.test(item.code))) refusedCount += 1;
       continue;
     }
     const { entries } = parseEntries(parsed.lines, section.line + 1, section.endLine, findings);
     if (entries.length || section.header) findings.push({ level: 'review', line: section.line, code: 'omitted-non-state-section', message: `[${section.header}] is not ZSS state code and was omitted. Keep the original CNS assigned as the character constants file when this section is still needed.` });
   }
-  if (!stateCount) findings.push({ level: 'unsupported', line: 0, code: 'no-statedef', message: 'No StateDef was found. This does not appear to be a convertible state file.' });
+  // `fragment` converts sections chosen from inside a file, whose StateDef may be elsewhere.
+  const fragment = options.fragment === true && controllerCount + refusedCount > 0;
+  if (!stateCount && !fragment) findings.push({ level: 'unsupported', line: 0, code: 'no-statedef', message: 'No StateDef was found. This does not appear to be a convertible state file.' });
   const counts = { safe: stateCount + controllerCount, review: findings.filter((item) => item.level === 'review').length, unsupported: findings.filter((item) => item.level === 'unsupported').length };
-  return { text: `${output.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`, findings, counts, stateCount, controllerCount, canWrite: stateCount > 0 && counts.unsupported === 0 };
+  return { text: `${output.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`, findings, counts, stateCount, controllerCount, canWrite: (stateCount > 0 || fragment) && counts.unsupported === 0 };
 }
 
 function stateAssignments(defText, defPath) {

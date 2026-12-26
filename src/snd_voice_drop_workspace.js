@@ -3,7 +3,7 @@ async function importDrop({vscode,archive,payload,defaultGroup=0,defaultIndex=0,
  let request;if(prepared)request={};else try{request=JSON.parse(payload);}catch{throw Error('The voice drag is invalid. Drag reviewed clips again.');}
  const ticket=prepared?{describe:'Selected reviewed voice cuts',assertCurrent:()=>{},materialize:async()=>prepared}:require('./snd_voice_drag').consume(request?.ticket);
  assertDestination();ticket.assertCurrent();
- const value=prepared?'0,0':await vscode.window.showInputBox({title:'Dropped voice clip destination',prompt:'Destination SND: '+archive.filename+' · group, starting index. Matching IDs will be reviewed before replacement.',value:defaultGroup+','+defaultIndex,validateInput:value=>/^\d+,\d+$/.test(value)&&value.split(',').every(x=>Number(x)<=2147483647)?undefined:'Enter group,index from 0 through 2147483647.'});
+ const value=prepared?'0,0':await vscode.window.showInputBox({title:'Dropped voice clip destination',ignoreFocusOut:true,prompt:'Destination SND: '+archive.filename+' · group, starting index. Matching IDs will be reviewed before replacement.',value:defaultGroup+','+defaultIndex,validateInput:value=>/^\d+,\d+$/.test(value)&&value.split(',').every(x=>Number(x)<=2147483647)?undefined:'Enter group,index from 0 through 2147483647.'});
  if(value===undefined)return;
  assertDestination();ticket.assertCurrent();
  const [group,startIndex]=value.split(',').map(Number),materialized=await ticket.materialize({group,startIndex,ids:request.ids,revision:request.revision});

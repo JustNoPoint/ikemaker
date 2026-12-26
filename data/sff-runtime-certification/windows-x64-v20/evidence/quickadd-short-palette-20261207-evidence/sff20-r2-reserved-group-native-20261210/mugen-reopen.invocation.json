@@ -1,0 +1,21 @@
+{
+  "run": "reopen",
+  "key": "mugen",
+  "pid": 2052,
+  "start": "2026-12-10T07:45:41.6329291-06:00",
+  "exe": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\mugen.exe",
+  "exeSha256": "887d00a04e94cd8df394304822b2a36f956516aa60c113576fd8ba9d3f9a06c4",
+  "workdir": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen",
+  "args": [
+    "kfm",
+    "kfm",
+    "-s",
+    "quickadd-reserved-group-r2",
+    "-rounds",
+    "1"
+  ],
+  "fixture": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\stages\\quickadd-reserved-group-r2.sff",
+  "sha256": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+  "stage": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\stages\\quickadd-reserved-group-r2.def",
+  "stageSha256": "fdb06a7b9d3881885545ec3b512e777c8208109a5c7d3b9710f9202f42b0b6de"
+}

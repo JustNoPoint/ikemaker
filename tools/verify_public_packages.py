@@ -10,6 +10,10 @@ from zipfile import ZipFile
 LUALS = "c0a7489ad58358ddf2590f6782c94fa9308076b73aaa30b456932373b0d8cb28"
 WORKSTATION = re.compile(rb"[A-Z]:[\\/]+(?:Users[\\/]+(?!Public[\\/]|Default[\\/])|Dropbox[\\/]+)", re.I)
 SECRET = re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9_]{30,}")
+BANNED_DIRECTORY = re.compile(r"/(?:qa|fixtures|probes|test|tests|\.git|node_modules)/", re.I)
+BANNED_SUFFIX = re.compile(r"\.(?:sff|snd|vsix|log)$", re.I)
+V20_BUNDLE = "extension/data/sff-runtime-certification/windows-x64-v20"
+V20_MANIFEST_SHA256 = "df1e6e82d91b524a818f036d0374e4e531b2c0a3eb931358d84f3dc63248f037"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -35,6 +39,37 @@ def scan(name, contents):
         require(not pattern.search(contents) and not pattern.search(contents.replace(b"\x00", b"")), f"Private data marker in {name}")
 
 
+def verify_v20_bundle(archive, names):
+    """Return the exact pinned evidence names eligible for the suffix exception."""
+    prefix = V20_BUNDLE + "/"
+    manifest_name = prefix + "manifest.json"
+    require(manifest_name in names, "Missing Windows SFF 2.0 evidence manifest")
+    manifest_bytes = archive.read(manifest_name)
+    require(sha(manifest_bytes) == V20_MANIFEST_SHA256, "Windows SFF 2.0 evidence manifest checksum mismatch")
+    manifest = json.loads(manifest_bytes)
+
+    # The fixed manifest digest authenticates the profile and the complete list.
+    entries = {prefix + entry["path"]: entry for entry in [manifest["profile"], *manifest["files"]]}
+    expected = {manifest_name, *entries}
+    actual = set()
+    for name in names:
+        # Count case and Windows path aliases as members, then require exact names.
+        parts = (part.rstrip(" .").casefold() for part in name.split("/"))
+        normalized = "/".join(part for part in parts if part)
+        if normalized == V20_BUNDLE or normalized.startswith(prefix):
+            actual.add(name)
+    require(actual == expected,
+            f"Windows SFF 2.0 evidence inventory mismatch: missing {sorted(expected - actual)}, extra {sorted(actual - expected)}")
+
+    for name, entry in entries.items():
+        require(archive.getinfo(name).file_size == entry["bytes"], f"Windows SFF 2.0 evidence size mismatch: {name}")
+        require(sha(archive.read(name)) == entry["sha256"], f"Windows SFF 2.0 evidence checksum mismatch: {name}")
+
+    allowed = {name for name in entries if name.endswith((".sff", ".log"))}
+    require(len(allowed) == 18, "Unexpected Windows SFF 2.0 evidence suffix exceptions")
+    return allowed
+
+
 def verify_payload(file, version):
     with ZipFile(file) as archive:
         names = checked_names(archive)
@@ -46,6 +81,7 @@ def verify_payload(file, version):
         require(all("extension/" + f in names for f in required), "Missing release component")
         require(json.loads(archive.read("extension/package.json"))["version"] == version and
                 f'Version="{version}"'.encode() in archive.read("extension.vsixmanifest"), "Incorrect VSIX version")
+        v20_suffix_exceptions = verify_v20_bundle(archive, names)
         # Confirm the semantic (reduced) runtime integrity inventory separately.
         base = "extension/companions/IKeMeter/"
         sums = archive.read(base + "SHA256SUMS.txt").decode().splitlines()
@@ -56,7 +92,8 @@ def verify_payload(file, version):
             meter.add(base + name)
         require(meter == {n for n in names if n.startswith(base)}, "Unmanifested Meter content")
         for n in names:
-            require(not re.search(r"/(?:qa|fixtures|probes|test|tests|\.git|node_modules)/|\.(?:sff|snd|vsix|log)$", n, re.I), f"Test or game material: {n}")
+            require(not BANNED_DIRECTORY.search(n) and (not BANNED_SUFFIX.search(n) or n in v20_suffix_exceptions),
+                    f"Test or game material: {n}")
             b = archive.read(n)
             scan(n, b)
             if n.startswith("extension/") and n != base + "SHA256SUMS.txt":

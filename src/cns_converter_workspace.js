@@ -1,7 +1,7 @@
 'use strict';
 
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),vscode=require('vscode');
-const catalog=require('../data/sctrl.json');
+const catalog=require('./engine_names').complete(require('../data/sctrl.json'));
 const {convertCnsToZss,characterConversionPlan,convertedFilename,updateDefStateReferences,stateAssignments}=require('./cns_to_zss');
 const {chooseCharacterDef,nearestCharacterDef}=require('./character_picker');
 const {transactionalWrite,transactionalWriteSet,optionsFromConfig}=require('./mutation_safety');

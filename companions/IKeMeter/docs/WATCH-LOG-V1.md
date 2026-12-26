@@ -1,6 +1,6 @@
 # IKeMeter watch log v1
 
-Private release candidate. Meter owns capture and this contract. Maker owns source search and display. Pin 6a09392477650c527c75575a64dd728a2c200c8c. Start from standalone Meter r2, source manifest 0ae1eff34518bf8034dcd1731fbf7ac8f06ad38d7895e4a724c7b2b5e81fb26e.
+Meter owns capture and this contract. Maker owns source search and display. Pin 6a09392477650c527c75575a64dd728a2c200c8c. Start from standalone Meter r2, source manifest 0ae1eff34518bf8034dcd1731fbf7ac8f06ad38d7895e4a724c7b2b5e81fb26e.
 
 ## Interchange
 
@@ -24,7 +24,7 @@ Group effects by session, epoch, owner runtime ID, kind and authored ID. Preserv
 
 ## First cut and acceptance
 
-Prefer a bounded user watchlist on selected roots, helper instance membership/lineage and per-owner authored-ID multiplicities for effects. Object details are optional and sample-local. One writer per file. Sol and Claude implement; Astra and Claude pre/post-review with targeted Claude passes. Sol validates on the official unmodified Windows Nightly with duplicate IDs across owners, types and same-owner instances, nested helpers, removal/reuse, restart, sparse slots, missing/zero/string Maps, repeated and same-tick writers, quota gaps and cleanup. Carry real watch rows through standalone export into installed Maker for candidate writer/spawn navigation per supported kind. A disposable instrumented clone may serve only as an independent reference; private shipping acceptance requires stock. JNP retains physical acceptance and publication.
+Prefer a bounded user watchlist on selected roots, helper instance membership/lineage and per-owner authored-ID multiplicities for effects. Object details are optional and sample-local.
 
 ## Sources
 
@@ -50,11 +50,11 @@ The retention selector offers 30, 60, 90, 120, 150, 180, 210, 240, 270 and 300 s
 For scope provenance a record may also carry slot (configured root slot 1 through 4) and ownerHelperId (configured nonnegative authored helper filter or null). These are watch selectors only. A failed redirect leaves observed runtime IDs unknown. Group a missing row by its selector where present, otherwise display unknown scope.
 ownerHelperId, when supplied and non-null, ranges from 0 to 2147483647. The UI may further restrict ambiguous selectors. Helper-scoped effect watches use ownerId for the individual helper runtime ID and rootId for its root. An empty complete owner set differs from a failed lookup.
 
-### Meter private candidate capture limits
+### Meter capture limits
 
 Configure up to 12 watches. The Map-name field accepts 1–48 ASCII identifier characters with optional dots or hyphens after the first character. String Map values over 48 bytes are unavailable in this capture path. Indexed bank and Map watches target roots. Effects may target roots or matching helper owners. Detailed helper scanning is capped at eight enumerated helpers per root and requires a complete checked scan. Effect rows in this release carry counts. The watch section has at most 768 bytes per transport batch, fair rotation, and explicit missing-row gaps. The collector ring caps at 8,192 records and 4 MiB in addition to receipt age. Interchange limits above allow compatible readers to accept larger bounded exports.
 
-## State-first source tracing (private state-context revision)
+## State-first source tracing
 
 The optional record member stateContext carries current, previous, runStateTarget and executingEntityId. The latter two are always null for this stock capture route. current and previous are individually nullable observations {tick, entityId, stateNo, stateOwnerSlot}. stateOwnerSlot is the one-based source-table player slot observed for that state, or null. entityId identifies the sampled character. Capture pairs the current endpoint with the same tick and character as the watch observation. The previous endpoint must come from the immediately preceding observed tick of that character in the same session and epoch, without an intervening gap. It carries its own owner slot. A departure can retain a valid previous endpoint. Gap records have no usable state context. Old v1 records have no stateContext.
 

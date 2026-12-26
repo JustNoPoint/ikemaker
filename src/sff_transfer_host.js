@@ -112,7 +112,7 @@ class SffTransferHost {
       if(sameFile(source.fileIdentity,destination.fileIdentity))throw Error('Choose two different SFF archives.');
       const reader=require('./sff_reader'),quick=require('./sff_quick_transfer');
       const sourceArchive=reader.readSff(source.fileIdentity),destArchive=reader.readSff(destination.fileIdentity);
-      if(destArchive.header.legacy)throw Error('Choose an SFF v2 destination for sprite imports. SFF v1 is supported as a source.');
+      if(destArchive.header.legacy)throw Error(require('./sff_transfer_version_gate').V1_DESTINATION);
       const clean=()=>require('./sff_viewer').quickTransferDestinationClean(destination.fileIdentity);
       if(!clean())throw Error('Finish or discard pending destination SFF edits before transferring sprites.');
       const rows=await quick.pickSprites(sourceArchive,destArchive);
@@ -163,6 +163,7 @@ class SffTransferHost {
   async restoreNormalContext(context){if(!context?.filename||!fs.existsSync(context.filename))return false;return Boolean(await require('./sff_viewer').openSffViewer(vscode.Uri.file(context.filename),context.viewColumn));}
   async updateEndpointRoles(changes,context){const prepared=changes.map(change=>({change,handle:this.handles.get(change.handle.id)}));if(prepared.some(item=>!item.handle||item.handle.sessionId!==context.sessionId))throw new Error('A pinned SFF Transfer panel closed or changed before Swap Sides.');const viewer=require('./sff_viewer'),applied=[];try{require('./sff_browser').closeTransferSession(context.sessionId);for(const item of prepared){const prior=item.handle.role;if(!viewer.updateSffTransferRole(item.handle.panel,item.change.role,context.sessionId))throw new Error('A pinned SFF Transfer role could not be updated.');applied.push({handle:item.handle,prior});}for(const item of prepared)item.handle.role=item.change.role}catch(error){for(const item of applied.reverse())viewer.updateSffTransferRole(item.handle.panel,item.prior,context.sessionId);throw error}}
   async buildReview({session,request}){
+    require('./sff_transfer_version_gate').assertTransferFiles(session.source.fileIdentity,session.destination.fileIdentity,request.selection);
     const selected=request.selection.map(item=>item.label||item.id),detail=[`Source: ${session.source.fileIdentity}`,`Destination: ${session.destination.fileIdentity}`,request.boundary?`Destination boundary: ${boundaryLabel(request.boundary)}`:null,`Selected physical sprites: ${selected.length}`,...selected.slice(0,24).map(item=>`• ${item}`),selected.length>24?`• … ${selected.length-24} more`:null,'','This stages a review only. It does not write either SFF. Continue in Advanced Assembly to resolve destination IDs, links and palettes in the existing reviewed build workflow.'].filter(Boolean).join('\n');
     const answer=await vscode.window.showWarningMessage('Stage this SFF Transfer selection?',{modal:true,detail},'Stage Review');if(answer!=='Stage Review')return null;
     return {status:'ready',reviewFingerprint:request.requestIdentity,summary:`${selected.length} exact physical sprite occurrence(s) staged for destination conflict review.`};

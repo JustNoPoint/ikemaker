@@ -45,7 +45,7 @@ function registryPath(root) { return metadataRegistry.find(root) || path.join(ro
 function readRegistry(root) {
   const filename = registryPath(root);
   if (!fs.existsSync(filename)) return { filename, exists: false, migrationNeeded: false, sourceSchema: 0, ...registryModel.validate(registryModel.createDefault()) };
-  try { const raw = JSON.parse(fs.readFileSync(filename, 'utf8')), sourceSchema = Number(raw.schemaVersion) || 1, validated = registryModel.validate(raw); Object.defineProperty(validated.registry, '__root', { value: path.dirname(path.dirname(filename)), enumerable: false }); return { filename, exists: true, migrationNeeded: sourceSchema < registryModel.CURRENT_SCHEMA, sourceSchema, ...validated }; }
+  try { const bytes = fs.readFileSync(filename), raw = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')), sourceSchema = Number(raw.schemaVersion) || 1, validated = registryModel.validate(raw); Object.defineProperty(validated.registry, '__root', { value: path.dirname(path.dirname(filename)), enumerable: false }); return { filename, exists: true, migrationNeeded: sourceSchema < registryModel.CURRENT_SCHEMA, sourceSchema, raw, sourceHash: hash(bytes), ...validated }; }
   catch (error) { return { filename, exists: true, registry: registryModel.createDefault(), issues: [{ level: 'error', code: 'invalid-json', message: error.message }] }; }
 }
 function writeRegistry(filename, registry, label, expectedHash) {
@@ -59,7 +59,7 @@ function relativeRoot(registryFilename, projectRoot) {
   const registryRoot = path.dirname(path.dirname(registryFilename));
   return path.relative(registryRoot, projectRoot).replace(/\\/g, '/') || '.';
 }
-async function createProjectProfile() {
+async function createProjectProfile(engineTargets) {
   const seed = activeUri(), suggestedRoot = contextRoot(seed) || workspaceRoot(seed);
   const picked = await vscode.window.showOpenDialog({
     title: 'Choose the root folder for the new game profile',
@@ -120,12 +120,13 @@ async function createProjectProfile() {
   normalized.registryVersion = (Number(normalized.registryVersion) || 1) + 1;
   try { writeRegistry(filename, normalized, 'create-game-project-profile', hash(registryBytes)); }
   catch (error) { return vscode.window.showErrorMessage(`Could not create game profile “${name.trim()}”. The project registry was not overwritten: ${error.message}`); }
+  await engineTargets?.selectProject({ root: path.dirname(path.dirname(filename)), filename, hash: hash(fs.readFileSync(filename)), projectId: stableId });
   await vscode.commands.executeCommand('ikemen.projectManager.open', vscode.Uri.file(projectRoot));
   return vscode.window.showInformationMessage(`Created game profile “${name.trim()}”. Work projects and teams can now be assigned in Project & Team Manager.`);
 }
 function icon(ownership) { return ({ universal: '$(globe)', game: '$(game)', character: '$(person)', 'tooling-generated': '$(tools)' })[ownership] || '$(question)'; }
 
-function registerProjectContext(context) {
+function registerProjectContext(context, engineTargets) {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 95);
   status.command = 'ikemen.context.show'; status.name = 'IKEMEN Project Context';
   let current = null;
@@ -138,7 +139,9 @@ function registerProjectContext(context) {
     const loaded = readRegistry(root), inferred = contextModel.contextFor(uri.fsPath, root, loaded.registry);
     current = { uri, root, loaded, context: inferred };
     status.text = `${icon(inferred.ownership)} ${inferred.project.name} › ${inferred.character?.name || 'Shared'} › ${inferred.assetType}`;
-    status.tooltip = `${contextModel.label(inferred)}\nGame profile: ${inferred.project.name} (${inferred.project.id})\nEngine target: ${inferred.engineTarget.version} · ${inferred.engineTarget.channel}${inferred.engineTarget.commit ? ` · ${inferred.engineTarget.commit.slice(0, 12)}` : ''}\nGame root: ${root}\nOwnership: ${inferred.ownership}\nRegistry: ${loaded.exists ? loaded.filename : 'built-in defaults (click to create)'}`;
+    const target = inferred.project.engineTarget;
+    const targetLabel = target ? `${target.version} · ${target.channel}${target.commit ? ` · ${target.commit.slice(0, 12)}` : ''}` : 'Unassigned · using Stable compatibility defaults';
+    status.tooltip = `${contextModel.label(inferred)}\nGame profile: ${inferred.project.name} (${inferred.project.id})\nEngine target: ${targetLabel}\nGame root: ${root}\nOwnership: ${inferred.ownership}\nRegistry: ${loaded.exists ? loaded.filename : 'built-in defaults (click to create)'}`;
     status.backgroundColor = loaded.issues.some((item) => item.level === 'error') ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
     status.show();
   };
@@ -148,7 +151,7 @@ function registerProjectContext(context) {
       { label: `${icon(c.ownership)} ${c.project.name}`, description: `Project · ${c.project.sourceAuthority || 'No source authority recorded'}` },
       { label: `$(person) ${c.character?.name || 'Shared project file'}`, description: c.character ? `Character · ${c.character.source}` : 'No character owner inferred' },
       { label: `$(shield) ${c.ownership}`, description: 'Ownership layer' },
-      { label: `$(versions) ${c.engineTarget.version} · ${c.engineTarget.channel}`, description: c.engineTarget.commit ? `Engine target · ${c.engineTarget.commit.slice(0, 12)}` : 'Engine target identity requires review', action: 'engines' },
+      { label: '$(versions) Choose project engine target…', description: c.project.engineTarget ? `${c.engineTarget.version} · ${c.engineTarget.channel}` : 'Unassigned', action: 'engines' },
       { label: '$(json) Open authoritative project registry', action: 'open' },
       { label: '$(sync) Validate and migrate project registry', action: 'migrate' },
       { label: '$(references) Index existing metadata sources', action: 'index' }
@@ -156,7 +159,7 @@ function registerProjectContext(context) {
     if (choice?.action === 'open') return vscode.commands.executeCommand('ikemen.context.openRegistry');
     if (choice?.action === 'migrate') return vscode.commands.executeCommand('ikemen.context.migrateRegistry');
     if (choice?.action === 'index') return vscode.commands.executeCommand('ikemen.context.indexMetadata');
-    if (choice?.action === 'engines') return vscode.commands.executeCommand('ikemen.engineRegistry.open', current.uri);
+    if (choice?.action === 'engines') return vscode.commands.executeCommand('ikemen.engineTarget.choose', current.uri);
   };
   const open = async () => {
     const uri = activeUri(), root = contextRoot(uri); if (!root) return vscode.window.showWarningMessage('Open a folder before creating a project registry.');
@@ -189,7 +192,7 @@ function registerProjectContext(context) {
   };
   context.subscriptions.push(status,
     vscode.commands.registerCommand('ikemen.context.show', show),
-    vscode.commands.registerCommand('ikemen.projectProfile.create', createProjectProfile),
+    vscode.commands.registerCommand('ikemen.projectProfile.create', () => createProjectProfile(engineTargets)),
     vscode.commands.registerCommand('ikemen.context.openRegistry', open),
     vscode.commands.registerCommand('ikemen.context.migrateRegistry', migrate),
     vscode.commands.registerCommand('ikemen.context.indexMetadata', indexMetadata),

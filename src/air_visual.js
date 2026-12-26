@@ -63,6 +63,7 @@ function runtime() {
     return [cos * sx, sin * sx, -sin * sy, cos * sy, finite(frame.x, 0), finite(frame.y, 0)];
   }
   function drawSprite(ctx, image, sprite, frame) {
+    if (Number(frame.scaleX ?? 1) === 0 || Number(frame.scaleY ?? 1) === 0) return;
     const blend = frame.blendState || parseBlend(frame.blend);
     if (blend.mode !== 'none') {
       const matrix = ctx.getTransform(), points = corners({ ...sprite, width: image.width, height: image.height }, frame).map(([x, y]) => [matrix.a*x + matrix.c*y + matrix.e, matrix.b*x + matrix.d*y + matrix.f]);

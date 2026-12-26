@@ -68,7 +68,7 @@ async function openStageReference(api, current, binding={}, selection) {
     const help=require('./help_workspace'),shared=require('./shared_workspace_header'),universal=require('./universal_toolbar_webview');
     const handlers={close:()=>owned.dispose(),help:()=>owned.reveal(api.ViewColumn.Active)};
     for(const [slot,command] of Object.entries(help.HELP_TOOLBAR_COMMANDS))handlers[slot]=()=>{
-      if(referencePanel!==owned||!require('./interface_capabilities').allows(command))return false;
+      if(referencePanel!==owned)return false;
       return api.commands.executeCommand(command);
     };
     const dispatcher=universal.createUniversalToolbarDispatcher({handlersBySurface:{'reference.stage':handlers},getToolbar:()=>({...help.helpToolbarModel(),surfaceId:'reference.stage'})});
@@ -77,16 +77,16 @@ async function openStageReference(api, current, binding={}, selection) {
       if(referencePanel!==owned)return false;
       if(message?.type===universal.MESSAGE_TYPE){try{return await dispatcher.dispatch('reference.stage',message);}catch{return false;}}
       if(shared.isSharedMessage(message))return shared.handle(message,{panel:owned,filename:'',disposed:referencePanel!==owned},'help');
-      if(message&&Object.keys(message).sort().join()==='generation,type'&&message.type==='stageReferenceReturn'){let valid=false;try{valid=message.generation===referenceReturn?.generation&&Boolean(referenceReturn?.panel)&&referenceReturn.current();}catch{}if(valid){referenceReturn.panel.reveal(undefined,false);return true;}const notices=require('./stage_terminal_notices').createStageNotices({info:text=>api.window.showInformationMessage?.(text)});notices.info('The owning Stage changed or is no longer available. Reopen Stage Code from the intended Stage.');notices.flush();return false;}
+      if(message&&Object.keys(message).sort().join()==='generation,type'&&message.type==='stageReferenceReturn'){let valid=false;try{valid=message.generation===referenceReturn?.generation&&Boolean(referenceReturn?.panel)&&referenceReturn.current();}catch{}if(valid){referenceReturn.panel.reveal(undefined,false);return true;}const notices=require('./stage_terminal_notices').createStageNotices({info:text=>api.window.showInformationMessage?.(text)});notices.info(referenceReturn?.returnToText?'The owning Text Editor changed. Reopen the reference from the intended file.':'The owning Stage changed or is no longer available. Reopen Stage Code from the intended Stage.');notices.flush();return false;}
       await require('./launch_controls').handleLaunchMessage(message,undefined,'help',owned);
     });
     referencePanel.onDidDispose(() => { if(referencePanel===owned){referencePanel = undefined;referenceReturn=undefined;} });
   } else referencePanel.reveal(api.ViewColumn.Active);
   referencePanel.title = 'Stage Reference - ' + choice.label;
-  referenceReturn={generation:++referenceGeneration,panel:binding.originPanel,current:binding.isReturnOwnerCurrent||binding.isRetainedCurrent||current};
+  referenceReturn={generation:++referenceGeneration,returnToText:binding.returnToText===true,panel:binding.originPanel,current:binding.isReturnOwnerCurrent||binding.isRetainedCurrent||current};
   const header=require('./shared_workspace_header'),model=require('./help_workspace').helpToolbarModel();
   // Reuse the canonical themed Help toolbar; the excerpt remains packaged/read-only.
-  const content=`<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background);margin:8px}main{max-width:1000px;margin:12px auto;line-height:1.5}pre,code{font-family:var(--vscode-editor-font-family);white-space:pre-wrap}table{border-collapse:collapse}td,th{padding:5px;border:1px solid var(--vscode-panel-border)}button{color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;padding:5px 9px}</style></head><body>${header.html('help',model)}<button id="returnStage" ${binding.originPanel?'':'disabled'}>Return to Stage</button><main>${section.replace(/<a\b[^>]*>|<\/a>/gi, '')}</main><script>const vscode=acquireVsCodeApi();document.getElementById('returnStage').onclick=()=>vscode.postMessage({type:'stageReferenceReturn',generation:${referenceReturn.generation}});${header.clientScript()}</script></body></html>`;
+  const content=`<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background);margin:8px}main{max-width:1000px;margin:12px auto;line-height:1.5}pre,code{font-family:var(--vscode-editor-font-family);white-space:pre-wrap}table{border-collapse:collapse}td,th{padding:5px;border:1px solid var(--vscode-panel-border)}button{color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;padding:5px 9px}</style></head><body>${header.html('help',model)}<button id="returnStage" ${binding.originPanel?'':'disabled'}>${referenceReturn.returnToText?'Return to Text Editor':'Return to Stage'}</button><main>${section.replace(/<a\b[^>]*>|<\/a>/gi, '')}</main><script>const vscode=acquireVsCodeApi();document.getElementById('returnStage').onclick=()=>vscode.postMessage({type:'stageReferenceReturn',generation:${referenceReturn.generation}});${header.clientScript()}</script></body></html>`;
   referencePanel.webview.html=require('./webview_policy').protect(content,referencePanel.webview.cspSource);
   return true;
 }

@@ -61,4 +61,27 @@ function createBrowserReadinessController(options = {}) {
   return Object.freeze({ arm, signal, wait, dispose, generation: () => generation });
 }
 
-module.exports = { DEFAULT_QUIET_MS, DEFAULT_MINIMUM_WAIT_MS, DEFAULT_MAXIMUM_WAIT_MS, waitForWorkbenchRestoreSettled, createBrowserReadinessController };
+// Moving a VS Code editor acts on the active tab, not on a supplied panel.
+// A reveal request can finish before focus changes, especially for a docked browser.
+function focusedBrowser(api, panel, viewType) {
+  if (panel.active !== true || panel.visible === false) return false;
+  const groups = api?.window?.tabGroups;
+  if (!Array.isArray(groups?.all) || !Number.isInteger(panel.viewColumn)) return false;
+  const matches = groups.all.filter(group => group.viewColumn === panel.viewColumn).flatMap(group =>
+    (group.tabs || []).filter(tab => String(tab.input?.viewType || '').replace(/^mainThreadWebview-/, '') === viewType &&
+      tab.label === panel.title).map(tab => ({ group, tab })));
+  return matches.length === 1 && groups.activeTabGroup === matches[0].group &&
+    matches[0].group.activeTab === matches[0].tab;
+}
+
+async function focusBrowser(api, panel, viewType, current) {
+  if (!current() || !api?.window || typeof panel.reveal !== 'function') return false;
+  panel.reveal(panel.viewColumn, false);
+  const until = Date.now() + 750;
+  while (current() && !focusedBrowser(api, panel, viewType) && Date.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  return current() && focusedBrowser(api, panel, viewType);
+}
+
+module.exports = { focusedBrowser, focusBrowser, DEFAULT_QUIET_MS, DEFAULT_MINIMUM_WAIT_MS, DEFAULT_MAXIMUM_WAIT_MS, waitForWorkbenchRestoreSettled, createBrowserReadinessController };

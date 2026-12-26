@@ -1,0 +1,21 @@
+{
+  "run": "reopen",
+  "key": "ikemen",
+  "pid": 49080,
+  "start": "2026-12-10T07:52:10.2391891-06:00",
+  "exe": "<NATIVE-RUN-ROOT>\\ikemen-dist\\Ikemen_GO.exe",
+  "exeSha256": "c869a7fb0112257a6a581fa2d66ca76a9860b5b6ec500be38f8e480f6bf79cf7",
+  "workdir": "<NATIVE-RUN-ROOT>\\ikemen-dist",
+  "args": [
+    "-p1",
+    "kfm",
+    "-p2",
+    "kfm",
+    "-s",
+    "stages/quickadd-repeated-identities-r2.def"
+  ],
+  "fixture": "<NATIVE-RUN-ROOT>\\ikemen-dist\\stages\\quickadd-repeated-identities-r2.sff",
+  "sha256": "2dfd3183be8db4d19d6c916b367b6a60bb083ad370697c5d87de7af31092fe06",
+  "stage": "<NATIVE-RUN-ROOT>\\ikemen-dist\\stages\\quickadd-repeated-identities-r2.def",
+  "stageSha256": "adf4e407a57549a0cb0128985aee747f40b07de7aa677ecab55e763cb0529711"
+}

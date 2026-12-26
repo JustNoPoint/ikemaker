@@ -1,4 +1,5 @@
 "use strict";
+const { paletteEvidence } = require('./layer_sprite_evidence');
 
 // Preview composition only. Source frames and SFF axes remain owned by their editors.
 function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, moveLayer, compactFields,sharedClient) {
@@ -22,6 +23,7 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
     return normalizePreviewLayers(result);
   }
   let sourcePath = api.model().airPath,
+    ownerContext = api.model().sourceReturnContext,
     state = initialState(
       api.model().previewLayers ||
         (api.saved().airPath === sourcePath ? api.saved().previewLayers : null),
@@ -44,6 +46,51 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
     primary = () => byId(state.primary) || state.layers[0];
   const shared=sharedClient(api.model().sharedLayout,()=>state, ()=>{const f=api.action()?.frames?.[api.index()];return f?f.group+','+f.index:null;},m=>api.post({...m,airPath:api.model().airPath,sffPath:api.model().sffPath}),()=>{render();api.draw();scheduleAnimation()},()=>persist());
   shared.listen();
+  let pickerFocus, pickerSerial = 0;
+  function clearPickerFocus() {
+    if (!pickerFocus) return;
+    clearTimeout(pickerFocus.expiry);
+    pickerFocus = null;
+  }
+  function beginPickerFocus(layer, button, layoutKey, sprite) {
+    const model = api.model(), action = api.action()?.number ?? null, identity = api.rendererIdentity?.();
+    if (!identity || !model.sourceReturnContext || !model.sourceFingerprint || (model.uiOwner && !model.uiOwnerHash) || !document.hasFocus() || panel.hidden ||
+        button !== document.activeElement || !rows.contains(button) || button.dataset.previewLayerFocus !== layer) return;
+    clearPickerFocus();
+    const request = { ...identity, id: ++pickerSerial, layer, layoutKey, sprite, action,
+      element: sprite === null ? null : api.index(), context: model.sourceReturnContext, sourceFingerprint: model.sourceFingerprint };
+    pickerFocus = { request, primary: state.primary, blurred: false, replied: false };
+    return request;
+  }
+  function currentPickerFocus(focus) {
+    const { request } = focus, model = api.model(), action = api.action(), frame = action?.frames?.[api.index()];
+    return !panel.hidden && document.visibilityState !== 'hidden' && state.primary === focus.primary &&
+      shared.key() === request.layoutKey && model.sourceReturnContext === request.context &&
+      model.sourceFingerprint === request.sourceFingerprint && (action?.number ?? null) === request.action &&
+      (frame ? api.index() : null) === request.element && (frame ? `${frame.group},${frame.index}` : null) === request.sprite;
+  }
+  function restorePickerFocus() {
+    if (!pickerFocus) return;
+    if (!currentPickerFocus(pickerFocus)) return clearPickerFocus();
+    if (!pickerFocus.blurred || !pickerFocus.replied || !document.hasFocus()) return;
+    const active = document.activeElement, layer = pickerFocus.request.layer;
+    clearPickerFocus();
+    if (active && active !== document.body && active !== document.documentElement) return;
+    const button = [...rows.querySelectorAll('[data-preview-layer-focus]')].find(node => node.dataset.previewLayerFocus === layer);
+    if (button && !button.disabled && button.getClientRects().length) button.focus({ preventScroll: true });
+  }
+  window.addEventListener('blur', event => { if (event.target === window && pickerFocus) pickerFocus.blurred = true; });
+  window.addEventListener('focus', event => { if (event.target === window) restorePickerFocus(); });
+  window.addEventListener('keydown', clearPickerFocus, true);
+  window.addEventListener('pointerdown', clearPickerFocus, true);
+  window.addEventListener('input', clearPickerFocus, true);
+  window.addEventListener('wheel', clearPickerFocus, { capture: true, passive: true });
+  document.addEventListener('focusin', event => {
+    if (pickerFocus && event.target !== document.body && event.target !== document.documentElement &&
+        (!rows.contains(event.target) || event.target.dataset.previewLayerFocus !== pickerFocus.request.layer)) clearPickerFocus();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') clearPickerFocus(); });
+  new MutationObserver(clearPickerFocus).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
   function persist() {
     api.save({ previewLayers: state });
     api.post({
@@ -149,6 +196,8 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
     effectButton.onclick = () => launch("useTimedEffect");
     if (rendering) return;
     rendering = true;
+    const active = document.hasFocus() ? document.activeElement : null;
+    const focusedLayer = active?.tagName === "BUTTON" && rows.contains(active) ? active.dataset.previewLayerFocus : null;
     rows.textContent = "";
     fields.textContent = "";
     const changed=()=>{persist();render();api.draw();scheduleAnimation()};
@@ -157,7 +206,7 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
       select:(id,multiple)=>select(id,multiple),
       toggle:(id,visible)=>{const layer=byId(id);if(visible)layer.enabled=true;layer.visible=visible;changed()},
       order:(id,order)=>shared.rank(id,order),
-      move:(id,before)=>shared.move(id,before),
+      move:(id,before,button)=>shared.move(id,before,button ? (layoutKey,sprite)=>beginPickerFocus(id,button,layoutKey,sprite) : undefined),
       runtime:(id,patch)=>{state=normalizePreviewLayers({...state,layers:state.layers.map(layer=>layer.id===id?{...layer,...patch}:layer)});changed()}
     });
     const p = primary();
@@ -307,6 +356,13 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
       }
     }
     compactFields(fields,"previewLayer",(key,delta)=>change({[key]:primary()[key]+delta}),primary());
+    const currentFocus = document.activeElement;
+    if (focusedLayer && !panel.hidden && document.hasFocus() &&
+        (!currentFocus || currentFocus === document.body || currentFocus === document.documentElement)) {
+      const button = [...rows.querySelectorAll("[data-preview-layer-focus]")]
+        .find(node => node.dataset.previewLayerFocus === focusedLayer);
+      if (button && !button.disabled && button.getClientRects().length) button.focus({ preventScroll: true });
+    }
     rendering = false;
   }
   function transformed(frame, layer) {
@@ -382,6 +438,40 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
     return api.visual.sample(action, position.index, position.elapsed);
   }
   let visibleSprites = [];
+  function showProvenance(button, text) {
+    const row = button?.closest('.preview-layer-row');
+    if (!row) return;
+    let note = row.querySelector('[data-layer-provenance]');
+    if (!note && text) {
+      note = document.createElement('span');
+      note.dataset.layerProvenance = '';
+      note.style.cssText = 'grid-column:4 / -1;font-size:10px;white-space:normal;overflow-wrap:anywhere';
+      row.append(note);
+    }
+    if (note && note.textContent !== text) note.textContent = text;
+  }
+  function drawnProvenance(layer, frame, entry) {
+    const usesAir = layer.id === 'base' || layer.source.kind !== 'sprite', model = api.model();
+    const parts = [];
+    if (usesAir) {
+      const action = layer.id === 'base' || layer.source.kind === 'bank' ? api.action()?.number : layer.source.action;
+      const index = layer.id === 'base' || layer.source.kind === 'bank' ? api.index() : positions.get(layer.id);
+      const origin = model.layerAirEvidence === 'unsaved-editor' ? 'Unsaved AIR editor'
+        : model.layerAirEvidence === 'saved' ? 'Saved AIR'
+          : model.layerAirEvidence === 'loaded-snapshot' ? 'Loaded AIR snapshot' : 'AIR source evidence unavailable';
+      const bank = layer.source?.kind === 'bank';
+      parts.push(origin + ' · ' + (bank ? 'Base action ' : 'Action ') + action + ' · element ' + (Number(index) + 1));
+      if (frame.inherited) parts.push('inherited from Action ' + frame.authorityAction);
+      if (bank) parts.push('Bank ' + layer.source.bank);
+    }
+    parts.push('SFF sprite ' + frame.group + ',' + frame.index);
+    const palette = entry.paletteEvidence;
+    if (palette?.kind === 'truecolor') parts.push('Truecolor sprite');
+    else if (palette?.kind === 'stored' || palette?.kind === 'preview') {
+      parts.push((palette.kind === 'preview' ? 'Preview palette ' : 'Stored palette ') + palette.group + ',' + palette.number);
+    } else parts.push('Palette evidence unavailable');
+    return parts.join(' · ');
+  }
   function fitPoints() {
     return visibleSprites.flatMap(({ entry, frame }) =>
       api.visual.corners({ ...entry.sprite, width: entry.image.width, height: entry.image.height }, frame)
@@ -392,12 +482,13 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
     const order=shared.order();
     const entries = [];
     for (const layer of state.layers) {
-      if (!layer.enabled) continue;
+      const button=rows.querySelector('[data-preview-layer-focus="'+layer.id+'"]');
+      if (!layer.enabled) { showProvenance(button, ''); continue; }
       const frame = layer.id === "base" ? picture : pose(layer);
-      const button=rows.querySelector('[data-preview-layer-focus="'+layer.id+'"]'),caption=airCaption(layer,frame);
+      const caption=airCaption(layer,frame);
       if(button&&button.textContent!==caption){button.updateLayerCaption(caption);}
-      if(!layer.visible)continue;
-      if (!frame || frame.group < 0 || frame.index < 0) continue;
+      if(!layer.visible || layer.opacity <= 0) { showProvenance(button, 'Hidden'); continue; }
+      if (!frame || frame.group < 0 || frame.index < 0) { showProvenance(button, 'No sprite on this element'); continue; }
       let entry = layer.id === "base" ? base : null;
       if (layer.id !== "base") {
         const palette = layer.followBasePalette ? api.basePalette() : null,
@@ -417,6 +508,7 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
           });
         }
       }
+      showProvenance(button, entry ? drawnProvenance(layer, frame, entry) : 'Waiting for sprite preview');
       if (entry) entries.push({ layer, entry, frame });
     }
     entries.sort(
@@ -481,6 +573,7 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
   panel.addEventListener("keydown", (event) => {
     if (
       /INPUT|SELECT|TEXTAREA/.test(event.target.tagName) ||
+      event.altKey || event.ctrlKey || event.metaKey ||
       !event.key.startsWith("Arrow")
     )
       return;
@@ -600,6 +693,7 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
         ArrowDown: [0, 1],
       }[event.key];
       if (delta) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         const p = primary(),
@@ -615,13 +709,28 @@ function runtime(api, normalizePreviewLayers, editPreviewLayers, layerList, move
   );
   window.addEventListener("message", (event) => {
     const message = event.data;
+    if (message?.type === 'characterLayerOrderFinished') {
+      if (!pickerFocus || pickerFocus.replied || !['accepted','canceled'].includes(message.outcome)) return;
+      const request = pickerFocus.request;
+      if (!Object.keys(request).every(key => message.orderFocus?.[key] === request[key])) return;
+      pickerFocus.replied = true;
+      pickerFocus.expiry = setTimeout(clearPickerFocus, 2000);
+      restorePickerFocus();
+      return;
+    }
     if (message.type === "error" && message.operation === "savePreviewLayers")
       status.textContent =
         message.message || "Preview layers could not be saved.";
     if (message.type !== "model") return;
+    if (pickerFocus && !currentPickerFocus(pickerFocus)) clearPickerFocus();
     sourceGeneration++;
     cache.clear();
     pending.clear();
+    if (message.model?.sourceReturnContext !== ownerContext) {
+      ownerContext = message.model?.sourceReturnContext;
+      clocks.clear();
+      positions.clear();
+    }
     if (message.model?.airPath !== sourcePath || shared.key()!==message.model?.sharedLayout?.key) {
       cancelDrag();
       sourcePath = message.model?.airPath;
@@ -668,7 +777,7 @@ function install(page) {
     )
     .replace(
       "</script></body>",
-      `globalThis.ikemenPreviewLayers=(${runtime.toString()})({model:()=>model,action:()=>action,index:()=>frameIndex,elapsed:()=>visualClock.elapsed(),saved:()=>saved,save:saveAirView,post:message=>vscode.postMessage(message),draw,drawSprite,canvas,zoom:()=>zoom,playback:airPlayback,visual:airVisual,basePalette:()=>paletteValue(current()?.group)??current()?.spritePaletteIndex??null},${normalizePreviewLayers.toString()},(normalizePreviewLayers=>(${editPreviewLayers.toString()}))(${normalizePreviewLayers.toString()}),${require('./preview_layer_list').clientSource()},((normalizePreviewLayers,orderedPreviewLayers)=>(${movePreviewLayer.toString()}))(${normalizePreviewLayers.toString()},${orderedPreviewLayers.toString()}),${require('./preview_layer_list').compactSource()},${require('./shared_layer_client').sharedLayerClient.toString()});const layerWorkspaceLauncher=${require('./preview_layer_list').launcherSource()}(document.getElementById('layerPanel'),draw);if(model.openLayerWorkspace)layerWorkspaceLauncher.open();window.addEventListener('message',event=>{if(event.data?.type==='openLayerWorkspace')layerWorkspaceLauncher.open()});draw();</script></body>`,
+      `globalThis.ikemenPreviewLayers=(${runtime.toString()})({model:()=>model,action:()=>action,index:()=>frameIndex,elapsed:()=>visualClock.elapsed(),saved:()=>saved,save:saveAirView,post:message=>vscode.postMessage(message),rendererIdentity:airRendererIdentity,draw,drawSprite,canvas,zoom:()=>zoom,playback:airPlayback,visual:airVisual,basePalette:()=>paletteValue(current()?.group)??current()?.spritePaletteIndex??null},${normalizePreviewLayers.toString()},(normalizePreviewLayers=>(${editPreviewLayers.toString()}))(${normalizePreviewLayers.toString()}),${require('./preview_layer_list').clientSource()},((normalizePreviewLayers,orderedPreviewLayers)=>(${movePreviewLayer.toString()}))(${normalizePreviewLayers.toString()},${orderedPreviewLayers.toString()}),${require('./preview_layer_list').compactSource()},${require('./shared_layer_client').sharedLayerClient.toString()});const layerWorkspaceLauncher=${require('./preview_layer_list').launcherSource()}(document.getElementById('layerPanel'),draw);if(model.openLayerWorkspace)layerWorkspaceLauncher.open();window.addEventListener('message',event=>{if(event.data?.type==='openLayerWorkspace')layerWorkspaceLauncher.open()});draw();</script></body>`,
     );
 }
 function validateBinding(filename, sffPath, message) {
@@ -685,4 +794,4 @@ function validateBinding(filename, sffPath, message) {
       "The preview layer asset changed. Refresh this viewer before editing layers.",
     );
 }
-module.exports = { runtime, install, validateBinding };
+module.exports = { runtime, install, validateBinding, paletteEvidence };

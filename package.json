@@ -2,7 +2,7 @@
   "name": "ikemen-zss-tools",
   "displayName": "IKEMaker",
   "description": "A cohesive visual creation, project, team, testing, and release workspace for IKEMEN GO.",
-  "version": "0.79.560",
+  "version": "1.0.84",
   "publisher": "justnopoint",
   "license": "MIT",
   "engines": {
@@ -83,6 +83,8 @@
     "onCommand:snd.openMakerText",
     "onCommand:snd.openBatchIntake",
     "onCommand:sff.openViewer",
+    "onCommand:sff.saveProject",
+    "onCommand:sff.saveCopy",
     "onCommand:sff.openBrowser",
     "onCommand:sff.toggleBrowser",
     "onCommand:sff.browseLists",
@@ -94,6 +96,7 @@
     "onCommand:ikemen.palette.focusWorkshopTool",
     "onCommand:sff.openAssembly",
     "onCommand:sff.openAddSprites",
+    "onCommand:ikemen.video.openConversion",
     "onCommand:sff.openCreator",
     "onCommand:ikemen.artistIntake.open",
     "onCommand:sff.createNew",
@@ -145,6 +148,9 @@
     "onCommand:ikemen.animationStandards.open",
     "onCommand:ikemen.authoringBridge.openGuide",
     "onCommand:ikemen.codeStructure.openWorkspace",
+    "onCommand:ikemen.viewerCode.open",
+    "onCommand:ikemen.viewerCode.new",
+    "onCustomEditor:ikemen.viewerCode.editor",
     "onCommand:ikemen.codeStructure.focusCurrent",
     "onCommand:ikemen.authoring.openCurrentSymbol",
     "onCommand:ikemen.functions.browseInsert",
@@ -283,6 +289,19 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "ikemen.viewerCode.editor",
+        "displayName": "IKEMEN Text Editor Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.zss"
+          },
+          {
+            "filenamePattern": "*.cns"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "languages": [
@@ -500,6 +519,18 @@
       {
         "command": "sff.deleteSelectedFromViewer",
         "title": "Delete Selected Sprites"
+      },
+      {
+        "command": "sff.toggleOrganizer",
+        "title": "SFF: Toggle Sprite Organizer"
+      },
+      {
+        "command": "sff.toggleLeftPanel",
+        "title": "SFF: Toggle Left Panel"
+      },
+      {
+        "command": "sff.toggleRightPanel",
+        "title": "SFF: Toggle Right Panel"
       },
       {
         "command": "snd.deleteSelectedFromViewer",
@@ -828,6 +859,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "ikemen.video.openConversion",
+        "title": "IKEMEN: Convert GIF to Video…",
+        "icon": "$(file-media)",
+        "enablement": "!isWeb"
+      },
+      {
         "command": "sff.openCreator",
         "title": "SFF: Open Advanced Creator",
         "icon": "$(multiple-windows)"
@@ -1049,17 +1086,27 @@
         "icon": "$(symbol-color)"
       },
       {
+        "command": "sff.saveProject",
+        "category": "SFF",
+        "title": "Save Project (Focused SFF)"
+      },
+      {
+        "command": "sff.saveCopy",
+        "category": "SFF",
+        "title": "Save Copy of Focused SFF"
+      },
+      {
         "command": "sff.openViewer",
-        "title": "SFF: Open Sprite Browser"
+        "title": "SFF: Open Sprite Viewer"
       },
       {
         "command": "sff.openBrowser",
-        "title": "SFF: Open Browser (Comparison)",
+        "title": "SFF: Open Sprite Browser (Comparison)",
         "icon": "$(layout)"
       },
       {
         "command": "sff.toggleBrowser",
-        "title": "SFF: Open / Close Browser",
+        "title": "SFF: Open / Close Sprite Browser (Comparison)",
         "icon": "$(layout)"
       },
       {
@@ -1459,6 +1506,11 @@
         "icon": "$(arrow-left)"
       },
       {
+        "command": "air.focusSourceViewer",
+        "title": "AIR: Return to Source Viewer",
+        "icon": "$(arrow-left)"
+      },
+      {
         "command": "air.closeSourceAndReturn",
         "title": "AIR: Close Routed Source and Return",
         "icon": "$(close)"
@@ -1659,6 +1711,16 @@
         "icon": "$(list-selection)"
       },
       {
+        "command": "ikemen.viewerCode.new",
+        "title": "IKEMaker: New ZSS or CNS File in Text Editor Viewer",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.viewerCode.open",
+        "title": "IKEMaker: Open Text Editor Viewer",
+        "icon": "$(file-code)"
+      },
+      {
         "command": "ikemen.codeStructure.openWorkspace",
         "title": "IKEMEN: Open Visual Code Structure",
         "icon": "$(type-hierarchy-sub)"
@@ -1833,8 +1895,12 @@
         "title": "IKEMaker: Restore Previous Verified Build"
       },
       {
+        "command": "ikemen.updates.openCenter",
+        "title": "IKEMaker: Open Update Center"
+      },
+      {
         "command": "ikemen.updates.checkAll",
-        "title": "IKEMaker: Check Elecbyte / IKEMEN and IKEMaker Updates"
+        "title": "IKEMaker: Check for All Updates"
       },
       {
         "command": "ikemen.updates.configureFrequency",
@@ -1876,14 +1942,13 @@
         "category": "IKEMaker"
       },
       {
-        "command": "ikemen.configureAssetWorkspace",
-        "title": "Change Mode (Player / Simple / Workspace)",
+        "command": "ikemen.engineTarget.choose",
+        "title": "Choose Project Engine Target…",
         "category": "IKEMaker"
       },
       {
-        "command": "ikemen.changeMode",
-        "title": "Change Mode",
-        "category": "IKEMaker"
+        "command": "ikemen.palette.resumeImageSession",
+        "title": "IKEMaker: Resume Image Session…"
       },
       {
         "command": "ikemen.openHome",
@@ -1892,17 +1957,12 @@
       },
       {
         "command": "ikemen.workspaceSetup.change",
-        "title": "Change Workspace Setup",
-        "category": "IKEMaker"
-      },
-      {
-        "command": "ikemen.workspaceSetup.showAll",
-        "title": "Show All Tools / Use Saved Focus",
+        "title": "Choose Project Focus and Team…",
         "category": "IKEMaker"
       },
       {
         "command": "ikemen.workspaceSetup.pin",
-        "title": "Pin an Additional Tool",
+        "title": "Pin Tools to Home…",
         "category": "IKEMaker"
       },
       {
@@ -1966,8 +2026,7 @@
         {
           "id": "ikemen.characterWorkbenches",
           "name": "Character Workbenches",
-          "visibility": "visible",
-          "when": "ikemen.interfaceMode != player"
+          "visibility": "visible"
         },
         {
           "id": "ikemen.tools",
@@ -1977,24 +2036,36 @@
         {
           "id": "zssNavigator",
           "name": "Code Navigator",
-          "visibility": "visible",
-          "when": "ikemen.interfaceMode == workspace"
+          "visibility": "visible"
         },
         {
           "id": "zssRegistry",
           "name": "Project Data: Maps, Helpers, IDs & More",
-          "visibility": "visible",
-          "when": "ikemen.interfaceMode == workspace"
+          "visibility": "visible"
         },
         {
           "id": "zssStateControllers",
           "name": "State Controllers & Lua",
-          "visibility": "visible",
-          "when": "ikemen.interfaceMode == workspace"
+          "visibility": "visible"
         }
       ]
     },
     "keybindings": [
+      {
+        "command": "sff.toggleLeftPanel",
+        "key": "ctrl+alt+l",
+        "when": "ikemen.sffPanelShortcut && (activeWebviewPanelId =~ /^(mainThreadWebview-)?ikemenSffViewer$/ || activeCustomEditorId == ikemen.sffWorkspace) && !editorTextFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !terminalFocus && !inQuickOpen && !inQuickInput"
+      },
+      {
+        "command": "sff.toggleRightPanel",
+        "key": "ctrl+alt+r",
+        "when": "ikemen.sffPanelShortcut && (activeWebviewPanelId =~ /^(mainThreadWebview-)?ikemenSffViewer$/ || activeCustomEditorId == ikemen.sffWorkspace) && !editorTextFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !terminalFocus && !inQuickOpen && !inQuickInput"
+      },
+      {
+        "command": "sff.toggleOrganizer",
+        "key": "ctrl+alt+o",
+        "when": "ikemen.sffOrganizerShortcut && (activeWebviewPanelId =~ /^(mainThreadWebview-)?ikemenSffViewer$/ || activeCustomEditorId == ikemen.sffWorkspace) && !editorTextFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !terminalFocus && !inQuickOpen && !inQuickInput"
+      },
       {
         "command": "ikemen.launchGame",
         "key": "ctrl+alt+f5",
@@ -2014,6 +2085,11 @@
         "command": "air.focusActionsBrowser",
         "key": "escape",
         "when": "editorTextFocus && ikemen.airSourceReturnAvailable && !suggestWidgetVisible && !renameInputVisible && !findInputFocussed && !inSnippetMode && !quickInputVisible"
+      },
+      {
+        "command": "air.focusSourceViewer",
+        "key": "escape",
+        "when": "editorTextFocus && ikemen.airViewerSourceReturnAvailable && !suggestWidgetVisible && !renameInputVisible && !findInputFocussed && !inSnippetMode && !quickInputVisible"
       },
       {
         "command": "ikemen.entity.previous",
@@ -2427,17 +2503,17 @@
         },
         {
           "command": "air.deleteSelectedFromViewer",
-          "when": "(webviewSection == airActions) && ikemen.interfaceMode != player",
+          "when": "(webviewId == ikemenAirWorkspace) && (webviewSection == airActions)",
           "group": "1_modification@10"
         },
         {
           "command": "sff.deleteSelectedFromViewer",
-          "when": "(webviewSection == sffSprites) && ikemen.interfaceMode != player",
+          "when": "(webviewSection == sffSprites)",
           "group": "1_modification@10"
         },
         {
           "command": "snd.deleteSelectedFromViewer",
-          "when": "(webviewSection == sndEntries) && ikemen.interfaceMode != player",
+          "when": "(webviewSection == sndEntries)",
           "group": "1_modification@10"
         }
       ],
@@ -2500,37 +2576,37 @@
         },
         {
           "command": "ikemen.helperLab.open",
-          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .txt) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .txt)",
           "group": "navigation@0.4"
         },
         {
           "command": "ikemen.explodComposer.open",
-          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
           "group": "navigation@0.3"
         },
         {
           "command": "ikemen.positionCamera.open",
-          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
           "group": "navigation@0.35"
         },
         {
           "command": "ikemen.trajectory.openAssist",
-          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
           "group": "navigation@0.36"
         },
         {
           "command": "ikemen.moveLab.open",
-          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
           "group": "navigation@0.25"
         },
         {
           "command": "ikemen.hitDef.openEditor",
-          "when": "(resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .txt) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .txt)",
           "group": "navigation@12.5"
         },
         {
           "command": "ikemen.productionWorkflow.open",
-          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .air || resourceExtname == .sff || resourceExtname == .snd) && ikemen.interfaceMode == workspace",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .air || resourceExtname == .sff || resourceExtname == .snd)",
           "group": "navigation@14"
         },
         {
@@ -2540,42 +2616,42 @@
         },
         {
           "command": "ikemen.codeStructure.openWorkspace",
-          "when": "(resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .lua) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .lua)",
           "group": "navigation@16"
         },
         {
           "command": "ikemen.cnsConverter.open",
-          "when": "(resourceExtname == .cns || resourceExtname == .def) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .cns || resourceExtname == .def)",
           "group": "navigation@16.5"
         },
         {
           "command": "ikemen.commandMovelist.openEditor",
-          "when": "(resourceExtname == .def || resourceExtname == .cmd || resourceExtname == .inp || resourceExtname == .jnp || resourceExtname == .dat) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def || resourceExtname == .cmd || resourceExtname == .inp || resourceExtname == .jnp || resourceExtname == .dat)",
           "group": "navigation@17"
         },
         {
           "command": "ikemen.def.openVisualWorkspace",
-          "when": "(resourceExtname == .def) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .def)",
           "group": "navigation@18"
         },
         {
           "command": "sff.openViewer",
-          "when": "(resourceExtname == .sff) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .sff)",
           "group": "navigation@20"
         },
         {
           "command": "air.openAnimationPreview",
-          "when": "(resourceExtname == .air) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .air)",
           "group": "navigation@20"
         },
         {
           "command": "air.toggleBrowser",
-          "when": "(resourceExtname == .air) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .air)",
           "group": "navigation@21"
         },
         {
           "command": "snd.openViewer",
-          "when": "(resourceExtname == .snd) && ikemen.interfaceMode != player",
+          "when": "(resourceExtname == .snd)",
           "group": "navigation@20"
         }
       ],
@@ -2587,99 +2663,99 @@
         },
         {
           "command": "ikemen.workbench.create",
-          "when": "(view == ikemen.characterWorkbenches) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches)",
           "group": "navigation@1"
         },
         {
           "command": "ikemen.workbench.refresh",
-          "when": "(view == ikemen.characterWorkbenches) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches)",
           "group": "navigation@2"
         },
         {
           "command": "ikemen.code.chooseLanguage",
-          "when": "view == zssNavigator && ikemen.interfaceMode != player",
+          "when": "view == zssNavigator",
           "group": "navigation@1"
         },
         {
           "command": "zssNavigator.refresh",
-          "when": "(view == zssNavigator) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssNavigator)",
           "group": "navigation"
         },
         {
           "command": "zssControllers.search",
-          "when": "(view == zssStateControllers) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssStateControllers)",
           "group": "navigation@1"
         },
         {
           "command": "zssRegistry.refresh",
-          "when": "(view == zssRegistry) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssRegistry)",
           "group": "navigation"
         },
         {
           "command": "zssControllers.clearFilter",
-          "when": "(view == zssStateControllers) && ikemen.interfaceMode == workspace && ikemen.controllerFilterActive",
+          "when": "(view == zssStateControllers) && ikemen.controllerFilterActive",
           "group": "navigation@2"
         },
         {
           "command": "zssStructures.browse",
-          "when": "(view == zssStateControllers) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssStateControllers)",
           "group": "navigation@3"
         }
       ],
       "view/item/context": [
         {
           "command": "ikemen.workbench.open",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "inline@1"
         },
         {
           "command": "ikemen.workbench.openTextOnly",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "navigation@1"
         },
         {
           "command": "ikemen.workbench.openAllCode",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode == workspace",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "navigation@1"
         },
         {
           "command": "ikemen.workbench.refresh",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "navigation@2"
         },
         {
           "command": "ikemen.workbench.addCurrentFile",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "navigation@3"
         },
         {
           "command": "ikemen.character.close",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "inline@2"
         },
         {
           "command": "ikemen.workbench.remove",
-          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench) && ikemen.interfaceMode != player",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
           "group": "navigation@9"
         },
         {
           "command": "zssControllers.openDocs",
-          "when": "(view == zssStateControllers && (viewItem == zssController || viewItem == zssControllerChanged)) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssStateControllers && (viewItem == zssController || viewItem == zssControllerChanged))",
           "group": "inline"
         },
         {
           "command": "ikemen.lua.openApiDocs",
-          "when": "(view == zssStateControllers && viewItem == ikemenLuaApi) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssStateControllers && viewItem == ikemenLuaApi)",
           "group": "inline"
         },
         {
           "command": "zssControllers.reviewChange",
-          "when": "(view == zssStateControllers && viewItem == zssControllerChanged) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssStateControllers && viewItem == zssControllerChanged)",
           "group": "navigation@1"
         },
         {
           "command": "zssControllers.clearChangeGroup",
-          "when": "(view == zssStateControllers && viewItem == zssControllerChangedGroup) && ikemen.interfaceMode == workspace",
+          "when": "(view == zssStateControllers && viewItem == zssControllerChangedGroup)",
           "group": "navigation@2"
         }
       ],
@@ -2707,56 +2783,59 @@
       ],
       "commandPalette": [
         {
+          "command": "sff.toggleOrganizer",
+          "when": "false"
+        },
+        {
+          "command": "sff.toggleLeftPanel",
+          "when": "false"
+        },
+        {
+          "command": "sff.toggleRightPanel",
+          "when": "false"
+        },
+        {
           "command": "zssControllers.reviewChange",
-          "when": "ikemen.interfaceMode == workspace && ikemen.controllerChangesAvailable"
+          "when": "ikemen.controllerChangesAvailable"
         },
         {
           "command": "zssControllers.clearChangeGroup",
-          "when": "ikemen.interfaceMode == workspace && ikemen.controllerChangesAvailable"
+          "when": "ikemen.controllerChangesAvailable"
         },
         {
           "command": "ikemen.reviewRetryLoadOnError",
-          "when": "ikemen.interfaceMode == workspace && ikemen.capability.ikemenLaunch"
+          "when": "ikemen.capability.ikemenLaunch"
         },
         {
-          "command": "ikemen.textViewers.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.textViewers.open"
         },
         {
-          "command": "ikemen.textActions.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.textActions.open"
         },
         {
-          "command": "ikemen.textToolbar.openPrimary",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.textToolbar.openPrimary"
         },
         {
-          "command": "ikemen.help.credits",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.help.credits"
         },
         {
-          "command": "ikemen.textToolbar.toggleCompanion",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.textToolbar.toggleCompanion"
         },
         {
-          "command": "ikemen.textToolbar.toggleGroupedFiles",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.textToolbar.toggleGroupedFiles"
         },
         {
-          "command": "ikemen.textToolbar.toggleHeaderOnlyLayout",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.textToolbar.toggleHeaderOnlyLayout"
         },
         {
-          "command": "ikemen.authoringWorkspace.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoringWorkspace.open"
         },
         {
-          "command": "ikemen.authoringBrowser.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.authoringBrowser.open"
         },
         {
           "command": "ikemen.authoring.explainCurrentBlock",
-          "when": "ikemen.interfaceMode == workspace && (ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua)"
+          "when": "(ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua)"
         },
         {
           "command": "ikemen.dockingPrototype.open",
@@ -2767,268 +2846,204 @@
           "when": "false"
         },
         {
-          "command": "ikemen.maps.openBrowser",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.maps.openBrowser"
         },
         {
-          "command": "ikemen.maps.insert",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.maps.insert"
         },
         {
-          "command": "ikemen.maps.configureTextGrammar",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.maps.configureTextGrammar"
         },
         {
-          "command": "air.assignClsn2HitReactionRegion",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "air.assignClsn2HitReactionRegion"
         },
         {
-          "command": "air.batchApplyClsn2",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "air.batchApplyClsn2"
         },
         {
-          "command": "air.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "air.createNew"
         },
         {
-          "command": "air.deleteSelectedFromViewer",
-          "when": "ikemen.interfaceMode != player"
+          "command": "air.deleteSelectedFromViewer"
         },
         {
-          "command": "air.generateGuardProximityHelper",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "air.generateGuardProximityHelper"
         },
         {
-          "command": "air.openActionLog",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "air.openActionLog"
         },
         {
-          "command": "air.openAnimationPreview",
-          "when": "ikemen.interfaceMode != player"
+          "command": "air.openAnimationPreview"
         },
         {
-          "command": "air.toggleBrowser",
-          "when": "ikemen.interfaceMode != player"
+          "command": "air.toggleBrowser"
         },
         {
-          "command": "air.browseLists",
-          "when": "ikemen.interfaceMode != player"
+          "command": "air.browseLists"
         },
         {
-          "command": "air.focusActionsBrowser",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "air.focusActionsBrowser"
         },
         {
           "command": "air.closeSourceAndReturn",
-          "when": "ikemen.interfaceMode == workspace && ikemen.airSourceReturnAvailable"
+          "when": "ikemen.airSourceReturnAvailable"
         },
         {
           "command": "air.openDockingWorkspaceExperimental",
           "when": "false"
         },
         {
-          "command": "cmd.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "cmd.createNew"
         },
         {
-          "command": "cns.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "cns.createNew"
         },
         {
-          "command": "cns.scaleSelectedSizebox",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "cns.scaleSelectedSizebox"
         },
         {
-          "command": "ikemen.animationStandards.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.animationStandards.open"
         },
         {
-          "command": "ikemen.artistIntake.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.artistIntake.open"
         },
         {
-          "command": "ikemen.authoringBridge.install",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoringBridge.install"
         },
         {
-          "command": "ikemen.authoringBridge.openGuide",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoringBridge.openGuide"
         },
         {
-          "command": "ikemen.character.close",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.character.close"
         },
         {
-          "command": "ikemen.character.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.character.createNew"
         },
         {
-          "command": "ikemen.character.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.character.open"
         },
         {
-          "command": "ikemen.characterDependencies.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.characterDependencies.open"
         },
         {
-          "command": "ikemen.characterHealth.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.characterHealth.open"
         },
         {
-          "command": "ikemen.cnsConverter.character",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.cnsConverter.character"
         },
         {
-          "command": "ikemen.cnsConverter.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.cnsConverter.open"
         },
         {
-          "command": "ikemen.codeStructure.openWorkspace",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.codeStructure.openWorkspace"
         },
         {
-          "command": "ikemen.commandMovelist.openEditor",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.commandMovelist.openEditor"
         },
         {
-          "command": "ikemen.context.closeCurrent",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.context.closeCurrent"
         },
         {
-          "command": "ikemen.context.indexMetadata",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.context.indexMetadata"
         },
         {
-          "command": "ikemen.context.migrateRegistry",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.context.migrateRegistry"
         },
         {
-          "command": "ikemen.context.openRegistry",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.context.openRegistry"
         },
         {
-          "command": "ikemen.context.show",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.context.show"
         },
         {
-          "command": "ikemen.def.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.def.createNew"
         },
         {
-          "command": "ikemen.def.openVisualWorkspace",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.def.openVisualWorkspace"
         },
         {
-          "command": "ikemen.experience.configure",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.experience.configure"
         },
         {
-          "command": "ikemen.explodComposer.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.explodComposer.open"
         },
         {
-          "command": "ikemen.trajectory.openAssist",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.trajectory.openAssist"
         },
         {
-          "command": "ikemen.shader.openWorkshop",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.shader.openWorkshop"
         },
         {
-          "command": "ikemen.file.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.file.createNew"
         },
         {
-          "command": "ikemen.helperLab.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.helperLab.open"
         },
         {
-          "command": "ikemen.hitDef.openEditor",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.hitDef.openEditor"
         },
         {
-          "command": "ikemen.impact.preview",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.impact.preview"
         },
         {
-          "command": "ikemen.lua.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.lua.createNew"
         },
         {
-          "command": "ikemen.luaSupport.installDefinitions",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.luaSupport.installDefinitions"
         },
         {
-          "command": "ikemen.luaSupport.status",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.luaSupport.status"
         },
         {
-          "command": "ikemen.menuModes.openCreator",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.menuModes.openCreator"
         },
         {
-          "command": "ikemen.moveConstants.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.moveConstants.open"
         },
         {
-          "command": "ikemen.moveLab.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.moveLab.open"
         },
         {
-          "command": "ikemen.scaleReview.run",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.scaleReview.run"
         },
         {
-          "command": "ikemen.scaleReview.toggleMonitoring",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.scaleReview.toggleMonitoring"
         },
         {
-          "command": "ikemen.scaleReview.configureConventions",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.scaleReview.configureConventions"
         },
         {
-          "command": "ikemen.scaleReview.exportConventions",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.scaleReview.exportConventions"
         },
         {
-          "command": "ikemen.scaleReview.importConventions",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.scaleReview.importConventions"
         },
         {
-          "command": "ikemen.visualBrowser.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.visualBrowser.open"
         },
         {
-          "command": "ikemen.authoring.saveScenario",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.saveScenario"
         },
         {
-          "command": "ikemen.authoring.recordScenarioResult",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.recordScenarioResult"
         },
         {
-          "command": "ikemen.authoring.launchScenario",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.launchScenario"
         },
         {
-          "command": "ikemen.authoring.setConditionValues",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.setConditionValues"
         },
         {
-          "command": "ikemen.mutations.openHistory",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.mutations.openHistory"
         },
         {
-          "command": "ikemen.navigation.openDefinition",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.navigation.openDefinition"
         },
         {
-          "command": "ikemen.openStageScreenpackSpec",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.openStageScreenpackSpec"
         },
         {
-          "command": "ikemen.ownership.auditDef",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.ownership.auditDef"
         },
         {
           "command": "ikemen.paletteImport.open"
@@ -3046,12 +3061,10 @@
           "command": "ikemen.palette.resumeScratch"
         },
         {
-          "command": "ikemen.quickLaunch.openSetup",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.quickLaunch.openSetup"
         },
         {
-          "command": "ikemen.air.openSelectedAnimationReference",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.air.openSelectedAnimationReference"
         },
         {
           "command": "ikemen.palettePlayer.open",
@@ -3069,600 +3082,455 @@
           "command": "ikemen.paletteOrganizer.open"
         },
         {
-          "command": "ikemen.positionCamera.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.positionCamera.open"
         },
         {
-          "command": "ikemen.productionWorkflow.editProfile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.productionWorkflow.editProfile"
         },
         {
-          "command": "ikemen.productionWorkflow.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.productionWorkflow.open"
         },
         {
-          "command": "ikemen.productionWorkflow.openGuide",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.productionWorkflow.openGuide"
         },
         {
-          "command": "ikemen.projectManager.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.projectManager.open"
         },
         {
-          "command": "ikemen.engineRegistry.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.engineRegistry.open"
         },
         {
-          "command": "ikemen.engineMigration.review",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.engineMigration.review"
         },
         {
-          "command": "ikemen.engineMigration.installRetained",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.engineMigration.installRetained"
         },
         {
           "command": "ikemen.entity.previous",
-          "when": "ikemen.interfaceMode == workspace && ikemen.entitySwitchReady"
+          "when": "ikemen.entitySwitchReady"
         },
         {
-          "command": "ikemen.projectProfile.create",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.projectProfile.create"
         },
         {
-          "command": "ikemen.relatedWork.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.relatedWork.open"
         },
         {
-          "command": "ikemen.release.audit",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.release.audit"
         },
         {
-          "command": "ikemen.release.captureDefaults",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.release.captureDefaults"
         },
         {
-          "command": "ikemen.release.complete",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.release.complete"
         },
         {
-          "command": "ikemen.release.openProfile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.release.openProfile"
         },
         {
-          "command": "ikemen.selectDef.openLayoutBuilder",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.selectDef.openLayoutBuilder"
         },
         {
-          "command": "ikemen.showBundledToolchain",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.showBundledToolchain"
         },
         {
-          "command": "ikemen.stage.close",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.stage.close"
         },
         {
-          "command": "ikemen.stage.createInteraction",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.stage.createInteraction"
         },
         {
-          "command": "ikemen.stage.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.stage.createNew"
         },
         {
-          "command": "ikemen.stage.launchRig",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.stage.launchRig"
         },
         {
-          "command": "ikemen.stage.openWorkspace",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.stage.openWorkspace"
         },
         {
-          "command": "ikemen.storyDialogue.openCreator",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.storyDialogue.openCreator"
         },
         {
-          "command": "ikemen.storyboard.create",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.storyboard.create"
         },
         {
-          "command": "ikemen.storyboard.createEnding",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.storyboard.createEnding"
         },
         {
-          "command": "ikemen.storyboard.createOpening",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.storyboard.createOpening"
         },
         {
-          "command": "ikemen.storyboard.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.storyboard.open"
         },
         {
-          "command": "ikemen.testSessions.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.testSessions.open"
         },
         {
-          "command": "ikemen.text.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.text.createNew"
         },
         {
-          "command": "ikemen.throwCreator.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.throwCreator.open"
         },
         {
-          "command": "ikemen.throwCreator.openGuide",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.throwCreator.openGuide"
         },
         {
-          "command": "ikemen.ui.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.ui.createNew"
         },
         {
-          "command": "ikemen.ui.createPreviewProfile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.ui.createPreviewProfile"
         },
         {
-          "command": "ikemen.ui.generateCharacterBridge",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.ui.generateCharacterBridge"
         },
         {
-          "command": "ikemen.ui.openLuaModule",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.ui.openLuaModule"
         },
         {
-          "command": "ikemen.ui.openWorkspace",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.ui.openWorkspace"
         },
         {
-          "command": "ikemen.viewer.back",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.viewer.back"
         },
         {
-          "command": "ikemen.viewer.forward",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.viewer.forward"
         },
         {
-          "command": "ikemen.viewer.openReference",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.viewer.openReference"
         },
         {
-          "command": "ikemen.windowsFileAssociations.configure",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.windowsFileAssociations.configure"
         },
         {
-          "command": "ikemen.workbench.addCurrentFile",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workbench.addCurrentFile"
         },
         {
-          "command": "ikemen.workbench.create",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workbench.create"
         },
         {
-          "command": "ikemen.workbench.open",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workbench.open"
         },
         {
-          "command": "ikemen.workbench.openTextOnly",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workbench.openTextOnly"
         },
         {
-          "command": "ikemen.workbench.openAllCode",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.workbench.openAllCode"
         },
         {
-          "command": "ikemen.workbench.refresh",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workbench.refresh"
         },
         {
-          "command": "ikemen.workbench.remove",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workbench.remove"
         },
         {
-          "command": "ikemen.workspacePreset.delete",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.workspacePreset.delete"
         },
         {
-          "command": "ikemen.workspacePreset.restore",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.workspacePreset.restore"
         },
         {
-          "command": "ikemen.workspacePreset.save",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.workspacePreset.save"
         },
         {
-          "command": "inp.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "inp.createNew"
         },
         {
-          "command": "sff.addCharacterRequirement",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.addCharacterRequirement"
         },
         {
-          "command": "sff.applyProjectIndexing",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.applyProjectIndexing"
         },
         {
-          "command": "sff.auditCharacterRequirements",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.auditCharacterRequirements"
         },
         {
-          "command": "sff.buildApprovedManifest",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.buildApprovedManifest"
         },
         {
-          "command": "sff.compareSprMake2WithBuiltIn",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.compareSprMake2WithBuiltIn"
         },
         {
-          "command": "sff.chooseImageEditor",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.chooseImageEditor"
         },
         {
-          "command": "sff.createMissingAxisCopies",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.createMissingAxisCopies"
         },
         {
-          "command": "sff.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.createNew"
         },
         {
-          "command": "sff.createProjectBuildProfile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.createProjectBuildProfile"
         },
         {
-          "command": "sff.cropArchive",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.cropArchive"
         },
         {
-          "command": "sff.suggestAxes",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.suggestAxes"
         },
         {
-          "command": "sff.deleteSelectedFromViewer",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.deleteSelectedFromViewer"
         },
         {
-          "command": "sff.generateBuildFiles",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.generateBuildFiles"
         },
         {
-          "command": "sff.importLayerFolder",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.importLayerFolder"
         },
         {
-          "command": "sff.openAliasRegistry",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openAliasRegistry"
         },
         {
-          "command": "sff.openAssembly",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openAssembly"
         },
         {
-          "command": "sff.openAddSprites",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.openAddSprites"
         },
         {
-          "command": "sff.openCreator",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openCreator"
         },
         {
-          "command": "sff.openGroupLog",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openGroupLog"
         },
         {
-          "command": "sff.openProjectBuildProfile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openProjectBuildProfile"
         },
         {
-          "command": "sff.openRequirementsProfile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openRequirementsProfile"
         },
         {
-          "command": "sff.openSprMakerText",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.openSprMakerText"
         },
         {
-          "command": "sff.openViewer",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.openViewer"
         },
         {
-          "command": "sff.openBrowser",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.openBrowser"
         },
         {
-          "command": "sff.toggleBrowser",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.toggleBrowser"
         },
         {
-          "command": "sff.browseLists",
-          "when": "ikemen.interfaceMode != player"
+          "command": "sff.browseLists"
         },
         {
-          "command": "sff.reviewDismissedLayerWarnings",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.reviewDismissedLayerWarnings"
         },
         {
-          "command": "sff.reviewLayerParts",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.reviewLayerParts"
         },
         {
-          "command": "sff.reviewRedundantLayers",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.reviewRedundantLayers"
         },
         {
-          "command": "sff.reviewUnassignedSprites",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.reviewUnassignedSprites"
         },
         {
-          "command": "sff.showArtistHandoffGuide",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.showArtistHandoffGuide"
         },
         {
-          "command": "sff.showNamingStandard",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.showNamingStandard"
         },
         {
-          "command": "snd.chooseAudioEditor",
-          "when": "ikemen.interfaceMode != player"
+          "command": "snd.chooseAudioEditor"
         },
         {
-          "command": "snd.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "snd.createNew"
         },
         {
-          "command": "snd.deleteSelectedFromViewer",
-          "when": "ikemen.interfaceMode != player"
+          "command": "snd.deleteSelectedFromViewer"
         },
         {
-          "command": "snd.openMakerText",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "snd.openMakerText"
         },
         {
-          "command": "snd.openBatchIntake",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "snd.openBatchIntake"
         },
         {
-          "command": "snd.openViewer",
-          "when": "ikemen.interfaceMode != player"
+          "command": "snd.openViewer"
         },
         {
-          "command": "snd.browseLists",
-          "when": "ikemen.interfaceMode != player"
+          "command": "snd.browseLists"
         },
         {
           "command": "zss.contextualRecommendations",
-          "when": "ikemen.interfaceMode == workspace && config.ikemenZss.contextualRecommendations.mode != off"
+          "when": "config.ikemenZss.contextualRecommendations.mode != off"
         },
         {
-          "command": "ikemen.authoring.openCurrentSymbol",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.openCurrentSymbol"
         },
         {
-          "command": "ikemen.codeStructure.focusCurrent",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.codeStructure.focusCurrent"
         },
         {
           "command": "ikemen.comments.assist",
-          "when": "ikemen.interfaceMode == workspace && config.ikemenZss.commentAssistance.mode != off"
+          "when": "config.ikemenZss.commentAssistance.mode != off"
         },
         {
-          "command": "ikemen.triggers.browseInsert",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.triggers.browseInsert"
         },
         {
-          "command": "ikemen.triggers.editArguments",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.triggers.editArguments"
         },
         {
-          "command": "ikemen.functions.browseInsert",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.functions.browseInsert"
         },
         {
-          "command": "ikemen.statedef.create",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.statedef.create"
         },
         {
-          "command": "zss.audit.currentFile",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.audit.currentFile"
         },
         {
-          "command": "zss.audit.workspace",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.audit.workspace"
         },
         {
-          "command": "zss.createNew",
-          "when": "ikemen.interfaceMode != player"
+          "command": "zss.createNew"
         },
         {
-          "command": "zss.goToLine",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.goToLine"
         },
         {
-          "command": "zss.openControllers",
-          "when": "ikemen.interfaceMode != player"
+          "command": "zss.openControllers"
         },
         {
-          "command": "zss.openPalFxEditor",
-          "when": "ikemen.interfaceMode != player"
+          "command": "zss.openPalFxEditor"
         },
         {
-          "command": "zss.openProjectData",
-          "when": "ikemen.interfaceMode != player"
+          "command": "zss.openProjectData"
         },
         {
-          "command": "zss.toggleLineComment",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.toggleLineComment"
         },
         {
-          "command": "zss.updates.checkDefNow",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.updates.checkDefNow"
         },
         {
-          "command": "zss.updates.checkNow",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.updates.checkNow"
         },
         {
-          "command": "zss.updates.showLastReport",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.updates.showLastReport"
         },
         {
-          "command": "zss.wrap.ignoreHitPause",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.ignoreHitPause"
         },
         {
-          "command": "zss.wrap.ignoreHitPausePersistent",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.ignoreHitPausePersistent"
         },
         {
-          "command": "zss.wrap.persistent",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.persistent"
         },
         {
-          "command": "zssStructures.browse",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssStructures.browse"
         },
         {
-          "command": "zssStructures.insert",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssStructures.insert"
         },
         {
-          "command": "zss.wrap.if",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.if"
         },
         {
-          "command": "zss.wrap.ifElse",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.ifElse"
         },
         {
-          "command": "zss.wrap.for",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.for"
         },
         {
-          "command": "zss.wrap.targetGuard",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zss.wrap.targetGuard"
         },
         {
-          "command": "ikemen.zssLearning.open",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.zssLearning.open"
         },
         {
-          "command": "ikemen.authoring.openRecipes",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.openRecipes"
         },
         {
-          "command": "ikemen.authoring.openSymbols",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.openSymbols"
         },
         {
-          "command": "ikemen.authoring.browseFunctions",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseFunctions"
         },
         {
-          "command": "ikemen.authoring.browseVariables",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseVariables"
         },
         {
-          "command": "ikemen.authoring.browseLocals",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseLocals"
         },
         {
-          "command": "ikemen.authoring.browseRedirects",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseRedirects"
         },
         {
-          "command": "ikemen.authoring.browseControllerUses",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseControllerUses"
         },
         {
-          "command": "ikemen.authoring.browseTriggerUses",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseTriggerUses"
         },
         {
-          "command": "ikemen.authoring.browseConstants",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseConstants"
         },
         {
-          "command": "ikemen.authoring.browseCommands",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseCommands"
         },
         {
-          "command": "ikemen.authoring.browseStates",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseStates"
         },
         {
-          "command": "ikemen.authoring.browseHelpers",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseHelpers"
         },
         {
-          "command": "ikemen.authoring.browseResources",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.browseResources"
         },
         {
-          "command": "ikemen.authoring.openExamples",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.openExamples"
         },
         {
-          "command": "ikemen.authoring.openFavorites",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.authoring.openFavorites"
         },
         {
           "command": "zssControllers.clearFilter",
-          "when": "ikemen.interfaceMode == workspace && ikemen.controllerFilterActive"
+          "when": "ikemen.controllerFilterActive"
         },
         {
-          "command": "zssControllers.insert",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssControllers.insert"
         },
         {
-          "command": "zssControllers.openDocs",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssControllers.openDocs"
         },
         {
-          "command": "zssControllers.search",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssControllers.search"
         },
         {
-          "command": "ikemen.lua.insertApi",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.lua.insertApi"
         },
         {
-          "command": "ikemen.lua.goToFunction",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.lua.goToFunction"
         },
         {
-          "command": "ikemen.lua.openApiDocs",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "ikemen.lua.openApiDocs"
         },
         {
-          "command": "zssNavigator.refresh",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssNavigator.refresh"
         },
         {
-          "command": "zssNavigator.reveal",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssNavigator.reveal"
         },
         {
-          "command": "zssRegistry.refresh",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "zssRegistry.refresh"
         },
         {
-          "command": "sff.refreshGroupLog",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "sff.refreshGroupLog"
         },
         {
-          "command": "air.refreshActionLog",
-          "when": "ikemen.interfaceMode == workspace"
+          "command": "air.refreshActionLog"
         },
         {
-          "command": "ikemen.workspaceSetup.change",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workspaceSetup.change"
         },
         {
-          "command": "ikemen.workspaceSetup.showAll",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.engineTarget.choose"
         },
         {
-          "command": "ikemen.workspaceSetup.pin",
-          "when": "ikemen.interfaceMode != player"
+          "command": "ikemen.workspaceSetup.pin"
         }
       ]
     },
@@ -3729,6 +3597,12 @@
           "default": true,
           "scope": "window",
           "description": "Open the IKEMaker activity-bar panel after VS Code finishes restoring its window. Disable this to retain Explorer or the previously active sidebar."
+        },
+        "ikemenZss.openHomeOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Open IKEMaker Home when VS Code starts with nothing open. It never opens over a restored file, unsaved work or a startup question."
         },
         "ikemenZss.textToolbar.enabled": {
           "type": "boolean",
@@ -4236,6 +4110,11 @@
           "maximum": 365,
           "description": "Days between automatic upstream checks. Checks run only while VS Code is open."
         },
+        "ikemenZss.updates.autoUpdateCoding": {
+          "type": "boolean",
+          "default": true,
+          "description": "After an automatic check, add new controller and trigger names and help to the editors. Turn this off to be told about them and add them yourself in the Update Center. Project files, the selected engine build and the installed app are not changed."
+        },
         "ikemenZss.updates.maxWorkspaceFiles": {
           "type": "number",
           "default": 1000,
@@ -4256,6 +4135,11 @@
             "pattern": "^https://"
           },
           "description": "Optional HTTPS URLs for declarative custom-fork engine catalogs. Imported claims remain observed/unverified until checked locally; remote content is never executed."
+        },
+        "ikemenZss.docs.autoUpdateOffline": {
+          "type": "boolean",
+          "default": false,
+          "description": "Download current IKEMEN documentation without asking when the automatic check interval has passed. Off by default. Project files are not changed."
         },
         "ikemenZss.docs.offlineUpdatesEnabled": {
           "type": "boolean",
@@ -4517,37 +4401,21 @@
           "type": "boolean",
           "default": true,
           "scope": "window",
-          "description": "Use distinct SFF, AIR, and SND viewer background tints plus semantic button colors. Disable to use the standard VS Code theme colors only. Reopen an asset viewer after changing."
+          "description": "Use distinct SFF, AIR, and SND viewer background tints plus semantic button colors. Disable to use the standard VS Code theme colors only. While this setting is left unset, a normal dark theme shows the viewers in Fighter Factory Studio Dark colors instead; setting it to true or false in settings.json keeps your VS Code theme. Reopen an asset viewer after changing."
         },
-        "ikemenZss.multipleAssetWorkspaces": {
-          "type": "boolean",
-          "default": false,
-          "scope": "window",
-          "description": "Keep multiple Sprite, Animation and Sound workspaces open. When off, switching replaces the previous clean asset viewer and remembers its selection for this session. Unfinished edits block switching. Takes effect on the next asset open.",
-          "deprecationMessage": "Use IKEMaker: Change Mode. This legacy preference is used only when no interface mode is configured."
-        },
-        "ikemenZss.simpleAssetInterface": {
-          "type": "boolean",
-          "default": true,
-          "scope": "window",
-          "description": "Start asset viewers with essential navigation, fewer side panels and collapsed advanced sections. All tools remain available through More and Layout. Saved customizations take precedence. Reopen viewers after changing.",
-          "deprecationMessage": "Use IKEMaker: Change Mode. This legacy preference is used only when no interface mode is configured."
-        },
-        "ikemenZss.interfaceMode": {
+        "ikemenZss.viewer.codeSuggestions": {
           "type": "string",
           "enum": [
-            "player",
-            "simple",
-            "workspace"
+            "automatic",
+            "shortcut"
           ],
           "enumDescriptions": [
-            "Player tools only: roster, stages, stories, play, and focused character palette customization.",
-            "Normal: play, create, and edit with focused everyday tools.",
-            "Advanced: complete authoring, multiple viewers, and split layouts."
+            "Suggestions appear beside the cursor as you type, like in a normal VS Code editor. Nothing is inserted until you choose it.",
+            "Suggestions appear only when you press Ctrl+Space or select Suggest."
           ],
-          "default": "simple",
+          "default": "automatic",
           "scope": "window",
-          "description": "Choose the IKEMaker interface. New users are asked on first use; change anytime with IKEMaker: Change Mode."
+          "description": "When the Text Editor Viewer shows code suggestions."
         },
         "ikemenZss.viewer.crosshair": {
           "scope": "resource",

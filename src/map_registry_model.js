@@ -98,10 +98,17 @@ function occurrences(text, filename, language = 'zss') {
       const initial = /^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(raw.slice(0, end));
       if (!initial || !initial[2].trim()) return;
       const value = initial[2].trim(), kind = classifyRuntimeValue(value).kind;
-      result.push({ name: initial[1], filename, language, line, character: raw.indexOf(initial[1]), access: 'write', observedValue: kind === 'string' ? '' : value, valueKind: kind, valueSummary: kind === 'string' ? `string literal · ${Math.max(0, value.length - 2)} source character(s)` : '', source: raw.trim(), notes: sourceNotes(lines, line, initial[1]), capabilityIds: kind === 'string' ? ['def.auto-typed-maps', 'zss.runtime-strings'] : ['def.auto-typed-maps'], sourceKind: 'character DEF [Map] default' });
+      result.push({ name: initial[1], filename, language, line, character: raw.indexOf(initial[1]), access: 'write', observedValue: kind === 'string' ? '' : value, valueKind: kind, valueSummary: kind === 'string' ? `string literal Â· ${Math.max(0, value.length - 2)} source character(s)` : '', source: raw.trim(), notes: sourceNotes(lines, line, initial[1]), capabilityIds: kind === 'string' ? ['def.auto-typed-maps', 'zss.runtime-strings'] : ['def.auto-typed-maps'], sourceKind: 'character DEF [Map] default' });
     });
     return result;
   }
+  for (const site of require('./map_controller_sites').mapControllerSites(text, language === 'zss' ? 'zss' : 'cns')) {
+    if (site.dynamic) continue; // unresolved expressions are available through collectRecords only
+    result.push({ ...site, filename, language, character: site.start,
+      access: site.access === 'add' ? 'read-write' : 'write', indexed: site.indexSource !== null,
+      slot: site.mapSlot, observedValue: '', source: lines[site.line].trim(), notes: sourceNotes(lines, site.line, site.name) });
+  }
+  const writes = language === 'zss' ? require('./analyzer').callSites(lines).writes : null;
   const controllers = new Array(lines.length).fill('');
   if (language !== 'zss') {
     for (let start = 0; start < lines.length; start += 1) {
@@ -124,7 +131,7 @@ function occurrences(text, filename, language = 'zss') {
       const actualMapParameter = !code.slice(0, call.callStart).trim() && /^\s*=/.test(rest);
       const cnsWrite = language !== 'zss' && actualMapParameter && /^(?:mapset|parentmapset|rootmapset|teammapset)$/.test(cnsController);
       const cnsReadWrite = language !== 'zss' && actualMapParameter && /^(?:mapadd|parentmapadd|rootmapadd|teammapadd)$/.test(cnsController);
-      const access = cnsWrite ? 'write' : cnsReadWrite ? 'read-write' : classifyRest(rest);
+      const access = cnsWrite || writes?.has(line+':'+call.callStart) ? 'write' : cnsReadWrite ? 'read-write' : classifyRest(rest);
       const valueKind=access==='write'?classifyRuntimeValue(observed).kind:'unknown';
       result.push({
         name, filename, language, line, character: call.nameStart ?? call.start,
@@ -136,8 +143,7 @@ function occurrences(text, filename, language = 'zss') {
       });
     }
     if (language !== 'zss') {
-      const named = /^\s*map\s*=\s*["']([A-Za-z_][A-Za-z0-9_.]*)["']/i.exec(raw);
-      if (named && /^(?:mapset|parentmapset|rootmapset|teammapset|mapadd|parentmapadd|rootmapadd|teammapadd)$/.test(cnsController)) result.push({ name: named[1], filename, language, line, character: raw.indexOf(named[1]), access: cnsController.endsWith('add') ? 'read-write' : 'write', observedValue: '', valueKind:'unknown', source: raw.trim(), notes: sourceNotes(lines, line, named[1]) });
+
       const initializer = /^\s*map\.([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.+?)(?:\s*;.*)?$/i.exec(raw);
       if (initializer && cnsController === 'helper') result.push({ name: initializer[1], filename, language, line, character: raw.indexOf(initializer[1]), access: 'write', observedValue: initializer[2].trim(), valueKind:classifyRuntimeValue(initializer[2]).kind, source: raw.trim(), notes: sourceNotes(lines, line, initializer[1]) });
     }

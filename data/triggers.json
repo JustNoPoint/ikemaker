@@ -363,7 +363,7 @@
   {
     "name": "DrawPal",
     "signature": "DrawPal(group | index)",
-    "description": "Returns the group or index of the palette currently used to draw the sprites. Unlike PalNo, this is not the palette chosen on the select screen.",
+    "description": "Returns the group or index of the palette the current sprite is drawn with, after remaps. It is not the selected slot (PalNo), and is 0 when no sprite is drawn. When several palette entries share one palette, development build f39d863 reports the last RemapPal destination (initially the selected palette) if it is one of them and the character has a selectable palette mapping; otherwise, and on Stable 1.0, which entry is reported is not defined.",
     "arguments": "group | index",
     "returnType": "int",
     "kind": "trigger",
@@ -1987,7 +1987,7 @@
   { "name": "NumTarget", "signature": "NumTarget([id])", "description": "Returns the number of the player's current targets, optionally restricted to one target ID.", "arguments": "optional target ID", "returnType": "int", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#numtarget" },
   { "name": "P2Life", "signature": "P2Life", "description": "Returns the current life of the player selected as P2.", "arguments": "none", "returnType": "int", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#p2life" },
   { "name": "P2StateNo", "signature": "P2StateNo", "description": "Returns the current StateDef number of the player selected as P2.", "arguments": "none", "returnType": "int", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#p2stateno" },
-  { "name": "PalNo", "signature": "PalNo", "description": "Returns the palette number selected for the player.", "arguments": "none", "returnType": "int", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#palno" },
+  { "name": "PalNo", "signature": "PalNo", "description": "Returns the selected palette slot number for the player. It is not a palette group, index: use DrawPal for what is drawn. On development build f39d863, a character with a selectable palette mapping can have slot N use a palette other than 1, N.", "arguments": "none", "returnType": "int", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#palno" },
   { "name": "PlayerIDExist", "signature": "PlayerIDExist(id)", "description": "Returns whether a player with the specified runtime ID currently exists.", "arguments": "player ID", "returnType": "boolean int (1 or 0)", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#playeridexist" },
   { "name": "Pos", "signature": "Pos X OR Pos Y", "description": "Returns the player's X or Y position.", "arguments": "axis", "returnType": "float", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#pos" },
   { "name": "Power", "signature": "Power", "description": "Returns the player's current power.", "arguments": "none", "returnType": "int", "kind": "trigger", "status": "old", "source": "MUGEN-compatible core trigger", "url": "https://www.elecbyte.com/mugendocs/trigger.html#power" },

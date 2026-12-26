@@ -79,7 +79,8 @@ function luaCatalogStillCurrent(vscode,catalog,document){
 }
 
 function luaCallAtDocumentPosition(text,line,character){
-  const source=String(text||''),lines=source.split(/\r?\n/),wanted=Math.max(0,Math.min(Number(line)||0,lines.length-1));let offset=0;for(let at=0;at<wanted;at+=1)offset+=lines[at].length+1;offset+=Math.max(0,Math.min(Number(character)||0,(lines[wanted]||'').length));
+  const source=String(text||''),lines=source.split(/\r?\n/),wanted=Math.max(0,Math.min(Number(line)||0,lines.length-1));// Each earlier line keeps its own ending, so CRLF counts as two characters.
+  let offset=0;for(let at=0;at<wanted;at+=1)offset=source.indexOf('\n',offset)+1;offset+=Math.max(0,Math.min(Number(character)||0,(lines[wanted]||'').length));
   const code=maskLua(source),stack=[];
   for(let index=0;index<offset;index+=1){const value=code[index];if(value==='('){const match=new RegExp(`(${namePattern})\\s*$`).exec(code.slice(0,index));stack.push(match?{name:match[1],open:index,activeParameter:0,nesting:0}:null);for(const item of stack.slice(0,-1))if(item)item.nesting+=1;}else if(value==='['||value==='{'){for(const item of stack)if(item)item.nesting+=1;}else if(value===')'){stack.pop();for(const item of stack)if(item)item.nesting=Math.max(0,item.nesting-1);}else if(value===']'||value==='}'){for(const item of stack)if(item)item.nesting=Math.max(0,item.nesting-1);}else if(value===','&&stack.at(-1)&&stack.at(-1).nesting===0)stack.at(-1).activeParameter+=1;}
   const call=[...stack].reverse().find(Boolean)||null;return call?{...call,line:wanted}:null;

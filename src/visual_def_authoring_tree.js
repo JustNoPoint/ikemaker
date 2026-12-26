@@ -180,4 +180,4 @@ async function useExample(vscode, domain, group, key) {
   const action = await vscode.window.showInformationMessage(entry.text + ' — ' + entry.description + ' Insert on a blank line in [' + entry.scope + '] in a ' + kind + ' DEF.', 'Copy example');
   if (action === 'Copy example') await vscode.env.clipboard.writeText(entry.text);
 }
-module.exports = { items, command, useExample };
+module.exports = { items, command, useExample, example };

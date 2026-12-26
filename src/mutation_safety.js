@@ -1,5 +1,7 @@
 'use strict';
 
+const { publishExclusive, ownsCurrent } = require('./exclusive_file_publication');
+
 const path = require('path');
 const crypto = require('crypto');
 
@@ -97,13 +99,20 @@ function prepare(fs, filename, content, options, id) {
   return { target, data, exists, before, beforeHash: before ? hash(before) : '', afterHash: hash(data), temporary, rollback, backup: '' };
 }
 
-function restore(fs, item) {
+function restore(fs, item, exclusiveInstall = false) {
   const failures=[];
   try {
     if (fs.existsSync(item.rollback)) {
-      if (fs.existsSync(item.target)) fs.unlinkSync(item.target);
-      fs.renameSync(item.rollback, item.target);
+      if (fs.existsSync(item.target)) {
+        if (exclusiveInstall && (!item.installed || !ownsCurrent(fs,item.target,item.ownership,item.afterHash,hash))) throw Error('The current file was preserved because it changed during the transaction.');
+        fs.unlinkSync(item.target);
+      }
+      if (exclusiveInstall) {
+        publishExclusive(fs,item.rollback,item.target,fs.readFileSync(item.rollback),()=>{});
+        fs.unlinkSync(item.rollback);
+      } else fs.renameSync(item.rollback, item.target);
     } else if (!item.exists && item.installed && fs.existsSync(item.target)) {
+      if (exclusiveInstall && (!ownsCurrent(fs,item.target,item.ownership,item.afterHash,hash))) throw Error('The new file was preserved because it changed during the transaction.');
       fs.unlinkSync(item.target);
     }
   } catch (error) { failures.push({file:item.target,recovery:item.rollback,error:error.message}); }
@@ -120,9 +129,18 @@ function transactionalWriteSet(fs, writes, options = {}) {
       seen.add(target); prepared.push(prepare(fs, filename, content, options, id));
     }
     for (const item of prepared) {
-      if (item.exists) fs.renameSync(item.target, item.rollback);
-      fs.renameSync(item.temporary, item.target);
-      item.installed = true;
+      if (item.exists) {
+        if (options.recheckOnInstall && (fs.lstatSync(item.target).isSymbolicLink() || hash(fs.readFileSync(item.target)) !== item.beforeHash)) throw Error('The output changed after review: '+item.target);
+        fs.renameSync(item.target, item.rollback);
+        if (options.recheckOnInstall && hash(fs.readFileSync(item.rollback)) !== item.beforeHash) throw Error('The output changed while preparing the write: '+item.target);
+      }
+      if (options.exclusiveNew) {
+        publishExclusive(fs,item.temporary,item.target,item.data,ownership=>{item.installed=true;item.ownership=ownership;});
+        fs.unlinkSync(item.temporary);
+      } else {
+        fs.renameSync(item.temporary,item.target);
+        item.installed = true;
+      }
     }
   } catch (error) {
     const failures = [];
@@ -133,7 +151,7 @@ function transactionalWriteSet(fs, writes, options = {}) {
           error: 'The installed SFF was retained because a companion AIR could still reference it.' });
         continue;
       }
-      const failed = restore(fs, item);
+      const failed = restore(fs, item, options.exclusiveNew);
       failures.push(...failed);
       if (options.preserveFirstOnCompanionFailure && item !== prepared[0] && failed.some(entry => entry.file === item.target)) {
         try {

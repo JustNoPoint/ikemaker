@@ -43,6 +43,65 @@ function createDraft({ manifest, manifestPath = '', candidate, targetFingerprint
   const body = { schema: 'ikemaker.snd-intake-draft', version: 1, manifestPath: String(manifestPath || ''), manifestFingerprint: fingerprint, candidateId: admitted.candidateId, destination: hint, rows };
   return deepFreeze({ ...body, draftId: hash(body) });
 }
+// The group and index in a file name such as "5_0", "S20,1" or "hit 10-3". Anything that can be read in two ways is left to the user.
+function filenameId(name) {
+  const stem = String(name || '').replace(/\.[^.]*$/, ''), found = [];
+  for (const pattern of [/(?<!\d)(\d+)\s*[,_\- ]\s*(\d+)$/, /^[A-Za-z]?(\d+)\s*[,_\- ]\s*(\d+)(?!\d)/]) {
+    const match = pattern.exec(stem);
+    if (match) found.push([match, stem.slice(0, match.index), stem.slice(match.index + match[0].length)]);
+  }
+  if (!found.length) return { issue: 'No group and index in the filename.' };
+  const ids = new Set(found.map(([match]) => Number(match[1]) + ',' + Number(match[2])));
+  // A third number beside the pair, as in a date, makes it unclear which two are meant.
+  if (ids.size > 1 || found.some(([, before, after]) => /\d\s*[,_\- ]\s*$/.test(before) || /^\s*[,_\- ]\s*\d/.test(after))) return { issue: 'The filename has more than one possible ID.' };
+  const [group, index] = [...ids][0].split(',').map(Number);
+  if (group > MAX_ID || index > MAX_ID) return { issue: `The number in the filename is above ${MAX_ID}.` };
+  return { group, index };
+}
+// What every incoming sound would become. No ID is moved or replaced here: whatever is not clear stays open for the user.
+function propose({ manifest, items, settings, choices = {} }) {
+  const occupied = new Set(cleanManifest(manifest).entries.map(entry => identity(entry.group, entry.index))), seen = new Map();
+  let position = 0;
+  const rows = items.map(item => {
+    const choice = choices[item.ordinal] || {}, read = settings.detect ? filenameId(item.name) : null, row = { ordinal: item.ordinal, name: item.name, group: null, index: null, from: '', issue: '' };
+    const numbered = !settings.detect || read.index === undefined && settings.fillRest, slot = numbered ? position++ : 0;
+    if (choice.id) Object.assign(row, choice.id, { from: 'typed' }, choice.id.group === null || choice.id.index === null ? { issue: `Group and index must be whole numbers from 0 to ${MAX_ID}.` } : null);
+    else if (numbered) {
+      const index = settings.start === null ? null : settings.start + slot * settings.step;
+      Object.assign(row, { group: settings.group, index, from: 'numbered' }, settings.group === null || index === null || index > MAX_ID ? { index: null, issue: 'Correct Group and Start index above, or type an ID here.' } : null);
+    } else Object.assign(row, read, { from: 'filename' });
+    row.valid = Number.isSafeInteger(row.group) && Number.isSafeInteger(row.index);
+    row.skip = choice.skip === true; row.replace = choice.replace;
+    if (row.valid && !row.skip) { const key = identity(row.group, row.index); if (!seen.has(key)) seen.set(key, []); seen.get(key).push(row); }
+    return row;
+  });
+  return rows.map(({ valid, skip, replace, issue, ...row }) => {
+    const key = valid ? identity(row.group, row.index) : '', taken = valid && occupied.has(key), twin = valid && !skip && seen.get(key).find(other => other.ordinal !== row.ordinal);
+    const result = (state, action, note) => ({ ...row, occupied: taken, state, action, ready: ['ready', 'skipped'].includes(state), note });
+    if (skip) return result('skipped', 'skip', 'Not added');
+    if (!valid) return result(row.from === 'filename' ? 'missing' : 'invalid', 'review', issue);
+    if (twin) return result('duplicate', 'review', `Same ID as ${twin.name}`);
+    if (taken) return replace === key ? result('ready', 'replace', `Replaces ${key}`) : result('collision', 'review', `${key} already exists`);
+    return result('ready', 'add', 'New');
+  });
+}
+function freeIndex({ manifest, rows, ordinal }) {
+  const row = rows.find(item => item.ordinal === ordinal), used = new Set(cleanManifest(manifest).entries.map(entry => identity(entry.group, entry.index)));
+  for (const other of rows) if (other.ordinal !== ordinal && other.action !== 'skip' && Number.isSafeInteger(other.index)) used.add(identity(other.group, other.index));
+  return nextFree(row.group, used, row.index);
+}
+// The same draft that the step-by-step questions make, from rows the user has already settled. planDraft checks it again.
+function draftFromRows({ manifest, manifestPath = '', candidate, rows }) {
+  const clean = cleanManifest(manifest), admitted = validateCandidate(candidate), settled = new Map(rows.map(row => [row.ordinal, row]));
+  const drafted = admitted.records.map(record => {
+    const row = settled.get(record.sourceOrdinal);
+    if (!row?.ready) throw new Error('Some sounds still need an ID or a choice.');
+    return { rowId: hash({ candidateId: admitted.candidateId, sourceIdentity: record.identity, sourceOrdinal: record.sourceOrdinal }), sourceIdentity: record.identity, sourceOrdinal: record.sourceOrdinal, sourcePath: record.canonicalPath,
+      sourceHash: record.byteHash, sourceBytes: record.byteLength, group: row.group, index: row.index, state: row.action === 'skip' ? 'skipped' : 'ready', action: row.action };
+  });
+  const body = { schema: 'ikemaker.snd-intake-draft', version: 1, manifestPath: String(manifestPath || ''), manifestFingerprint: manifestFingerprint(clean), candidateId: admitted.candidateId, destination: { kind: 'reviewed-rows' }, rows: drafted };
+  return deepFreeze({ ...body, draftId: hash(body) });
+}
 function resolveRow(draft, rowId, resolution = {}, manifest) {
   if (!draft || draft.schema !== 'ikemaker.snd-intake-draft' || !Array.isArray(draft.rows)) throw new Error('The SND intake draft is invalid.');
   if (!ACTIONS.includes(resolution.action)) throw new Error('Choose Replace, Skip, Next Free, or Manual for this sound.');
@@ -88,4 +147,4 @@ function materializeManifest(plan, manifest, sourceFor) {
   return next;
 }
 
-module.exports = { MAX_ID, ACTIONS, manifestFingerprint, createDraft, resolveRow, planDraft, materializeManifest };
+module.exports = { filenameId, propose, freeIndex, draftFromRows, MAX_ID, ACTIONS, manifestFingerprint, createDraft, resolveRow, planDraft, materializeManifest };

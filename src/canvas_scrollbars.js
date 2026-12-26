@@ -1,7 +1,7 @@
 'use strict';
 
 // Keep the canvas and its rulers fixed while native scrollbars move the view origin.
-function createCanvasScrollbars(canvas, moveView) {
+function createCanvasScrollbars(canvas, moveView, { resyncOnResize = false } = {}) {
   const stage = canvas.parentElement;
   function makeBar(horizontal) {
     const bar = document.createElement('div');
@@ -18,6 +18,8 @@ function createCanvasScrollbars(canvas, moveView) {
     let maximumPan = 0;
     let synced = 0;
     let lastPan;
+    let lastSize;
+    const trackSize = () => horizontal ? bar.clientWidth : bar.clientHeight;
     bar.addEventListener('keydown', event => {
       if (event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
@@ -27,13 +29,15 @@ function createCanvasScrollbars(canvas, moveView) {
     });
     bar.addEventListener('scroll', () => {
       const position = horizontal ? bar.scrollLeft : bar.scrollTop;
-      if (bar.hidden || position === synced) return;
+      if (bar.hidden || position === synced || (resyncOnResize && trackSize() !== lastSize)) return;
       synced = position;
       moveView(horizontal, Math.round(maximumPan - position));
     });
     return function update(low, high, size, pan, leadingInset) {
       const position = horizontal ? bar.scrollLeft : bar.scrollTop;
-      if (!bar.hidden && position !== synced && lastPan === pan) return;
+      // Browser layout can clamp scroll offsets before ResizeObserver repaints the canvas.
+      const resized = resyncOnResize && trackSize() !== lastSize;
+      if (!resized && !bar.hidden && position !== synced && lastPan === pan) return;
       lastPan = pan;
       // Include the axis and current camera so selecting a different sprite never recenters it.
       const lowPan = Math.floor(Math.min(0, pan, size / 2 - 20 - high));
@@ -41,7 +45,8 @@ function createCanvasScrollbars(canvas, moveView) {
       const range = maximumPan - lowPan;
       bar.hidden = range <= 0;
       if (bar.hidden) return;
-      const length = (horizontal ? bar.clientWidth : bar.clientHeight) + range;
+      lastSize = trackSize();
+      const length = lastSize + range;
       if (horizontal) {
         spacer.style.height = '1px';
         spacer.style.width = length + 'px';

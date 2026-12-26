@@ -17,6 +17,14 @@ an update check never overwrites an offline copy or project source code.
 - [Reviewed CNS to ZSS conversion](cns-to-zss-converter.md)
 - [Native command timing and HDBZ handoff](native-command-timing.md)
 
+## Stable 1.0 and Nightly
+
+The captured reference pages describe IKEMEN GO 1.0. The pinned Nightly is
+691cddf58f17 of 25 December 2026. What it changes for Dialogue, VictoryQuote,
+[Quotes], DialogueVar and screenpack keys is in one page:
+[Stable 1.0.0 and Nightly 691cddf](nightly-691cddf.md). Your project's engine target
+decides which rules apply.
+
 ## MUGEN creators
 
 IKEMaker supports existing DEF, CNS, CMD, AIR, SFF, and SND source. The intended
@@ -40,4 +48,5 @@ It includes every captured IKEMEN wiki page, the full MUGEN 1.1 reference and
 tutorials, and merged state-controller, trigger and redirection pages.
 Page links and included images work offline; outside downloads/videos remain
 online. Each page retains source attribution. See reference/manifest.json for
-the capture date and exact inventory.
+the capture date and exact inventory. Notes that IKEMaker added later are
+marked "IKEMaker version note" with their date.

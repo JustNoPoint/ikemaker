@@ -66,12 +66,38 @@ const MAX_QUERY_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAX_QUERY_LABEL_BYTES = 512;
 
 const VIEW_TYPE = 'ikemenAirDockingExperimental';
-const { sessions, has: hasAirBrowserSession, onDidChangeSourceHandoff, notifySourceHandoffChanged } = require('./air_browser_sessions');
+const COLLISION_SECTION_MESSAGES = new Set([
+  'generateCollisionAssistance', 'reviewCollisionAssistanceAcceptance', 'applyCollisionAssistanceAcceptance',
+  'previewCollisionTransform', 'draftCollisionProperty', 'reviewCollisionQueryCondition', 'applyCollisionQueryCondition',
+  'reviewRuntimeController', 'reviewCollisionDestination', 'applyCollisionDestination', 'convertCollisionPivot', 'openCollisionSource'
+]);
+const RIGHT_ACTION_VIEW_KEY = 'ikemaker.air.rightBrowser.actionView';
+const ACTION_VIEWS = new Set(['list', 'grid', 'combined']);
+function hasRightActionOrganizer(role, data) {
+  return role === 'right' && Boolean(data.ownerDef) && !data.uiOwner;
+}
+
+const RENDER_SCOPED_MESSAGES = new Set([
+  ...COLLISION_SECTION_MESSAGES, 'ikemenBrowserShortcut', 'airBrowserRetargetState', 'airBrowserPersistedState',
+  'airInspectorBrowserReady', 'airInspectorShown', 'airInspectorReturn', 'airInspectorIntent',
+  'resumeConnectedAir', 'airPickerReady', 'pickConnectedAir', 'airPickerDraftStatus',
+  'documentUndo', 'documentRedo', 'companionBrowserViewport', 'floatWindow', 'closeBrowser', 'returnToMain', 'original', 'chooseBrowserOwner',
+  'alignmentMove', 'alignmentLayers', 'selection', 'browserState', 'rememberRightActionView', 'openReference', 'openCharacterContextReference',
+  'characterContextHandoff', 'inspectCollisions', 'openHitRegionSource', 'revokeCollisionAssistanceReview',
+  'invalidateCollisionQueryConditionReview', 'invalidateRuntimeControllerReview', 'revokeCollisionDestinationApply',
+  'mutation', 'spriteMutation', 'source', 'thumbs', 'animatedThumbs', 'spriteExplorerThumbs',
+  'pushCatalogSnapshot', 'pushCatalogChooseOwner', 'pushCatalogOpenConstants', 'pushCatalogEdit'
+]);
+const {
+  has: hasAirBrowserSession, onDidChangeSourceHandoff, notifySourceHandoffChanged,
+  browserById, browserForRole, browsersForAir, allBrowserRecords, canBindBrowser, bindBrowserSession, unbindBrowserSession
+} = require('./air_browser_sessions');
 const sourceHandoffs = new Map();
 const MAX_SOURCE_HANDOFFS = 64;
 let sourceReturnListenersInstalled = false;
 let sourceReturnStatus;
 let sourceCloseStatus;
+let reportedRestoreConflict = false;
 const sourceCloseInProgress = new Set();
 const fileKey = (filename) => { const key = path.resolve(filename); return process.platform === 'win32' ? key.toLowerCase() : key; };
 const json = (value) => JSON.stringify(value).replace(/[<>&]/g, (character) => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' })[character]);
@@ -79,11 +105,28 @@ function selectionStartLine(selection) {
   const line = selection?.start?.line ?? selection?.startLine?.line ?? selection?.anchor?.line ?? selection?.active?.line;
   return Number.isSafeInteger(line) && line >= 0 ? line : 0;
 }
+function connectedAirState(data) {
+  return data?.connectedAirBinding != null ? { connectedAirBinding: data.connectedAirBinding, ownerDefs: data.ownerDefs } : {};
+}
+function proveBrowserConnectedAir(airPath, options) {
+  if (options.connectedAirBinding == null) return null;
+  if (options.uiOwner) throw new Error('A UI AIR Browser cannot carry a character connected-AIR binding.');
+  return require('./air_viewer').proveConnectedAirBrowserBinding(airPath, options);
+}
+function sameBrowserConnectedAir(left, right) {
+  return JSON.stringify(connectedAirState(left)) === JSON.stringify(connectedAirState(right));
+}
 function rememberSourceHandoff(filename, record, selection) {
   if (!filename || !record?.data?.airPath) return null;
-  const key = fileKey(filename);
-  const previous = sourceHandoffs.get(key) || null;
-  const replacement = Object.freeze({ origin: fileKey(record.data.airPath), line: selectionStartLine(selection) });
+  const replacement = Object.freeze({ origin: fileKey(record.data.airPath), line: selectionStartLine(selection),
+    browserId: record.browserId || '', browserRole: record.browserRole || 'companion', bindingGeneration: record.bindingGeneration,
+    ownerDef: record.data.ownerDef || '', sffPath: record.data.sffPath || '', ...connectedAirState(record.data),
+    ...(fileKey(filename) === fileKey(record.data.airPath) ? { sourceFingerprint: record.data.sourceFingerprint } : {}),
+    ...(record.data.uiOwner ? { uiOwner: record.data.uiOwner, uiOwnerHash: record.data.uiOwnerHash } : {}) });
+  return installSourceHandoff(filename, replacement);
+}
+function installSourceHandoff(filename, replacement) {
+  const key = fileKey(filename), previous = sourceHandoffs.get(key) || null;
   sourceHandoffs.delete(key);
   sourceHandoffs.set(key, replacement);
   let evicted = null;
@@ -101,9 +144,10 @@ function rollbackSourceHandoff(provisional) {
   if (sourceHandoffs.get(provisional.key) !== provisional.replacement) return;
   sourceHandoffs.delete(provisional.key);
   if (provisional.previous) sourceHandoffs.set(provisional.key, provisional.previous);
-  if (provisional.evicted?.key && provisional.evicted.value && !sourceHandoffs.has(provisional.evicted.key)) sourceHandoffs.set(provisional.evicted.key, provisional.evicted.value);
+  const restoreEvicted = provisional.evicted?.key && provisional.evicted.value && !sourceHandoffs.has(provisional.evicted.key) && sourceHandoffs.size < MAX_SOURCE_HANDOFFS;
+  if (restoreEvicted) sourceHandoffs.set(provisional.evicted.key, provisional.evicted.value);
   notifySourceHandoffChanged(provisional.key, Boolean(provisional.previous));
-  if (provisional.evicted?.key && provisional.evicted.value) notifySourceHandoffChanged(provisional.evicted.key, true);
+  if (restoreEvicted) notifySourceHandoffChanged(provisional.evicted.key, true);
 }
 function forgetSourceHandoff(filename) {
   if (!filename) return false;
@@ -118,40 +162,63 @@ function forgetSourceHandoffs(record) {
   // before notifying source headers so no listener can briefly re-resolve the
   // still-registered panel as a live Return/Close destination.
   record.sourceHandoffsUnavailable = true;
-  for (const [source, candidate] of [...sourceHandoffs]) if (candidate?.origin === origin) {
+  notifyInvalidatedSourceHandoffs(origin, record.browserId || '');
+}
+function notifyInvalidatedSourceHandoffs(origin, browserId) {
+  for (const [source, candidate] of [...sourceHandoffs]) if (candidate?.origin === origin && candidate.browserId === browserId && !liveSourceHandoff(candidate)) {
     // Retain this bounded exact source -> AIR identity as a tombstone until
     // the routed source closes. This keeps a safe reopen route visible after
     // the browser itself is closed or invalidated.
-    notifySourceHandoffChanged(source, false);
+    notifySourceHandoffChanged(source, Boolean(browserId && source === origin && browsersForAir(origin).some(record =>
+      record.browserId !== browserId && !record.disposed && !record.unavailable && record.airSourceAvailable !== false)));
   }
   void updateSourceReturnContext();
 }
+function liveSourceHandoff(route) {
+  if (!route || route.sourceOrigin === 'viewer') return null;
+  const record = route.browserId ? browserById(route.browserId) : browserForRole(route.origin, 'companion');
+  if (!record || record.disposed || record.unavailable || record.airSourceAvailable === false || record.sourceHandoffsUnavailable === true) return null;
+  if (route.browserId && (record.bindingGeneration !== route.bindingGeneration || fileKey(record.data.airPath) !== route.origin)) return null;
+  return record;
+}
+function defaultBrowserForAir(filename) {
+  return browsersForAir(filename).find(record => !record.disposed && !record.unavailable && record.airSourceAvailable !== false) || null;
+}
 function sourceHandoffRecord(uri) {
   const filename = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || vscode.window?.activeTextEditor?.document?.fileName || '';
-  const origin = filename ? sourceHandoffs.get(fileKey(filename))?.origin : '';
-  const record = origin ? sessions.get(origin) : null;
-  if (!record || record.airSourceAvailable === false || record.sourceHandoffsUnavailable === true) return null;
-  return record;
+  return filename ? liveSourceHandoff(sourceHandoffs.get(fileKey(filename))) : null;
 }
 function sourceHandoffDetails(uri) {
   const filename = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || vscode.window?.activeTextEditor?.document?.fileName || '';
   const route = filename ? sourceHandoffs.get(fileKey(filename)) : null;
-  const record = route ? sessions.get(route.origin) : null;
   if (!route) return null;
-  const available = Boolean(record && record.airSourceAvailable !== false && record.sourceHandoffsUnavailable !== true);
-  return Object.freeze({ record: available ? record : null, line: route.line, origin: route.origin, available });
+  if (route.sourceOrigin === 'viewer') return Object.freeze({ sourceOrigin: 'viewer', line: route.line, available: Boolean(route.token) });
+  const record = liveSourceHandoff(route);
+  return Object.freeze({ record, line: route.line, origin: route.origin, available: Boolean(record),
+    ...(route.browserId ? { browserId: route.browserId, browserRole: route.browserRole, bindingGeneration: route.bindingGeneration,
+      ownerDef: route.ownerDef, sffPath: route.sffPath, ...connectedAirState(route),
+      ...(route.uiOwner ? { uiOwner: route.uiOwner, uiOwnerHash: route.uiOwnerHash } : {}) } : {}) });
 }
 function updateSourceReturnContext(editor = vscode.window?.activeTextEditor) {
-  const available = Boolean(sourceHandoffRecord(editor?.document?.uri || editor?.document?.fileName || ''));
+  const details = sourceHandoffDetails(editor?.document?.uri || editor?.document?.fileName || '');
+  const viewer = details?.sourceOrigin === 'viewer', available = details?.available === true;
   if (sourceReturnStatus) {
+    sourceReturnStatus.text = viewer ? '$(arrow-left) AIR Viewer' : '$(arrow-left) AIR Browser';
+    sourceReturnStatus.tooltip = viewer ? 'Return to the exact AIR Viewer that opened this source' : 'Return to the exact AIR Actions Browser that opened this source';
+    sourceReturnStatus.command = viewer ? 'air.focusSourceViewer' : 'air.focusActionsBrowser';
+    sourceReturnStatus.accessibilityInformation = { label: viewer ? 'Return to AIR Viewer' : 'Return to AIR Actions Browser' };
     if (available) sourceReturnStatus.show();
     else sourceReturnStatus.hide();
   }
   if (sourceCloseStatus) {
-    if (available) sourceCloseStatus.show();
+    if (available && !viewer) sourceCloseStatus.show();
     else sourceCloseStatus.hide();
   }
-  return vscode.commands?.executeCommand ? vscode.commands.executeCommand('setContext', 'ikemen.airSourceReturnAvailable', available) : Promise.resolve();
+  if (!vscode.commands?.executeCommand) return Promise.resolve();
+  return Promise.all([
+    vscode.commands.executeCommand('setContext', 'ikemen.airViewerSourceReturnAvailable', available && viewer),
+    vscode.commands.executeCommand('setContext', 'ikemen.airSourceReturnAvailable', available && !viewer)
+  ]);
 }
 function installSourceReturnStatus(context) {
   if (sourceReturnStatus || typeof vscode.window?.createStatusBarItem !== 'function') return;
@@ -184,6 +251,42 @@ function ensureSourceReturnListeners() {
     void updateSourceReturnContext();
   });
 }
+async function withViewerSourceHandoff(document, selection, token, openSource) {
+  const filename = document?.fileName;
+  if (!filename) return openSource();
+  const exactToken = token?.sourcePath && fileKey(token.sourcePath) === fileKey(filename) ? token : undefined;
+  const marker = Object.freeze({ sourceOrigin: 'viewer', line: selectionStartLine(selection), token: exactToken });
+  const handoff = installSourceHandoff(filename, marker);
+  ensureSourceReturnListeners();
+  let confirmed = false;
+  try {
+    const editor = await openSource();
+    const opened = editor?.document;
+    confirmed = Boolean(opened?.fileName && fileKey(opened.fileName) === handoff.key &&
+      (!document.uri || ['scheme', 'authority', 'query', 'fragment'].every(key => opened.uri?.[key] === document.uri[key])) &&
+      (!document.uri?.fsPath || opened.uri?.fsPath && fileKey(opened.uri.fsPath) === fileKey(document.uri.fsPath)));
+    if (confirmed) await updateSourceReturnContext(vscode.window?.activeTextEditor || editor);
+    return confirmed ? editor : false;
+  } finally {
+    if (!confirmed) {
+      rollbackSourceHandoff(handoff);
+      await updateSourceReturnContext();
+    }
+  }
+}
+async function focusSourceViewer(uri, services = {}) {
+  const filename = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || vscode.window?.activeTextEditor?.document?.fileName || '';
+  if (!filename) return false;
+  const key = fileKey(filename), route = sourceHandoffs.get(key);
+  if (route?.sourceOrigin !== 'viewer' || !route.token) return false;
+  const result = await require('./air_source_return').openPreparedAirSourceReturn(route.token, filename, {
+    getDocuments: () => vscode.workspace.textDocuments,
+    inform: message => vscode.window.showInformationMessage?.(message),
+    open: (airPath, options) => require('./air_viewer').openAirPreview(vscode.Uri.file(airPath), options),
+    ...services
+  }, () => sourceHandoffs.get(key) === route);
+  return result.opened;
+}
 async function restoreBrowserToMain(record, services = {}) {
   const commands = services.commands || vscode.commands;
   if (!record?.panel) throw new Error('The AIR browser is no longer available, so no source editor was opened.');
@@ -197,15 +300,42 @@ async function restoreBrowserToMain(record, services = {}) {
     // globally reported tab groups for same-window proof.
     return false;
   }
+  const { panel, data, archive } = record;
+  const ownerStamp = services.explicitReturn && services.cardFocus ? returnCardBindingStamp(data) : null;
+  const moveState = services.captureCurrentState ? await captureBrowserMoveState(record, services) : null;
+  if (record.disposed) return false;
   try { await commands.executeCommand('workbench.action.disableWindowAlwaysOnTop'); } catch (_) {}
   try {
-    await commands.executeCommand('workbench.action.restoreEditorsToMainWindow');
+    const {focusBrowser,focusedBrowser}=require('./companion_browser_lifecycle');
+    const valid=()=>!record.disposed && record.panel===panel && record.floating && record.data===data;
+    if (!await focusBrowser(vscode,panel,VIEW_TYPE,valid) || !valid() || !focusedBrowser(vscode,panel,VIEW_TYPE))
+      throw new Error('The AIR Browser could not be focused. No editor was moved.');
+    await record.minimumWidth?.beforeReturn?.();
+    if (!valid() || !focusedBrowser(vscode,panel,VIEW_TYPE)) throw new Error('The AIR Browser lost focus before returning.');
+    if (await commands.executeCommand('workbench.action.restoreEditorsToMainWindow')===false) {
+      record.minimumWidth?.resumeFloating?.();
+      return false;
+    }
   } catch (error) {
+    record.minimumWidth?.resumeFloating?.();
     throw new Error(`The AIR browser could not return to the main window, so no source editor was opened. ${error.message || error}`);
   }
   record.floating = false;require('./viewer_browser_state').refreshBrowser('air',record);
   record.minimumWidth?.endFloating?.();
-  await record.panel.webview?.postMessage?.({ type: 'windowMoved', floating: false });
+  const rehydration = moveState ? rehydrateMovedBrowser(record, moveState) : null;
+  const replacementToken = record.browserRenderToken;
+  const captured = moveState?.state;
+  const clickedCard = captured && services.cardFocus && retainedBrowserCardFocus(data, { ...captured, browserCardFocus: services.cardFocus });
+  const sameCard = moveState?.liveCapture && clickedCard && (!captured.browserFocusId || captured.browserFocusId === 'windowMode') &&
+    JSON.stringify(clickedCard) === JSON.stringify(captured.browserCardFocus);
+  const archiveCheck = ownerStamp !== null && sameCard && returnCardArchiveCurrent(data, archive, clickedCard);
+  const ready = rehydration ? await rehydration : false;
+  const recoverReturnedCard = ready === true && await archiveCheck && !record.disposed && !record.floating &&
+    record.panel === panel && record.data === data && record.archive === archive && browserById(record.browserId) === record && record.airSourceAvailable !== false &&
+    record.bindingGeneration === moveState.bindingGeneration && replacementToken !== moveState.browserRenderToken &&
+    record.browserRenderToken === replacementToken && record.browserState?.primaryView === captured.primaryView &&
+    returnCardBindingStamp(data) === ownerStamp;
+  await postBrowserRender(record, { type: 'windowMoved', floating: false, ...(recoverReturnedCard ? { recoverReturnedCard: true } : {}) });
   record.panel.reveal?.(record.panel.viewColumn, false);
   return true;
 }
@@ -227,7 +357,7 @@ async function keepSourceFocused(window, document, editor, services = {}) {
   if(window!==vscode.window&&services.forceSourceRefocus!==true)return editor;
   try {
     const focused = await window.showTextDocument(document, { viewColumn: editor?.viewColumn, preview: false, preserveFocus: false });
-    return focused?.document && fileKey(focused.document.fileName || '') === fileKey(document.fileName) ? focused : editor;
+    return isExactSourceEditor(focused, document) ? focused : editor;
   } catch (_) { return editor; }
 }
 async function reportSourceFallback(message, services = {}) {
@@ -253,9 +383,14 @@ function sourceDestinationColumn(record, document, services = {}) {
   if (browserColumn !== 2) return 2;
   throw new Error('No editor column is available beside the AIR Actions Browser. Move or close another group and try again.');
 }
-function tabInputFilename(tab) {
-  const input = tab?.input || {};
-  return (input.uri || input.modified || input.original)?.fsPath || '';
+function sameNativeSourceUri(left, right) {
+  return Boolean(left?.fsPath && right?.fsPath && fileKey(left.fsPath) === fileKey(right.fsPath) &&
+    ['scheme', 'authority', 'query', 'fragment'].every(key => left[key] === right[key]));
+}
+function isExactSourceEditor(editor, document) {
+  const opened = editor?.document;
+  return Boolean(opened?.fileName && !opened.isClosed && fileKey(opened.fileName) === fileKey(document.fileName) &&
+    (!document.uri || sameNativeSourceUri(opened.uri, document.uri)));
 }
 function exactPanelPlacement(panel, window, viewType) {
   const groups = window?.tabGroups?.all;
@@ -264,14 +399,30 @@ function exactPanelPlacement(panel, window, viewType) {
   const candidates = [];
   for (const group of groups) {
     if (!Number.isInteger(group?.viewColumn) || group.viewColumn !== panel?.viewColumn) continue;
-    for (const tab of group.tabs || []) if (tab?.input?.viewType === viewType && (!title || String(tab.label || '') === title)) candidates.push({ group, tab });
+    for (const tab of group.tabs || []) if (String(tab?.input?.viewType || '').replace(/^mainThreadWebview-/, '') === viewType && (!title || String(tab.label || '') === title)) candidates.push({ group, tab });
   }
   return candidates.length === 1 ? candidates[0] : null;
+}
+async function focusOwningAirViewer(origin) {
+  const { panel, current } = origin, window = vscode.window;
+  const placement = () => current() && exactPanelPlacement(panel, window, 'ikemenAirWorkspace');
+  const canCreateBeside = () => {
+    const target = placement();
+    return Boolean(target && panel.active && panel.visible !== false &&
+      window.tabGroups.activeTabGroup === target.group && target.group.activeTab === target.tab);
+  };
+  const owner = placement();
+  if (!owner) throw new Error('Open the owning AIR Viewer in an editor group before opening its Right Browser.');
+  if (!canCreateBeside()) panel.reveal(owner.group.viewColumn, false);
+  const deadline = Date.now() + 750;
+  while (!canCreateBeside() && current() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+  if (!canCreateBeside()) throw new Error('The owning AIR Viewer could not be focused in its editor group. Its Right Browser was not opened.');
+  return canCreateBeside;
 }
 async function openPushCatalogSource(record, filename, line, evidence, services = {}) {
   const workspace = services.workspace || vscode.workspace, window = services.window || vscode.window;
   const selectionType = services.Selection || vscode.Selection;
-  const liveRecord = services.liveRecord || (airPath => sessions.get(fileKey(airPath)));
+  const liveRecord = services.liveRecord || (airPath => record.browserId ? browserById(record.browserId) : browserForRole(airPath, 'companion'));
   const current = () => !record.disposed && record.airSourceAvailable !== false && liveRecord(record.data.airPath) === record && services.current() && evidence.assigned();
   const sameText = document => document && !document.isClosed && fileKey(document.fileName) === fileKey(filename)
     && document.getText().replace(/^\uFEFF/, '') === evidence.text && (evidence.revision === null || document.version === evidence.revision);
@@ -299,48 +450,61 @@ async function openPushCatalogSource(record, filename, line, evidence, services 
     throw error;
   }
 }
-function exactSourcePlacement(document, window) {
-  const groups = window?.tabGroups?.all;
-  if (!Array.isArray(groups)) return undefined;
-  const wanted = fileKey(document?.fileName || '');
+function exactSourcePlacement(document, groups, column) {
+  const TextTab = vscode.TabInputText;
+  if (typeof TextTab !== 'function') return null;
+  const wanted = fileKey(document.fileName);
   const candidates = [];
-  for (const group of groups) for (const tab of group.tabs || []) {
-    const filename = tabInputFilename(tab);
-    if (filename && fileKey(filename) === wanted) candidates.push({ group, tab });
+  for (const group of groups) {
+    if (column !== undefined && group.viewColumn !== column) continue;
+    for (const tab of group.tabs || []) {
+      if (!(tab.input instanceof TextTab)) continue;
+      const uri = tab.input.uri;
+      if (document.uri ? sameNativeSourceUri(uri, document.uri) : uri?.fsPath && fileKey(uri.fsPath) === wanted) candidates.push({ group, tab });
+    }
   }
   return candidates.length === 1 ? candidates[0] : null;
 }
-function airSourceTopology(record, document, companionPanel, window) {
-  if (!Array.isArray(window?.tabGroups?.all)) return Object.freeze({ supported: false, safe: false, reason: 'VS Code did not expose its live tab-group topology.' });
+function airSourceTopology(record, document, companionPanel, window, sourceEditor) {
+  const groups = window?.tabGroups?.all;
+  if (!Array.isArray(groups)) return Object.freeze({ supported: false, safe: false, reason: 'VS Code did not expose its live tab-group topology.' });
   const browser = exactPanelPlacement(record?.panel, window, VIEW_TYPE);
-  const source = document ? exactSourcePlacement(document, window) : undefined;
   const companion = companionPanel ? exactPanelPlacement(companionPanel, window, 'ikemenTextCompanion') : undefined;
   if (!browser) return Object.freeze({ supported: true, safe: false, reason: 'The exact AIR Actions Browser tab is not visible in the live window topology.' });
   if (!companionPanel && (record?.panel?.visible !== true || browser.group.activeTab !== browser.tab)) return Object.freeze({ supported: true, safe: false, reason: 'The exact AIR Actions Browser is not the visible tab in its editor group.' });
-  if (document && !source) return Object.freeze({ supported: true, safe: false, reason: 'The exact AIR source tab is not visible in the live window topology.' });
-  if (document && source.group === browser.group) return Object.freeze({ supported: true, safe: false, reason: 'The AIR source would replace the browser in the same editor group.' });
+  const column = sourceEditor?.viewColumn;
+  if (document && sourceEditor !== undefined && (!isExactSourceEditor(sourceEditor, document) || !Number.isInteger(column) || column < 1)) {
+    return Object.freeze({ supported: true, safe: false, reason: 'VS Code did not confirm the exact AIR source editor and its group.' });
+  }
+  const source = document ? exactSourcePlacement(document, groups, column) : undefined;
+  if (document && (source?.group === browser.group || !source && exactSourcePlacement(document, groups)?.group === browser.group)) {
+    return Object.freeze({ supported: true, safe: false, reason: 'The AIR source would replace the browser in the same editor group.' });
+  }
+  if (document && !source) return Object.freeze({ supported: true, safe: false, reason: 'The exact AIR source tab is not visible in its returned editor group.' });
   if (document && source.group.activeTab !== source.tab) return Object.freeze({ supported: true, safe: false, reason: 'The exact AIR source is not the visible tab in its editor group.' });
   if (companionPanel && !companion) return Object.freeze({ supported: true, safe: false, reason: 'The required Code Navigation return strip is not visible in the live window topology.' });
   if (companionPanel && companion.group === source.group) return Object.freeze({ supported: true, safe: false, reason: 'The required return strip was placed in the source editor group instead of beside it.' });
   if (companionPanel && (companionPanel.visible !== true || companion.group.activeTab !== companion.tab)) return Object.freeze({ supported: true, safe: false, reason: 'The Return to AIR Browser strip exists but is not the visible tab in its editor group.' });
   return Object.freeze({ supported: true, safe: true, browserColumn: browser.group.viewColumn, sourceColumn: source?.group.viewColumn, companionColumn: companion?.group.viewColumn });
 }
-function checkedAirSourceTopology(record, document, companionPanel, window, services = {}) {
+function checkedAirSourceTopology(record, document, companionPanel, window, sourceEditor, services = {}) {
   const result = typeof services.verifyAirSourceTopology === 'function'
-    ? services.verifyAirSourceTopology({ record, document, companionPanel, window })
-    : airSourceTopology(record, document, companionPanel, window);
+    ? services.verifyAirSourceTopology({ record, document, companionPanel, window, sourceEditor })
+    : airSourceTopology(record, document, companionPanel, window, sourceEditor);
   if (result === true) return Object.freeze({ supported: true, safe: true });
   if (result?.safe === true) return result;
   // Unit/service adapters may supply a deliberately minimal window facade.
   // The live route always uses the real vscode.window and must fail closed if
   // that host cannot expose tab groups.
   if (result?.supported === false && (services.allowUnobservableTopologyForTest === true || window !== vscode.window)) return result;
-  throw new Error(`${result?.reason || 'VS Code could not prove a safe AIR browser/source layout.'} No source editor was left in front; the AIR Actions Browser was restored.`);
+  throw new Error(result?.reason || 'VS Code could not prove a safe AIR browser/source layout.');
 }
 async function showSourceBeside(record, document, options = {}, services = {}) {
+  services.assertCurrent?.();
   await restoreBrowserToMain(record, services);
   const window = services.window || vscode.window, viewColumn = sourceDestinationColumn(record, document, services);
   await waitForBrowserReveal(record, window, services);
+  services.assertCurrent?.();
   // Before opening source we only need to prove that the exact retained
   // browser tab still exists. Requiring it to already be the active tab races
   // VS Code's asynchronous reveal and made the pencil buttons fail randomly.
@@ -351,6 +515,9 @@ async function showSourceBeside(record, document, options = {}, services = {}) {
   // visible way back to its AIR browser. Roll the provisional route back if the
   // handoff cannot be confirmed.
   const provisionalHandoff = rememberSourceHandoff(document.fileName, record, options.selection);
+  const route = provisionalHandoff?.replacement;
+  const handoffIsCurrent = () => !route?.browserId ||
+    sourceHandoffs.get(provisionalHandoff.key) === route && liveSourceHandoff(route) === record;
   ensureSourceReturnListeners();
   let editor;
   try {
@@ -359,7 +526,7 @@ async function showSourceBeside(record, document, options = {}, services = {}) {
     rollbackSourceHandoff(provisionalHandoff);
     throw error;
   }
-  if (!editor?.document || fileKey(editor.document.fileName || '') !== fileKey(document.fileName)) {
+  if (!isExactSourceEditor(editor, document)) {
     rollbackSourceHandoff(provisionalHandoff);
     record?.panel?.reveal?.(record.panel.viewColumn, false);
     await updateSourceReturnContext(editor);
@@ -369,15 +536,23 @@ async function showSourceBeside(record, document, options = {}, services = {}) {
   // editor exists. Every later layout/header check is allowed to degrade, but
   // none may strand this source without a visible and keyboard return path.
   await updateSourceReturnContext(editor);
+  if (!handoffIsCurrent()) {
+    rollbackSourceHandoff(provisionalHandoff);
+    await updateSourceReturnContext(window.activeTextEditor || editor);
+    throw new Error('The AIR Browser binding changed while its source was opening. Reopen source from the current Browser.');
+  }
   if (!Number.isInteger(editor?.viewColumn) || editor.viewColumn < 1 || editor.viewColumn === record?.panel?.viewColumn) {
     throw new Error('VS Code did not confirm a separate editor group for the AIR source. Its exact Return to AIR Browser route remains available; move the browser or source to another group before continuing.');
   }
-  try { checkedAirSourceTopology(record, document, null, window, services); }
+  try { checkedAirSourceTopology(record, document, null, window, editor, services); }
   catch (error) {
     const focused=await keepSourceFocused(window,document,editor,services);
     await reportSourceFallback(`${error.message} The source stayed open with its exact AIR return controls.`,services);
     return focused;
   }
+  // A retained Browser uses the native source return controls. The default
+  // text-header resume rebuilds the workbench layout without a scoped origin.
+  if (provisionalHandoff?.replacement.browserId && typeof services.attachTextHeader !== 'function') return editor;
   const commands = services.commands || vscode.commands;
   const ownerDef = record?.referenceContext?.defPath || record?.data?.ownerDef || '';
   const characterRoot = characterFolder(ownerDef || record?.data?.airPath || '') || path.dirname(path.resolve(ownerDef || record?.data?.airPath || document.fileName));
@@ -395,6 +570,10 @@ async function showSourceBeside(record, document, options = {}, services = {}) {
       files: [exactSource]
     }
   };
+  if (provisionalHandoff?.replacement.browserId) {
+    const { origin, browserId, bindingGeneration } = provisionalHandoff.replacement;
+    headerOptions.airBrowserOrigin = { origin, browserId, bindingGeneration };
+  }
   let header;
   try {
     header = typeof services.attachTextHeader === 'function'
@@ -415,7 +594,7 @@ async function showSourceBeside(record, document, options = {}, services = {}) {
     await reportSourceFallback('The Code Navigation header did not confirm its visible Return control. The source stayed open with its editor title, status bar, CodeLens and Escape return controls.',services);
     return focused;
   }
-  try { checkedAirSourceTopology(record, document, attachment.panel, window, services); }
+  try { checkedAirSourceTopology(record, document, attachment.panel, window, editor, services); }
   catch (error) {
     const focused=await keepSourceFocused(window,document,editor,services);
     await reportSourceFallback(`${error.message} The source stayed open with its exact fallback AIR return controls.`,services);
@@ -517,20 +696,7 @@ function publicAssistanceAcceptanceReview(plan) {
   return deepFreeze(review);
 }
 
-function authoredActionLabels(text) {
-  const labels = new Map(), lines = String(text || '').split(/\r?\n/); let pending = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    const raw = lines[index], semicolon = raw.indexOf(';'), visible = (semicolon >= 0 ? raw.slice(0, semicolon) : raw).trim(), heading = /^\[\s*begin\s+action\s+-?\d+\s*\]$/i.test(visible);
-    if (heading) {
-      const inline = semicolon >= 0 ? raw.slice(semicolon + 1).trim() : '', candidate = inline || pending[pending.length - 1] || '';
-      if (candidate && /[\p{L}\p{N}]/u.test(candidate)) labels.set(index + 1, candidate.slice(0, 160));
-      pending = []; continue;
-    }
-    if (/^\s*;/.test(raw)) { const candidate = raw.replace(/^\s*;+\s*/, '').trim(); if (candidate && /[\p{L}\p{N}]/u.test(candidate)) pending = [...pending.slice(-3), candidate.slice(0, 160)]; continue; }
-    if (visible) pending = [];
-  }
-  return labels;
-}
+const { authoredActionLabels } = require('./air_authored_action_labels');
 
 function buildModel(airPath, text, sffPath = '', references = null, initial = {}) {
   const initialView = ['actions', 'sprites', 'layers', 'collisions', 'references', 'pushboxes', 'inspector'].includes(initial.view) ? initial.view : 'actions';
@@ -539,7 +705,7 @@ function buildModel(airPath, text, sffPath = '', references = null, initial = {}
   const initialAlignment = continuation && continuation.sourceFingerprint === fingerprint && Array.isArray(continuation.alignment) && continuation.alignment.length <= 32 && Array.isArray(continuation.states) && continuation.states.length <= 64
     ? { sourceFingerprint: fingerprint, alignment: continuation.alignment.map(descriptor), onion: { before: Math.max(0, Math.min(4, Number(continuation.onion?.before) || 0)), after: Math.max(0, Math.min(4, Number(continuation.onion?.after) || 0)) }, states: continuation.states.map(item => ({ key: String(item?.key || ''), visible: item?.visible === true, selected: item?.selected === true })), primaryKey: typeof continuation.primaryKey === 'string' ? continuation.primaryKey : null }
     : null;
-  return { airPath, sffPath, constantsPath: initial.constantsPath ? path.resolve(initial.constantsPath) : '', ownerDef: initial.ownerDef ? path.resolve(initial.ownerDef) : '', sourceFingerprint: fingerprint, references: references || { available: false, reason: 'References have not been indexed.', items: [], occurrences: [], issues: [] }, characterCollisionContext: initial.characterCollisionContext || { available: false, status: 'unavailable', reason: 'Character collision context has not been indexed.', cards: [], omissions: { constants: 0, def: 0 }, localOmitted: 0 }, initialAction: Number.isInteger(initial.action) ? initial.action : null, initialElementIndex: Number.isSafeInteger(initial.elementIndex) && initial.elementIndex >= 0 ? initial.elementIndex : 0, initialCollisionGroup: initial.collisionGroup === 'clsn2' ? 'clsn2' : 'clsn1', initialCollisionRecord: Number.isSafeInteger(initial.collisionRecord) && initial.collisionRecord >= 0 ? initial.collisionRecord : 0, initialCollisionSlot: Number.isSafeInteger(initial.collisionSlot) && initial.collisionSlot >= 0 ? initial.collisionSlot : 0, initialCollisionMode: ['inspect', 'transform', 'properties', 'assistance'].includes(initial.collisionMode) ? initial.collisionMode : 'inspect', initialTransform: cleanTransformState(initial.transformState), initialProperty: cleanPropertyState(initial.propertyState), initialAssistance: cleanAssistanceState(initial.assistanceState), initialAlignment, initialOccurrence: typeof initial.occurrenceId === 'string' ? initial.occurrenceId : '', initialReferenceScope: initial.referenceScope === 'all' ? 'all' : 'selected', initialReferenceView: initial.referenceView === 'collision' ? initial.referenceView : 'animations', initialView, forceInitialView: ['actions', 'collisions', 'references', 'pushboxes'].includes(initial.view), actions: parseAir(text).map((action, sourceOrder) => { const known = systemName(action.number), authoredName = authoredLabels.get(action.line) || '', namedBuckets = [...new Set([authoredName, known.name].filter(Boolean))]; return { number: action.number, line: action.line, sourceOrder, category: animationCategory(action.number), ...known, name: authoredName || known.name, authoredName, systemName: known.name || '', namedBuckets, frames: action.frames.map((frame) => ({ group: frame.group, index: frame.index, time: Number.isFinite(Number(frame.rawTime)) ? Number(frame.rawTime) : Number.isFinite(Number(frame.time)) ? Number(frame.time) : 1 })) }; }) };
+  return { airPath, sffPath, ...connectedAirState(initial), constantsPath: initial.constantsPath ? path.resolve(initial.constantsPath) : '', ownerDef: initial.ownerDef ? path.resolve(initial.ownerDef) : '', ownerLabel: initial.ownerDef ? path.basename(initial.ownerDef) : '', ...(initial.uiOwner ? { uiOwner: path.resolve(initial.uiOwner), uiOwnerHash: initial.uiOwnerHash || '', uiOwnerLabel: path.basename(initial.uiOwner) } : {}), sourceFingerprint: fingerprint, references: references || { available: false, reason: 'References have not been indexed.', items: [], occurrences: [], issues: [] }, characterCollisionContext: initial.characterCollisionContext || { available: false, status: 'unavailable', reason: 'Character collision context has not been indexed.', cards: [], omissions: { constants: 0, def: 0 }, localOmitted: 0 }, initialAction: Number.isInteger(initial.action) ? initial.action : null, initialElementIndex: Number.isSafeInteger(initial.elementIndex) && initial.elementIndex >= 0 ? initial.elementIndex : 0, initialCollisionGroup: initial.collisionGroup === 'clsn2' ? 'clsn2' : 'clsn1', initialCollisionRecord: Number.isSafeInteger(initial.collisionRecord) && initial.collisionRecord >= 0 ? initial.collisionRecord : 0, initialCollisionSlot: Number.isSafeInteger(initial.collisionSlot) && initial.collisionSlot >= 0 ? initial.collisionSlot : 0, initialCollisionMode: ['inspect', 'transform', 'properties', 'assistance'].includes(initial.collisionMode) ? initial.collisionMode : 'inspect', initialTransform: cleanTransformState(initial.transformState), initialProperty: cleanPropertyState(initial.propertyState), initialAssistance: cleanAssistanceState(initial.assistanceState), initialAlignment, initialOccurrence: typeof initial.occurrenceId === 'string' ? initial.occurrenceId : '', initialReferenceScope: initial.referenceScope === 'all' ? 'all' : 'selected', initialReferenceView: initial.referenceView === 'collision' ? initial.referenceView : 'animations', initialView, forceInitialView: ['actions', 'sprites', 'layers', 'collisions', 'references', 'pushboxes', 'inspector'].includes(initial.view), actions: parseAir(text).map((action, sourceOrder) => { const known = systemName(action.number), authoredName = authoredLabels.get(action.line) || '', namedBuckets = [...new Set([authoredName, known.name].filter(Boolean))]; return { number: action.number, line: action.line, sourceOrder, category: animationCategory(action.number), ...known, name: authoredName || known.name, authoredName, systemName: known.name || '', namedBuckets, frames: action.frames.map((frame) => ({ group: frame.group, index: frame.index, time: Number.isFinite(Number(frame.rawTime)) ? Number(frame.rawTime) : Number.isFinite(Number(frame.time)) ? Number(frame.time) : 1 })) }; }) };
 }
 
 function contextHash(text) { return crypto.createHash('sha256').update(String(text), 'utf8').digest('hex').toUpperCase(); }
@@ -574,9 +740,9 @@ function routeCharacterContextProjection(model, generation) {
 function buildCharacterCollisionContext(airPath, generation, ownerDef = '', services = {}) {
   const workspace = services.workspace || vscode.workspace, infer = services.inferCharacterFiles || inferCharacterFiles, runtimeFor = services.collisionRuntimeOptions || collisionRuntimeOptions, create = services.createAirCollisionCharacterContext || createAirCollisionCharacterContext;
   try {
-    const inferred = infer(airPath) || {}, defPath = ownerDef ? path.normalize(path.resolve(ownerDef)) : inferred.defPath ? path.normalize(path.resolve(inferred.defPath)) : '';
+    const inferred = ownerDef === null ? {} : infer(airPath) || {}, defPath = ownerDef ? path.normalize(path.resolve(ownerDef)) : inferred.defPath ? path.normalize(path.resolve(inferred.defPath)) : '';
     if (!defPath) return unavailableCharacterContext('Open this AIR through one exact character DEF to inspect character collision context.', generation);
-    const def = currentSourceSnapshot(defPath, workspace, services.fs || fs), assigned = exactAssignedConstants(defPath, def.text), fallback = inferred.constantsPath ? path.normalize(path.resolve(inferred.constantsPath)) : '';
+    const def = currentSourceSnapshot(defPath, workspace, services.fs || fs), assigned = exactAssignedConstants(defPath, def.text), fallback = inferred.defPath && fileKey(inferred.defPath) === fileKey(defPath) && inferred.constantsPath ? path.normalize(path.resolve(inferred.constantsPath)) : '';
     if (!assigned && !fallback) return unavailableCharacterContext('The owning DEF has no uniquely resolvable [Files] cns assignment.', generation);
     const constants = currentSourceSnapshot(assigned || fallback, workspace, services.fs || fs), runtime = runtimeFor(airPath) || {}, fingerprint = String(runtime.capabilityFingerprint || '').toUpperCase();
     if (!/^[A-F0-9]{64}$/.test(fingerprint)) return unavailableCharacterContext('The exact engine capability fingerprint is unavailable.', generation);
@@ -604,11 +770,16 @@ async function openCharacterContextRoute(record, tokenValue, services = {}) {
   if (!sealedRouted || fileKey(document.fileName) !== fileKey(authority.sourcePath) || document.getText && contextHash(document.getText()) !== sealedRouted.sourceHash || !validateCharacterContextRoute(authority, afterOpen, openedTransition)) throw new Error('The exact source or companion DEF/constants evidence changed while opening. Nothing stale was selected.');
   const start = document.positionAt(authority.start), end = document.positionAt(authority.end), selection = new Range(start, end), editor = await showSourceBeside(record, document, { selection }, { ...services, window }), finalBundle = build(record.data.airPath, generation, record.referenceContext?.defPath || record.data.ownerDef, services), rebound = openedTransition ? { ...authority, contextHash: afterOpen.projection.contextHash, sources: authority.sources.map(item => fileKey(item.filename) === fileKey(authority.sourcePath) ? { ...item, sourceOpen: true, sourceVersion: Object.values(afterOpen.projection.sources).find(source => fileKey(source.filename) === fileKey(authority.sourcePath)).sourceVersion } : item) } : authority;
   if (record.panel.visible === false || Number(record.characterContextGeneration || 0) !== generation || !validateCharacterContextRoute(rebound, finalBundle, false) || !editor?.document || fileKey(editor.document.fileName) !== fileKey(authority.sourcePath)) throw new Error('The character collision context changed during navigation. Nothing stale was selected.');
-  editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection); return editor;
+  editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection);
+  if (services.sourceOpened) {
+    const current = characterContextOccurrence(finalBundle.projection, rebound);
+    services.sourceOpened(finalBundle.authorities.get(current?.route));
+  }
+  return editor;
 }
 
 function referenceContext(airPath, airText, generation, ownerDef = '') {
-  const inferred = ownerDef ? { defPath: path.resolve(ownerDef) } : inferCharacterFiles(airPath), unavailable = reason => ({ defPath: inferred?.defPath || '', defText: '', defDirty: true, airPath, airText, assignedSources: [], sources: [], inventoryComplete: false, generation, reason });
+  const inferred = ownerDef === null ? null : ownerDef ? { defPath: path.resolve(ownerDef) } : inferCharacterFiles(airPath), unavailable = reason => ({ defPath: inferred?.defPath || '', defText: '', defDirty: true, airPath, airText, assignedSources: [], sources: [], inventoryComplete: false, generation, reason });
   if (!inferred?.defPath) return unavailable('Open this AIR through an exact character DEF to inspect References.');
   try {
     const defPath = path.resolve(inferred.defPath), defDocument = vscode.workspace.textDocuments.find(item => !item.isClosed && fileKey(item.fileName) === fileKey(defPath));
@@ -649,6 +820,7 @@ async function openReferenceRoute(record, route, services = {}) {
   const finalContext = contextBuilder(record.data.airPath, afterAirText, afterGeneration, record.referenceContext?.defPath), finalValidated = collisionRoute ? validateCollisionSourceAuthority(authority, finalContext) : validateAirActionUsageAuthority(authority, finalContext), finalSource = finalContext.sources?.find(item => fileKey(item.filename) === fileKey(validated.sourcePath));
   if (afterGeneration !== capturedGeneration || afterAirText !== currentAirText || !finalValidated || !editor?.document || fileKey(editor.document.fileName) !== fileKey(validated.sourcePath) || editor.document.getText() !== finalSource?.text) throw new Error('The source, capability, or AIR snapshot changed during navigation. Nothing stale was selected.');
   if (collisionRoute) { editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection); }
+  services.sourceOpened?.(finalValidated);
   return editor;
 }
 
@@ -708,7 +880,9 @@ function currentAirSourceSnapshot(record, services = {}) {
 }
 
 async function buildCollisionInspection(record, request = {}, services = {}) {
-  const workspace = services.workspace || vscode.workspace, document = await currentAirDocument(record, workspace), runtimeOptions = (services.collisionRuntimeOptions || collisionRuntimeOptions)(record.data.airPath) || {};
+  const workspace = services.workspace || vscode.workspace, document = await currentAirDocument(record, workspace);
+  if (typeof request.isCurrent === 'function' && !request.isCurrent()) return { stale: true };
+  const runtimeOptions = (services.collisionRuntimeOptions || collisionRuntimeOptions)(record.data.airPath) || {};
   const action = Number(request.action), elementIndex = Number(request.elementIndex ?? 0), groupKey = request.groupKey === 'clsn2' ? 'clsn2' : 'clsn1', slot = Number.isSafeInteger(Number(request.slot)) && Number(request.slot) >= 0 ? Number(request.slot) : 0, advance = request.advance !== false, issueRoutes = request.issueRoutes !== false;
   if (!Number.isSafeInteger(action) || !Number.isSafeInteger(elementIndex) || elementIndex < 0) throw new Error('Choose an exact AIR Action and element before inspecting collisions.');
   if (advance) { record.collisionGeneration = Number(record.collisionGeneration || 0) + 1; record.collisionAuthorities = new Map(); record.consumedCollisionRoutes = new Set(); record.hitRegionAuthorities = new Map(); record.consumedHitRegionRoutes = new Set(); }
@@ -733,13 +907,39 @@ function queueCollisionInspection(record, message, post, services = {}) {
   revokeCollisionDestinationApply(record);
   const request = Number(message.request), epoch = Number(record.collisionEpoch || 0) + 1; record.collisionEpoch = epoch; record.latestCollisionRequest = request;
   record.collisionQueue = (record.collisionQueue || Promise.resolve()).catch(() => undefined).then(async () => {
-    const current = () => record.collisionEpoch === epoch && record.panel.active && record.airSourceAvailable !== false;
+    // The renderer can be visible before VS Code reports it active after a focus or window move.
+    // Only this read-only projection uses visibility. Opening its routes still requires an active panel.
+    const current = () => record.collisionEpoch === epoch && record.panel.visible !== false &&
+      record.airSourceAvailable !== false && (services.isCurrent?.() ?? true);
     if (!current()) return false;
     const result = await buildCollisionInspection(record, { action: Number(message.action), elementIndex: Number(message.elementIndex), groupKey: message.groupKey, slot: Number(message.slot), advance: true, isCurrent: current }, services);
     if (!current() || result.stale) return false;
     await post({ type: 'collisionInspection', request, ...result }); return true;
   });
   return record.collisionQueue;
+}
+
+function requestVisibleCollisionInspection(record, message, post, isCurrent) {
+  const job = { waiting: false, running: false, async resume() {
+    const current = () => record.latestInspectionJob === job && isCurrent();
+    if (job.running || !current()) return;
+    job.waiting = record.panel.visible === false;
+    if (job.waiting) return;
+    job.running = true;
+    try {
+      const completed = await queueCollisionInspection(record, message, post, { isCurrent: current });
+      if (completed || !current()) return;
+      job.waiting = record.panel.visible === false;
+      if (!job.waiting) await post({ type: 'collisionInspection', request: Number(message.request), stale: true });
+    } catch (error) {
+      if (current()) await post({ type: 'collisionInspection', request: Number(message.request), stale: true, reason: error.message });
+    } finally {
+      job.running = false;
+      if (record.latestInspectionJob === job && !job.waiting) record.latestInspectionJob = null;
+    }
+  } };
+  record.latestInspectionJob = job;
+  return job.resume();
 }
 async function buildCollisionAssistance(record, request = {}, services = {}) {
   const { snapshot } = currentAirSourceSnapshot(record, services), runtimeOptions = (services.collisionRuntimeOptions || collisionRuntimeOptions)(record.data.airPath) || {}, state = cleanAssistanceState(request.assistanceState, { includeBoxLocks: true });
@@ -1270,6 +1470,15 @@ async function buildCollisionDestinationReview(record, message = {}, services = 
 function revokeCollisionDestinationApply(record) { if (record) record.destinationApplyAuthority = null; }
 function invalidateRuntimeControllerReview(record) { if (!record) return; record.runtimeControllerEpoch = Number(record.runtimeControllerEpoch || 0) + 1; record.destinationEpoch = Number(record.destinationEpoch || 0) + 1; revokeCollisionDestinationApply(record); }
 function invalidateCollisionDestinationContext(record, collisionChanged = false) { if (!record) return; if (collisionChanged) record.collisionEpoch = Number(record.collisionEpoch || 0) + 1; record.assistanceEpoch = Number(record.assistanceEpoch || 0) + 1; revokeCollisionAssistanceReview(record); record.propertyEpoch = Number(record.propertyEpoch || 0) + 1; record.runtimeControllerEpoch = Number(record.runtimeControllerEpoch || 0) + 1; record.destinationEpoch = Number(record.destinationEpoch || 0) + 1; record.queryConditionEpoch = Number(record.queryConditionEpoch || 0) + 1; revokeCollisionDestinationApply(record); }
+function clearCollisionEvidence(record) {
+  record.latestInspectionJob = null;
+  record.collisionContext = null;
+  record.collisionGeneration = Number(record.collisionGeneration || 0) + 1;
+  record.collisionAuthorities.clear();
+  record.hitRegionAuthorities.clear();
+  record.consumedCollisionRoutes.clear();
+  record.consumedHitRegionRoutes.clear();
+}
 function browserCollisionBinding(state = {}) { return { primaryView: state.primaryView, action: state.action, elementIndex: state.elementIndex, collisionGroup: state.collisionGroup, collisionSlot: state.collisionSlot, collisionMode: state.collisionMode, transformState: cleanTransformState(state.transformState), propertyState: state.propertyState || null, assistanceState: cleanAssistanceState(state.assistanceState) }; }
 function queueCollisionDestinationReview(record, message, post, services = {}) {
   revokeCollisionDestinationApply(record); if (!Number.isSafeInteger(message?.request) || message.request < 0) return Promise.resolve(false); const request = message.request, epoch = Number(record.destinationEpoch || 0) + 1, collisionEpoch = Number(record.collisionEpoch || 0), propertyEpoch = Number(record.propertyEpoch || 0); record.destinationEpoch = epoch;
@@ -1376,7 +1585,9 @@ async function openCollisionSourceRoute(record, route, services = {}) {
   const start = authority.sourceRange.start, end = authority.sourceRange.end, selection = new Range(start.line, start.character, end.line, end.character), editor = await showSourceBeside(record, document, { selection }, { ...services, window });
   const postDocument = await currentAirDocument(record, workspace), post = await buildCollisionInspection(record, { action: authority.requestedAction, elementIndex: authority.elementIndex, advance: false, issueRoutes: false }, services), finalContext = { airPath: record.data.airPath, airVersion: postDocument.version, generation: Number(record.collisionGeneration || 0), sourceFingerprint: post.inspection.sourceFingerprint, capabilityFingerprint: post.inspection.capabilityFingerprint };
   if (record.panel.visible === false || Number(record.collisionGeneration || 0) !== generation || fileKey(postDocument.fileName) !== fileKey(record.data.airPath) || !validate(authority, post.inspection, finalContext) || !editor?.document || fileKey(editor.document.fileName) !== fileKey(record.data.airPath)) throw new Error('The AIR source, capability, or collision selection changed during navigation. Nothing stale was selected.');
-  editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection); return editor;
+  editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection);
+  services.sourceOpened?.(authority);
+  return editor;
 }
 
 async function openHitRegionSourceRoute(record, route, services = {}) {
@@ -1396,27 +1607,81 @@ async function openHitRegionSourceRoute(record, route, services = {}) {
   if (hash(document.getText()) !== authority.source.sourceHash || document.getText().slice(authority.source.start, authority.source.end) !== before.context.sources.find(item => fileKey(item.filename) === fileKey(authority.source.filename))?.text.slice(authority.source.start, authority.source.end)) throw new Error('The exact hit-region source changed while opening. Nothing stale was selected.');
   const selection = document.positionAt ? new Range(document.positionAt(authority.source.start), document.positionAt(authority.source.end)) : new Range(authority.source.line, 0, authority.source.line, 0), editor = await showSourceBeside(record, document, { selection }, { ...services, window }), after = await rebuild();
   if (!after.row || Number(record.collisionGeneration || 0) !== generation || !editor?.document || fileKey(editor.document.fileName) !== fileKey(authority.source.filename) || hash(editor.document.getText()) !== authority.source.sourceHash) throw new Error('The selected collision box or exact hit-region source changed during navigation. Nothing stale was selected.');
-  editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection); return editor;
+  editor.selection = selection; if (typeof editor.revealRange === 'function') editor.revealRange(selection);
+  services.sourceOpened?.(authority);
+  return editor;
+}
+
+const EXACT_SOURCE_OPENERS = new Map([
+  ['openReference', { open: openReferenceRoute, authorities: 'referenceAuthorities', consumed: 'consumedReferences', generation: record => record.referenceContext?.generation }],
+  ['openCharacterContextReference', { open: openCharacterContextRoute, authorities: 'characterContextAuthorities', consumed: 'consumedCharacterContextRoutes', generation: record => record.characterContextGeneration }],
+  ['openCollisionSource', { open: openCollisionSourceRoute, authorities: 'collisionAuthorities', consumed: 'consumedCollisionRoutes', generation: record => record.collisionGeneration }],
+  ['openHitRegionSource', { open: openHitRegionSourceRoute, authorities: 'hitRegionAuthorities', consumed: 'consumedHitRegionRoutes', generation: record => record.collisionGeneration }]
+]);
+const exactSourceCompletions = new WeakMap();
+const EXACT_SOURCE_RECOVERY = 'Reopen this AIR Browser to rebuild its source links.';
+const EXACT_SOURCE_STALE = `This exact source link changed or was already used. ${EXACT_SOURCE_RECOVERY}`;
+
+function exactSourceRows(record) {
+  const rows = [];
+  for (const opener of EXACT_SOURCE_OPENERS.values()) {
+    const authorities = record[opener.authorities];
+    const completions = exactSourceCompletions.get(authorities);
+    if (completions && completions.generation === opener.generation(record)) rows.push(...completions.rows.values());
+  }
+  return rows;
+}
+
+async function completeExactSourceOpen(record, message, post, currentBinding, canOpen, services = {}) {
+  const { type: sourceType, route, request } = message, opener = EXACT_SOURCE_OPENERS.get(sourceType);
+  if (typeof request !== 'string' || !/^[a-f0-9]{32}$/.test(request) || typeof route !== 'string' || !/^[a-f0-9]{48}$/.test(route)) return;
+  const authorities = record[opener.authorities], generation = opener.generation(record);
+  let completions = exactSourceCompletions.get(authorities);
+  const prior = completions && completions.generation === generation ?
+    [...completions.rows.values()].find(entry => entry.replacement === route) : null;
+  const row = prior?.row || route;
+  if (!canOpen || !authorities?.has(route)) {
+    return post({ type: 'exactSourceResult', sourceType, request, route, row, replacement: '', reason: EXACT_SOURCE_STALE });
+  }
+  if (!completions || completions.generation !== generation) {
+    completions = { generation, rows: new Map() };
+    exactSourceCompletions.set(authorities, completions);
+  }
+  // A replacement inherits the original projected row. Only an actually
+  // issued route can add an entry, so redraw history is bounded by projection.
+  completions.rows.set(row, { sourceType, row, route, pending: true });
+  const consumed = record[opener.consumed], state = { ...record.browserState };
+  const sameSelection = () => ['primaryView', 'action', 'elementIndex', 'collisionGroup', 'collisionSlot']
+    .every(key => record.browserState?.[key] === state[key]);
+  let proof, replacement = '', reason = '';
+  try {
+    await opener.open(record, route, { ...services, sourceOpened: authority => { proof = authority; } });
+    if (proof && currentBinding() && record[opener.authorities] === authorities && opener.generation(record) === generation && sameSelection()) {
+      replacement = crypto.randomBytes(24).toString('hex');
+      authorities.set(replacement, Object.hasOwn(proof, 'route') ? deepFreeze({ ...proof, route: replacement }) : proof);
+    } else reason = EXACT_SOURCE_STALE;
+  } catch (error) {
+    reason = typeof error?.message === 'string' && error.message ? `${error.message.slice(0, 320)} ${EXACT_SOURCE_RECOVERY}` : EXACT_SOURCE_STALE;
+  } finally {
+    // Older replacement tokens have no whitelist entry. Keep the original
+    // one-use tombstone without retaining a new token for every repeat open.
+    if (prior) consumed?.delete(route);
+  }
+  const result = { sourceType, row, route, replacement, reason };
+  completions.rows.set(row, result);
+  return post({ type: 'exactSourceResult', request, ...result });
 }
 
 function enhanceBrowserUx(markup) {
   return markup
-    .replaceAll("open.disabled=true;vscode.postMessage", "setActionableDisabled(open,true,'Opening exact source…',open.title||open.textContent);vscode.postMessage")
-    .replaceAll("button.disabled=true;vscode.postMessage", "setActionableDisabled(button,true,'Opening exact source…',button.title||button.textContent);vscode.postMessage")
     .replace('vscode.setState({airPath:model.airPath', 'vscode.setState({...vscode.getState(),airPath:model.airPath')
     .replace('<button id="browserUndo" title="Undo the last edit in the focused file">↶ Undo</button>', '<button id="browserUndo" aria-describedby="browserHistoryStatus" title="Focus the exact AIR source and undo there" aria-label="Undo AIR" data-ikm-action-icon="↶"><span data-ikm-action-label>Undo AIR</span></button>')
     .replace('<button id="browserRedo" title="Redo the last edit in the focused file">↷ Redo</button>', '<button id="browserRedo" aria-describedby="browserHistoryStatus" title="Focus the exact AIR source and redo there" aria-label="Redo AIR" data-ikm-action-icon="↷"><span data-ikm-action-label>Redo AIR</span></button><span id="browserHistoryStatus" class="muted" role="status" aria-live="polite">Undo/Redo targets the exact AIR source editor, not whichever file was previously focused.</span>')
-    .replaceAll("if(['references','collisions','actions','pushboxes'].includes(message.primaryView))", "if(['references','collisions','sprites','layers','actions'].includes(message.primaryView))")
-    .replaceAll('!model.initialOccurrence&&!model.forceInitialView', "!model.initialOccurrence&&!model.forceInitialView&&model.initialView!=='layers'")
-    .replaceAll('model.forceInitialView?', "(model.forceInitialView||model.initialView==='layers')?")
     .replace('Overlay exact authored AIR elements in the main viewer. Show and Move are independent;', 'Overlay exact authored AIR elements in the main viewer using their source/default palette. Show and Move are independent;')
     .replace("if(!alignmentProjection){alignmentStatus.textContent='Add an exact AIR element or enable adjacent onion layers.';return}", "if(!alignmentProjection){for(const id of ['alignmentApplyMove','alignmentNudgeLeft','alignmentNudgeUp','alignmentNudgeDown','alignmentNudgeRight']){const button=document.getElementById(id);if(button)button.disabled=true}if(!alignmentStatus.dataset.error)alignmentStatus.textContent='Add an exact AIR element or enable adjacent onion layers.';return}delete alignmentStatus.dataset.error;")
     .replace("alignmentProjection.moveTargetKeys.length+' move target(s) · preview only'", "(document.getElementById('alignmentApplyMove').disabled=!alignmentProjection.moveTargetKeys.length,document.getElementById('alignmentNudgeLeft').disabled=!alignmentProjection.moveTargetKeys.length,document.getElementById('alignmentNudgeUp').disabled=!alignmentProjection.moveTargetKeys.length,document.getElementById('alignmentNudgeDown').disabled=!alignmentProjection.moveTargetKeys.length,document.getElementById('alignmentNudgeRight').disabled=!alignmentProjection.moveTargetKeys.length,alignmentProjection.moveTargetKeys.length+' move target(s) · '+(alignmentPreview?alignmentPreview.drawn+' drawn · '+alignmentPreview.missing+' sprites unavailable · '+alignmentPreview.palette+' palette':'preview pending'))")
     .replace("alignmentProjection=message.projection||null;if(message.error)alignmentStatus.textContent=message.error;renderAlignment()", "alignmentProjection=message.projection||null;alignmentPreview=message.preview||null;if(message.error){alignmentStatus.dataset.error='true';alignmentStatus.textContent=message.error}else delete alignmentStatus.dataset.error;renderAlignment();if(message.error)alignmentStatus.textContent=message.error")
     .replace("document.getElementById('alignmentApplyMove').onclick=()=>{const dx=Number(document.getElementById('alignmentDeltaX').value),dy=Number(document.getElementById('alignmentDeltaY').value);alignmentStatus.textContent='Review the exact move in the confirmation dialog.';vscode.postMessage({type:'alignmentMove',request:++alignmentRequest,dx,dy,...alignmentEnvelope()})}", "function applyAlignmentDelta(dx,dy){document.getElementById('alignmentDeltaX').value=String(dx);document.getElementById('alignmentDeltaY').value=String(dy);alignmentStatus.textContent='Review the exact move in the confirmation dialog.';vscode.postMessage({type:'alignmentMove',request:++alignmentRequest,dx,dy,...alignmentEnvelope()})}document.getElementById('alignmentApplyMove').onclick=()=>applyAlignmentDelta(Number(document.getElementById('alignmentDeltaX').value),Number(document.getElementById('alignmentDeltaY').value));for(const [id,dx,dy] of [['alignmentNudgeLeft',-1,0],['alignmentNudgeUp',0,-1],['alignmentNudgeDown',0,1],['alignmentNudgeRight',1,0]])document.getElementById(id).onclick=event=>applyAlignmentDelta(dx*(event.shiftKey?10:1),dy*(event.shiftKey?10:1));alignmentLayers.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||event.target.matches('input,textarea,select,[contenteditable=true]'))return;event.preventDefault();const step=event.shiftKey?10:1;applyAlignmentDelta(event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0,event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0)})")
-    .replace("model.initialView==='references'?'references':model.initialView==='collisions'?'collisions':model.initialView==='pushboxes'?'pushboxes':(sameAir&&['actions','collisions','references','pushboxes','inspector'].includes(saved.primaryView)?saved.primaryView:model.initialView)", "model.initialView==='references'?'references':model.initialView==='collisions'?'collisions':model.initialView==='pushboxes'?'pushboxes':model.initialView==='layers'?'layers':(sameAir&&['actions','sprites','layers','collisions','references','pushboxes','inspector'].includes(saved.primaryView)?saved.primaryView:model.initialView)")
-    .replace("document.querySelector('.list:not(.hidden),.collisions:not(.hidden),.references:not(.hidden)')", "document.querySelector('.list:not(.hidden),.alignment-layers:not(.hidden),.collisions:not(.hidden),.references:not(.hidden)')")
-    .replace("if(['references','collisions','actions','pushboxes'].includes(message.primaryView))", "if(['references','collisions','layers','actions','pushboxes'].includes(message.primaryView))")
     .replace('<div class="tabs"><button data-primary="actions">Actions</button><button data-primary="collisions">Collisions</button><button data-primary="references">References</button></div>', '<div class="tabs" role="tablist" aria-label="AIR browser view"><button id="airBrowserActionsTab" role="tab" aria-controls="actionsPanel" data-primary="actions" title="Browse and manage AIR Actions">Actions</button><button id="airBrowserSpritesTab" role="tab" aria-controls="spriteExplorer" data-primary="sprites" title="Choose connected SFF sprites for AIR animations">SFF Sprites</button><button id="airBrowserLayersTab" role="tab" aria-controls="alignmentLayers" data-primary="layers" title="Overlay exact AIR elements for visual alignment">Alignment Layers</button><button id="airBrowserCollisionsTab" role="tab" aria-controls="collisions" data-primary="collisions" title="Inspect and work with collision boxes">Collision boxes</button><button id="airBrowserReferencesTab" role="tab" aria-controls="references" data-primary="references" title="Find state code that uses these Actions or collision features">Code connections</button></div>')
     .replace('<div id="actionControls">', '<section id="actionsPanel" role="tabpanel" aria-labelledby="airBrowserActionsTab"><div id="actionControls">')
     .replace('<div class="list mode-combined" id="list"></div>', '<div class="list mode-combined" id="list"></div></section><section class="sprite-explorer hidden" id="spriteExplorer" role="tabpanel" aria-labelledby="airBrowserSpritesTab"><div class="purpose"><b>SFF Sprite Explorer</b><span data-ikm-help="Building an AIR action from sprites">Select sprites in playback order, then create a new animation or append them to the current Action.</span></div><div class="sprite-filters"><label>Find group<input id="spriteGroupFilter" type="search" placeholder="Filter groups"></label><label>Group <select id="spriteGroup"></select></label><label>Find sprite<input id="spriteFilter" type="search" placeholder="Filter group,index, name or status"></label><label>Review <select id="spriteReviewFilter"><option value="all">All review statuses</option><option value="unreviewed">Unreviewed</option><option value="favorite">Favorite</option><option value="approved">Approved</option><option value="axis">Axis</option><option value="classification">Classification</option><option value="layer">Layer</option><option value="archive">Archive</option></select></label></div><div class="manage"><label>View <select id="spriteView"><option value="grid">Thumbnails</option><option value="list">List</option></select></label><label class="sprite-thumb-toggle"><input id="spriteShowThumbs" type="checkbox" checked> Thumbnails</label><label>Thumbnail size <input id="spriteThumbSize" type="range" min="32" max="112" step="8" value="56"></label><button id="spriteSelectGroup">Select Visible</button><button id="spriteClear">Clear</button></div><div class="manage"><button id="spriteCreate">Create New Animation…</button><button id="spriteAppend">Append to Current Action…</button><span id="spriteStatus" class="status muted" role="status" aria-live="polite"></span></div><div id="spriteList" class="sprite-list"></div></section><dialog id="spriteAnimationDialog" aria-labelledby="spriteDialogTitle" aria-describedby="spriteDialogSummary"><form method="dialog"><h2 id="spriteDialogTitle">Create Animation from SFF Sprites</h2><p id="spriteDialogSummary" class="muted"></p><div class="sprite-dialog-fields"><label id="spriteActionLabel">Action number<input id="spriteActionNumber" type="number" step="1"></label><button id="spriteNextFree" type="button">Use Next Free</button><label id="spriteCommentLabel">Name / source comment<input id="spriteComment" maxlength="160"></label><label>Time in ticks<input id="spriteTime" type="number" min="-1" step="1" value="4"></label></div><b>Exact AIR text to add</b><pre id="spritePreview"></pre><p id="spriteDialogStatus" class="muted" role="status" aria-live="polite"></p><div class="manage"><button id="spriteReview" type="button">Review & Create</button><button id="spriteDialogCancel" type="button">Cancel</button></div></form></dialog>')
@@ -1441,8 +1706,8 @@ function enhanceBrowserUx(markup) {
     .replace('<select id="sort">', '<select id="sort" aria-label="Sort Actions" title="Sort Actions">')
     .replace('id="selectionStatus" class="status muted"', 'id="selectionStatus" class="status muted" role="status" aria-live="polite"')
     .replace('<div class="tools"><input id="filter" placeholder="Filter actions"></div>', '<div class="tools"><label class="filter-field"><span>Find</span><input id="filter" aria-label="Filter Actions" title="Filter Actions" placeholder="Action number or name"></label><label class="filter-field"><span>Category</span><select id="actionCategory"><option value="all">All functional categories</option></select></label><label class="filter-field"><span>Comment list</span><select id="actionNamed"><option value="all">All action names / comments</option></select></label></div>')
-    .replace("filter.value=sameAir?(saved.filter||''):'';sort.value=sortMode;", "const actionCategory=document.getElementById('actionCategory'),actionNamed=document.getElementById('actionNamed'),visibleWithoutCategory=visible;for(const value of[...new Set(model.actions.map(item=>item.category).filter(Boolean))].sort()){const option=document.createElement('option');option.value=option.textContent=value;actionCategory.append(option)}for(const value of[...new Set(model.actions.flatMap(item=>item.namedBuckets||[item.name]).filter(Boolean))].sort()){const option=document.createElement('option');option.value=value;option.textContent='Name / comment · '+value;actionNamed.append(option)}actionCategory.value=sameAir?(saved.actionCategory||'all'):'all';actionNamed.value=sameAir?(saved.actionNamed||'all'):'all';visible=()=>visibleWithoutCategory().filter(item=>(actionCategory.value==='all'||item.category===actionCategory.value)&&(actionNamed.value==='all'||(item.namedBuckets||[item.name]).includes(actionNamed.value)));actionCategory.onchange=render;actionNamed.onchange=render;filter.value=sameAir?(saved.filter||''):'';sort.value=sortMode;")
-    .replace("filter:filter.value,referenceFilter:", "filter:filter.value,actionCategory:document.getElementById('actionCategory')?.value||'all',actionNamed:document.getElementById('actionNamed')?.value||'all',referenceFilter:")
+    .replace("filter.value=sameAir?(saved.filter||''):'';sort.value=sortMode;", "const actionCategory=document.getElementById('actionCategory'),actionNamed=document.getElementById('actionNamed'),visibleWithoutCategory=visible;for(const value of[...new Set(model.actions.map(item=>item.category).filter(Boolean))].sort()){const option=document.createElement('option');option.value=option.textContent=value;actionCategory.append(option)}for(const value of[...new Set(model.actions.flatMap(item=>item.namedBuckets||[item.name]).filter(Boolean))].sort()){const option=document.createElement('option');option.value=value;option.textContent='Name / comment · '+value;actionNamed.append(option)}const offered=(select,value)=>[...select.options].some(option=>option.value===value)?value:'all';actionCategory.value=offered(actionCategory,sameAir?saved.actionCategory:'all');actionNamed.value=offered(actionNamed,sameAir?saved.actionNamed:'all');visible=()=>visibleWithoutCategory().filter(item=>(actionCategory.value==='all'||item.category===actionCategory.value)&&(actionNamed.value==='all'||(item.namedBuckets||[item.name]).includes(actionNamed.value)));actionCategory.onchange=render;actionNamed.onchange=render;filter.value=sameAir?(saved.filter||''):'';sort.value=sortMode;")
+    .replace("filter:filter.value,showOnlyMarked,referenceFilter:", "filter:filter.value,actionCategory:document.getElementById('actionCategory')?.value||'all',actionNamed:document.getElementById('actionNamed')?.value||'all',showOnlyMarked,referenceFilter:")
     .replace('<select id="referenceScope">', '<select id="referenceScope" aria-label="Code connection scope" title="Code connection scope">')
     .replace('<select id="referenceStatus">', '<select id="referenceStatus" aria-label="Connection status filter" title="Connection status filter">')
     .replace('<select id="collisionCategory"', '<select id="collisionCategory" aria-label="Collision code category" title="Collision code category"')
@@ -1468,7 +1733,7 @@ function enhanceBrowserUx(markup) {
     .replace('if(Number.isSafeInteger(message.elementIndex)&&message.elementIndex>=0){collisionElement=message.elementIndex;', 'if(Number.isSafeInteger(message.elementIndex)&&message.elementIndex>=0){collisionElement=message.elementIndex;hitRegionSelection=null;')
     .replace("if(message.collisionGroup==='clsn1'||message.collisionGroup==='clsn2')collisionGroup=message.collisionGroup;", "if(message.collisionGroup==='clsn1'||message.collisionGroup==='clsn2'){collisionGroup=message.collisionGroup;hitRegionSelection=null}")
     .replace('if(Number.isSafeInteger(message.collisionSlot)&&message.collisionSlot>=0)collisionSlot=message.collisionSlot;', 'if(Number.isSafeInteger(message.collisionSlot)&&message.collisionSlot>=0){collisionSlot=message.collisionSlot;hitRegionSelection=null}')
-    .replace("document.getElementById('referenceFilter').oninput=renderReferences;", "document.getElementById('referenceFilter').oninput=renderReferences;document.getElementById('hitRegionBadge').onclick=()=>{primaryView='references';referenceView='collision';renderPrimary();document.getElementById('hitRegionConnections').open=true};")
+    .replace("document.getElementById('referenceFilter').oninput=renderReferences;", "document.getElementById('referenceFilter').oninput=()=>{renderReferences();persist()};document.getElementById('hitRegionBadge').onclick=()=>{primaryView='references';referenceView='collision';renderPrimary();document.getElementById('hitRegionConnections').open=true};")
     .replace('if(references)renderReferences();else if(collisions){renderCollisions();requestCollisions()}', "if(references){renderReferences();if(referenceView==='collision'&&!hitRegionSelection)requestCollisions()}else if(collisions){renderCollisions();requestCollisions()}")
     .replace('id="collisionSummary" style="padding:8px"', 'id="collisionSummary" role="tabpanel" aria-labelledby="airCollisionInspectTab" aria-live="polite" style="padding:8px"')
     .replace('id="referenceSummary" style="padding:8px"', 'id="referenceSummary" role="status" aria-live="polite" style="padding:8px"')
@@ -1519,8 +1784,12 @@ function enhanceBrowserUx(markup) {
     .replace("projection?.reason||'Parsed-slot authority is unavailable.'", "projection?.reason||'No effective AIR boxes are available for this group. Next: choose another frame.'")
     .replace("'Runtime additions are not applied in this view.'", "'No state-code change summary is attached to this frame. Next: open Code connections.'")
     .replace("assistTarget.value=String(Math.min(Number(assistTarget.value)||0,Math.max(0,assistTargets.length-1)));", "assistTarget.value=String(Math.min(Number(assistTarget.value)||0,Math.max(0,assistTargets.length-1)));assistTarget.disabled=!assistTargets.length;document.getElementById('assistTargetPrev').disabled=!assistTargets.length||Number(assistTarget.value)<=0;document.getElementById('assistTargetNext').disabled=!assistTargets.length||Number(assistTarget.value)>=assistTargets.length-1;")
-    .replace("document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>{mode=button.dataset.mode;render()});", "function wireTabKeys(root,selector){root?.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;const tabs=[...root.querySelectorAll(selector)].filter(button=>!button.classList.contains('hidden')&&!button.disabled),current=tabs.indexOf(document.activeElement);if(current<0||!tabs.length)return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(current+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;tabs[next].focus();tabs[next].click()})}document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>{mode=button.dataset.mode;render()});animateThumbnails.onchange=()=>{persist();render()};")
+    .replace("document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>changeActionView(button.dataset.mode));", "function wireTabKeys(root,selector){root?.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;const tabs=[...root.querySelectorAll(selector)].filter(button=>!button.classList.contains('hidden')&&!button.disabled),current=tabs.indexOf(document.activeElement);if(current<0||!tabs.length)return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(current+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;tabs[next].focus();tabs[next].click()})}document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>changeActionView(button.dataset.mode));animateThumbnails.onchange=()=>{persist();render()};")
     .replace("document.querySelectorAll('[data-reference-view]').forEach(button=>button.onclick=()=>{referenceView=button.dataset.referenceView;renderReferences();persist()});", "document.querySelectorAll('[data-reference-view]').forEach(button=>button.onclick=()=>{referenceView=button.dataset.referenceView;renderReferences();persist()});wireTabKeys(document.querySelector('[aria-label=\"AIR browser view\"]'),'[data-primary]');wireTabKeys(document.querySelector('[aria-label=\"Connection type\"]'),'[data-reference-view]');")
+    .replaceAll("open.onclick=()=>{open.disabled=true;vscode.postMessage({type:'openReference',route:item.route})}", "wireExactSource(open,'openReference',item.route)")
+    .replace("button.onclick=()=>{button.disabled=true;vscode.postMessage({type:'openCharacterContextReference',route:occurrence.route})}", "wireExactSource(button,'openCharacterContextReference',occurrence.route)")
+    .replace("button.onclick=()=>{button.disabled=true;vscode.postMessage({type:'openCollisionSource',route:route.route})}", "wireExactSource(button,'openCollisionSource',route.route)")
+    .replace("open.onclick=()=>{open.disabled=true;vscode.postMessage({type:'openHitRegionSource',route:item.route})}", "wireExactSource(open,'openHitRegionSource',item.route)")
     .replace("collisionModeTabs.querySelectorAll('[data-collision-mode]').forEach(button=>button.onclick=()=>setCollisionMode(button.dataset.collisionMode));", "collisionModeTabs.querySelectorAll('[data-collision-mode]').forEach(button=>button.onclick=()=>setCollisionMode(button.dataset.collisionMode));wireTabKeys(collisionModeTabs,'[data-collision-mode]');")
     .replace("collisionModeTabs.querySelector('[data-collision-mode=\"inspect\"]').classList.add('active');", "collisionModeTabs.querySelectorAll('[data-collision-mode]').forEach(button=>{const active=button.dataset.collisionMode==='inspect';button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1});")
     .replace("collisionModeTabs.querySelectorAll('[data-collision-mode]').forEach(button=>button.classList.toggle('active',button.dataset.collisionMode==='inspect'))}else{", "collisionModeTabs.querySelectorAll('[data-collision-mode]').forEach(button=>{const active=button.dataset.collisionMode==='inspect';button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1})}else{")
@@ -1530,21 +1799,70 @@ function enhanceBrowserUx(markup) {
 
 function spriteExplorerClientScript() {
   return String.raw`
-  const spriteExplorerModel=model.spriteExplorer||{available:false,reason:'No connected SFF sprites are available.',sprites:[],groups:[],omitted:0},spriteExplorer=document.getElementById('spriteExplorer'),spriteGroupFilter=document.getElementById('spriteGroupFilter'),spriteGroup=document.getElementById('spriteGroup'),spriteFilter=document.getElementById('spriteFilter'),spriteReviewFilter=document.getElementById('spriteReviewFilter'),spriteView=document.getElementById('spriteView'),spriteShowThumbs=document.getElementById('spriteShowThumbs'),spriteThumbSize=document.getElementById('spriteThumbSize'),spriteList=document.getElementById('spriteList'),spriteStatus=document.getElementById('spriteStatus'),spriteDialog=document.getElementById('spriteAnimationDialog'),spriteThumbs=new Map();let spriteSelection=Array.isArray(model.initialSpriteSelection)?model.initialSpriteSelection.slice():[],spriteMutationMode='create';
-  function renderSpriteGroups(){const prior=spriteGroup.value||'all',q=spriteGroupFilter.value.trim().toLowerCase(),groups=spriteExplorerModel.groups.filter(group=>!q||String(group).toLowerCase().includes(q));spriteGroup.innerHTML='<option value="all">All visible groups</option>'+groups.map(group=>'<option value="'+group+'">Group '+group+'</option>').join('');spriteGroup.value=groups.some(group=>String(group)===prior)?prior:'all'}renderSpriteGroups();
+  const spriteExplorerModel=model.spriteExplorer||{available:false,reason:'No connected SFF sprites are available.',sprites:[],groups:[],omitted:0},spriteExplorer=document.getElementById('spriteExplorer'),spriteGroupFilter=document.getElementById('spriteGroupFilter'),spriteGroup=document.getElementById('spriteGroup'),spriteFilter=document.getElementById('spriteFilter'),spriteReviewFilter=document.getElementById('spriteReviewFilter'),spriteView=document.getElementById('spriteView'),spriteShowThumbs=document.getElementById('spriteShowThumbs'),spriteThumbSize=document.getElementById('spriteThumbSize'),spriteList=document.getElementById('spriteList'),spriteStatus=document.getElementById('spriteStatus'),spriteDialog=document.getElementById('spriteAnimationDialog'),spriteThumbs=new Map();const savedSprites=sameAir&&saved.sffPath===model.sffPath?saved.spriteState:null,physicalIndexes=new Set(spriteExplorerModel.sprites.map(item=>item.physicalIndex));
+  const restoredSprites=savedSprites?.revision===spriteExplorerModel.sourceRevision&&Array.isArray(savedSprites?.selection)?savedSprites.selection:[];
+  let spriteSelection=[...new Set((Array.isArray(model.initialSpriteSelection)?model.initialSpriteSelection:restoredSprites).filter(index=>physicalIndexes.has(index)))],spriteMutationMode='create';
+  let spriteAnchor=!Array.isArray(model.initialSpriteSelection)&&savedSprites?.revision===spriteExplorerModel.sourceRevision&&physicalIndexes.has(savedSprites?.anchor)
+    ?savedSprites.anchor:spriteSelection.at(-1)??null;
+  spriteGroupFilter.value=savedSprites?.groupFilter||'';spriteFilter.value=savedSprites?.filter||'';
+  for(const [control,value] of [[spriteReviewFilter,savedSprites?.review],[spriteView,savedSprites?.view]])if([...control.options].some(option=>option.value===value))control.value=value;
+  spriteShowThumbs.checked=savedSprites?.showThumbs!==false;spriteThumbSize.value=String(savedSprites?.thumbSize||56);
+  spriteShowThumbs.disabled=spriteView.value==='list';spriteThumbSize.disabled=spriteView.value==='list'||!spriteShowThumbs.checked;
+  function persistSprites(){
+    const previous=vscode.getState()||{},spriteState={groupFilter:spriteGroupFilter.value,group:spriteGroup.value,filter:spriteFilter.value,review:spriteReviewFilter.value,view:spriteView.value,showThumbs:spriteShowThumbs.checked,thumbSize:Number(spriteThumbSize.value),revision:spriteExplorerModel.sourceRevision||'',selection:spriteSelection.slice(),anchor:spriteAnchor};
+    if(JSON.stringify(previous.spriteState)!==JSON.stringify(spriteState)){vscode.setState({...previous,spriteState});persist()}
+  }
+  function renderSpriteGroups(){const prior=spriteGroup.value||savedSprites?.group||'all',q=spriteGroupFilter.value.trim().toLowerCase(),groups=spriteExplorerModel.groups.filter(group=>!q||String(group).toLowerCase().includes(q));spriteGroup.innerHTML='<option value="all">All visible groups</option>'+groups.map(group=>'<option value="'+group+'">Group '+group+'</option>').join('');spriteGroup.value=groups.some(group=>String(group)===prior)?prior:'all'}renderSpriteGroups();
   function selectedSpriteRows(){const byIndex=new Map(spriteExplorerModel.sprites.map(item=>[item.physicalIndex,item]));return spriteSelection.map(index=>byIndex.get(index)).filter(Boolean)}
   function visibleSpriteRows(){const groupQuery=spriteGroupFilter.value.trim().toLowerCase(),q=spriteFilter.value.trim().toLowerCase(),review=spriteReviewFilter.value;return spriteExplorerModel.sprites.filter(item=>(!groupQuery||String(item.group).toLowerCase().includes(groupQuery))&&(spriteGroup.value==='all'||item.group===Number(spriteGroup.value))&&(!q||([item.group+','+item.number,item.customName,item.note,...item.flags].join(' ').toLowerCase().includes(q)))&&(review==='all'||(review==='unreviewed'?!item.flags.length:item.flags.includes(review))))}
   function nextFreeSpriteAction(){const used=new Set(model.actions.map(item=>item.number));let number=selected?.number===undefined?0:Math.max(0,selected.number+1);while(used.has(number))number+=1;return number}
   function spriteFrameLines(){const time=Number(document.getElementById('spriteTime').value);return selectedSpriteRows().map(item=>item.group+', '+item.number+', 0, 0, '+time)}
-  function updateSpriteDialog(){const rows=selectedSpriteRows(),time=Number(document.getElementById('spriteTime').value),number=Number(document.getElementById('spriteActionNumber').value),comment=document.getElementById('spriteComment').value.trim(),create=spriteMutationMode==='create',validTime=Number.isSafeInteger(time)&&time>=-1,unique=!model.actions.some(item=>item.number===number),validNumber=!create||Number.isSafeInteger(number)&&unique,lines=[];if(create){if(comment)lines.push('; '+comment);lines.push('[Begin Action '+document.getElementById('spriteActionNumber').value+']')}lines.push(...spriteFrameLines());document.getElementById('spritePreview').textContent=lines.join(String.fromCharCode(10));document.getElementById('spriteDialogStatus').textContent=!rows.length?'Select at least one sprite.':!validTime?'Time must be a whole number of -1 or greater.':!validNumber?(Number.isSafeInteger(number)?'Action '+number+' already exists.':'Enter a whole action number.'):(create?'Ready to review a new '+rows.length+'-frame animation.':'Ready to review '+rows.length+' frame(s) appended to Action '+selected?.number+'.');document.getElementById('spriteReview').disabled=!rows.length||!validTime||!validNumber}
+  function updateSpriteDialog(){const rows=selectedSpriteRows(),time=Number(document.getElementById('spriteTime').value),number=Number(document.getElementById('spriteActionNumber').value),comment=document.getElementById('spriteComment').value.trim(),create=spriteMutationMode==='create',validTime=Number.isSafeInteger(time)&&time>=-1,unique=!model.actions.some(item=>item.number===number),validNumber=!create||Number.isSafeInteger(number)&&unique,lines=[];if(create){if(comment)lines.push('; '+comment);lines.push('[Begin Action '+document.getElementById('spriteActionNumber').value+']')}lines.push(...spriteFrameLines());document.getElementById('spritePreview').textContent=lines.join(String.fromCharCode(10));document.getElementById('spriteDialogStatus').textContent=!rows.length?'Select at least one sprite.':!validTime?'Time must be a whole number of -1 or greater.':!validNumber?(Number.isSafeInteger(number)?'Action '+number+' already exists.':'Enter a whole action number.'):(create?'Ready to review a new '+rows.length+'-frame animation.':'Ready to review '+rows.length+' frame(s) appended to Action '+selected?.number+'.');document.getElementById('spriteReview').disabled=!rows.length||!validTime||!validNumber||globalThis.ikemenConnectedAirPaused===true}
   function updateSpriteAvailability(rows){const unavailable=!spriteExplorerModel.available,busyReason='Wait for the current AIR edit to finish.',selectionReason=unavailable?(spriteExplorerModel.reason||'Attach a readable SFF before choosing sprites.'):'Select one or more sprites in playback order first.',appendReason=mutationBusy?busyReason:unavailable||!spriteSelection.length?selectionReason:!selected?'Select a current AIR Action before appending sprites.':'',create=document.getElementById('spriteCreate'),append=document.getElementById('spriteAppend');setActionableDisabled(document.getElementById('spriteSelectGroup'),unavailable||!rows.length,unavailable?(spriteExplorerModel.reason||'Attach a readable SFF first.'):'No sprites match the current filters.','Select every visible sprite');setActionableDisabled(document.getElementById('spriteClear'),!spriteSelection.length,'No sprites are selected.','Clear the selected sprite order');setActionableDisabled(create,mutationBusy||unavailable||!spriteSelection.length,mutationBusy?busyReason:selectionReason,'Create a new AIR animation from the selected sprites');setActionableDisabled(append,mutationBusy||unavailable||!spriteSelection.length||!selected,appendReason,'Append the selected sprites to the current AIR Action');append.textContent=selected?'Append to Action '+selected.number+'…':'Append to Current Action…'}
-  function renderSpriteExplorer(focusPhysicalIndex=null){const rows=visibleSpriteRows(),selectedSet=new Set(spriteSelection),showThumbs=spriteView.value!=='list'&&spriteShowThumbs.checked,size=Number(spriteThumbSize.value)||56;spriteList.className='sprite-list '+(spriteView.value==='list'?'list-view':'grid-view');spriteList.style.setProperty('--sprite-thumb-size',size+'px');spriteList.textContent='';updateSpriteAvailability(rows);if(!spriteExplorerModel.available){spriteStatus.textContent=spriteExplorerModel.reason;return}for(const item of rows){const button=document.createElement('button'),image=spriteThumbs.get(item.physicalIndex);button.className='sprite-card'+(selectedSet.has(item.physicalIndex)?' selected':'');button.dataset.physicalIndex=String(item.physicalIndex);button.setAttribute('aria-pressed',String(selectedSet.has(item.physicalIndex)));button.title='Sprite '+item.group+','+item.number+(item.customName?' · '+item.customName:'')+(item.flags.length?' · '+item.flags.join(', '):' · unreviewed')+' · physical '+item.physicalIndex+' · click to add or remove from playback order';if(showThumbs){if(image){const img=document.createElement('img');img.src=image;img.alt='Sprite '+item.group+','+item.number;button.append(img)}else{const blank=document.createElement('span');blank.className='missing';blank.textContent='Loading';button.append(blank)}}const label=document.createElement('span'),order=spriteSelection.indexOf(item.physicalIndex);label.textContent=(order>=0?(order+1)+'. ':'')+item.group+', '+item.number+(item.customName?' · '+item.customName:'')+(item.flags.length?' · '+item.flags.join(', '):'');button.append(label);button.onclick=()=>{const at=spriteSelection.indexOf(item.physicalIndex);if(at>=0)spriteSelection.splice(at,1);else spriteSelection.push(item.physicalIndex);renderSpriteExplorer(item.physicalIndex)};spriteList.append(button)}spriteStatus.textContent=rows.length+' shown · '+spriteSelection.length+' selected in playback order'+(spriteExplorerModel.omitted?' · '+spriteExplorerModel.omitted+' sprites omitted by safety limit':'');updateSpriteAvailability(rows);if(Number.isSafeInteger(Number(focusPhysicalIndex)))restoreBrowserItemFocus(spriteList,'physicalIndex',focusPhysicalIndex);const needed=showThumbs?rows.filter(item=>!spriteThumbs.has(item.physicalIndex)).map(item=>item.physicalIndex):[];if(needed.length)vscode.postMessage({type:'spriteExplorerThumbs',physicalIndexes:needed})}
+  function toggleBrowserSprite(index){
+    const position=spriteSelection.indexOf(index);
+    if(position>=0)spriteSelection.splice(position,1);
+    else spriteSelection.push(index);
+    spriteAnchor=index;
+    renderSpriteExplorer(index);
+  }
+  function selectBrowserSpriteRange(rows,from,to){
+    const indexes=rows.map(item=>item.physicalIndex);
+    let start=indexes.indexOf(spriteAnchor);
+    if(start<0){spriteAnchor=from;start=indexes.indexOf(from);}
+    const end=indexes.indexOf(to),known=new Set(spriteSelection);
+    for(const index of indexes.slice(Math.min(start,end),Math.max(start,end)+1))if(!known.has(index))spriteSelection.push(index);
+    renderSpriteExplorer(to,true);
+  }
+  function renderSpriteExplorer(focusPhysicalIndex=null,revealFocus=false){
+    const active=document.activeElement,focused=Number.isSafeInteger(focusPhysicalIndex)?focusPhysicalIndex:spriteList.contains(active)?Number(active.dataset.physicalIndex):null;
+    persistSprites();const rows=visibleSpriteRows(),selectedSet=new Set(spriteSelection),showThumbs=spriteView.value!=='list'&&spriteShowThumbs.checked,size=Number(spriteThumbSize.value)||56;spriteList.className='sprite-list '+(spriteView.value==='list'?'list-view':'grid-view');spriteList.style.setProperty('--sprite-thumb-size',size+'px');spriteList.textContent='';updateSpriteAvailability(rows);if(!spriteExplorerModel.available){spriteStatus.textContent=spriteExplorerModel.reason;return}for(const item of rows){const button=document.createElement('button'),image=spriteThumbs.get(item.physicalIndex);button.className='sprite-card'+(selectedSet.has(item.physicalIndex)?' selected':'');button.dataset.physicalIndex=String(item.physicalIndex);button.setAttribute('aria-keyshortcuts',browserCardShortcuts);button.setAttribute('aria-pressed',String(selectedSet.has(item.physicalIndex)));button.title='Sprite '+item.group+','+item.number+(item.customName?' · '+item.customName:'')+(item.flags.length?' · '+item.flags.join(', '):' · unreviewed')+' · physical '+item.physicalIndex+' · click to add or remove from playback order';if(showThumbs){if(image){const img=document.createElement('img');img.src=image;img.alt='Sprite '+item.group+','+item.number;button.append(img)}else{const blank=document.createElement('span');blank.className='missing';blank.textContent='Loading';button.append(blank)}}const label=document.createElement('span'),order=spriteSelection.indexOf(item.physicalIndex);label.textContent=(order>=0?(order+1)+'. ':'')+item.group+', '+item.number+(item.customName?' · '+item.customName:'')+(item.flags.length?' · '+item.flags.join(', '):'');button.append(label);button.onclick=()=>toggleBrowserSprite(item.physicalIndex);
+    button.onkeydown=event=>handleBrowserCardKey(event,button,'.sprite-card',(target,range)=>{
+      if(mutationBusy)return;
+      const index=Number(target.dataset.physicalIndex);
+      if(range)selectBrowserSpriteRange(rows,item.physicalIndex,index);
+      else toggleBrowserSprite(index);
+    });spriteList.append(button)}spriteStatus.textContent=rows.length+' shown · '+spriteSelection.length+' selected in playback order'+(spriteExplorerModel.omitted?' · '+spriteExplorerModel.omitted+' sprites omitted by safety limit':'');updateSpriteAvailability(rows);if(Number.isSafeInteger(focused))restoreBrowserItemFocus(spriteList,'physicalIndex',focused,{reveal:revealFocus});const needed=showThumbs?rows.filter(item=>!spriteThumbs.has(item.physicalIndex)).map(item=>item.physicalIndex):[];if(needed.length)vscode.postMessage({type:'spriteExplorerThumbs',physicalIndexes:needed})}
   let spriteDialogOpener=null;
   function restoreSpriteDialogFocus(target,focusAtClose=document.activeElement){requestAnimationFrame(()=>{if(!target?.isConnected||target.disabled)return;const active=document.activeElement,owned=!active||active===document.body||active===spriteDialog||active===focusAtClose||active===target;if(owned&&document.activeElement!==target)target.focus()})}
-  function openSpriteDialog(mode,opener=null){if(mutationBusy||!spriteSelection.length)return;spriteDialogOpener=opener||document.activeElement;spriteMutationMode=mode;const create=mode==='create';document.getElementById('spriteDialogTitle').textContent=create?'Create Animation from SFF Sprites':'Append SFF Sprites to Action '+selected.number;document.getElementById('spriteDialogSummary').textContent=spriteSelection.length+' selected sprite(s), in the numbered order shown in the explorer.';document.getElementById('spriteActionLabel').classList.toggle('hidden',!create);document.getElementById('spriteNextFree').classList.toggle('hidden',!create);document.getElementById('spriteCommentLabel').classList.toggle('hidden',!create);document.getElementById('spriteActionNumber').value=String(create?nextFreeSpriteAction():selected.number);document.getElementById('spriteComment').value='';document.getElementById('spriteTime').value='4';document.getElementById('spriteReview').textContent=create?'Review & Create':'Review & Append';updateSpriteDialog();spriteDialog.showModal();requestAnimationFrame(()=>document.getElementById(create?'spriteActionNumber':'spriteTime')?.focus())}
-  document.getElementById('spriteSelectGroup').onclick=()=>{for(const item of visibleSpriteRows())if(!spriteSelection.includes(item.physicalIndex))spriteSelection.push(item.physicalIndex);renderSpriteExplorer()};document.getElementById('spriteClear').onclick=()=>{spriteSelection=[];renderSpriteExplorer()};spriteGroupFilter.oninput=()=>{renderSpriteGroups();renderSpriteExplorer()};spriteGroup.onchange=renderSpriteExplorer;spriteFilter.oninput=renderSpriteExplorer;spriteReviewFilter.onchange=renderSpriteExplorer;spriteView.onchange=()=>{spriteShowThumbs.disabled=spriteView.value==='list';spriteThumbSize.disabled=spriteView.value==='list'||!spriteShowThumbs.checked;renderSpriteExplorer()};spriteShowThumbs.onchange=()=>{spriteThumbSize.disabled=!spriteShowThumbs.checked||spriteView.value==='list';renderSpriteExplorer()};spriteThumbSize.oninput=renderSpriteExplorer;document.getElementById('spriteCreate').onclick=event=>openSpriteDialog('create',event.currentTarget);document.getElementById('spriteAppend').onclick=event=>openSpriteDialog('append',event.currentTarget);spriteDialog.addEventListener('close',()=>{const target=spriteDialogOpener,focusAtClose=document.activeElement;spriteDialogOpener=null;restoreSpriteDialogFocus(target,focusAtClose)});document.getElementById('spriteDialogCancel').onclick=()=>spriteDialog.close('cancel');document.getElementById('spriteNextFree').onclick=()=>{document.getElementById('spriteActionNumber').value=String(nextFreeSpriteAction());updateSpriteDialog()};for(const id of ['spriteActionNumber','spriteComment','spriteTime'])document.getElementById(id).oninput=updateSpriteDialog;document.getElementById('spriteReview').onclick=()=>{if(mutationBusy)return;updateSpriteDialog();if(document.getElementById('spriteReview').disabled)return;mutationBusy=true;spriteDialog.close();renderSpriteExplorer();vscode.postMessage({type:'spriteMutation',mode:spriteMutationMode,physicalIndexes:spriteSelection.slice(),selectedSprites:selectedSpriteRows().map(item=>({physicalIndex:item.physicalIndex,group:item.group,number:item.number})),sffRevision:spriteExplorerModel.sourceRevision,action:spriteMutationMode==='create'?Number(document.getElementById('spriteActionNumber').value):selected.number,comment:document.getElementById('spriteComment').value,time:Number(document.getElementById('spriteTime').value),sourceFingerprint:model.sourceFingerprint})};
-  const renderPrimaryWithoutSprites=renderPrimary;renderPrimary=()=>{const sprites=primaryView==='sprites';spriteExplorer.classList.toggle('hidden',!sprites);if(sprites){document.getElementById('actionsPanel')?.classList.add('hidden');document.getElementById('actionControls').classList.add('hidden');list.classList.add('hidden');document.getElementById('collisions').classList.add('hidden');document.getElementById('references').classList.add('hidden');document.querySelectorAll('[data-primary]').forEach(button=>{const active=button.dataset.primary==='sprites';button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1});renderSpriteExplorer();persist();return}renderPrimaryWithoutSprites()};
-  addEventListener('message',event=>{const message=event.data||{};if(message.type==='spriteExplorerSelection'){spriteSelection=Array.isArray(message.physicalIndexes)?message.physicalIndexes.slice():[];primaryView='sprites';renderPrimary();return}if(message.type==='spriteExplorerThumbs'){for(const item of message.items||[])spriteThumbs.set(Number(item.physicalIndex),item.dataUri);if(primaryView==='sprites')renderSpriteExplorer()}if(message.type==='mutationDone'){mutationBusy=false;if(primaryView==='sprites')renderSpriteExplorer()}if(message.type==='status'&&primaryView==='sprites'){mutationBusy=false;spriteStatus.textContent=message.text;renderSpriteExplorer()}});if(model.initialView==='sprites'||sameAir&&saved.primaryView==='sprites')primaryView='sprites';renderPrimary();
+  function saveSpriteDialogDraft(){globalThis.ikemenSpriteDialogDraft=spriteDialog.open?{mode:spriteMutationMode,openedAction:selected?.number??null,number:document.getElementById('spriteActionNumber').value,comment:document.getElementById('spriteComment').value,time:document.getElementById('spriteTime').value,selection:spriteSelection.slice(),revision:spriteExplorerModel.sourceRevision||'',sffPath:model.sffPath}:null;persist()}
+  function clearSpriteDialogDraft(){globalThis.ikemenSpriteDialogDraft=null;persist()}
+  function restoreSpriteDialogDraft(){const draft=sameAir?saved.spriteDialogDraft:null;globalThis.ikemenSpriteDialogDraft=null;if(!draft||typeof draft!=='object'||primaryView!=='sprites'||!spriteExplorerModel.available||mutationBusy)return;const selection=Array.isArray(draft.selection)?draft.selection:[];if(!['create','append'].includes(draft.mode)||draft.revision!==(spriteExplorerModel.sourceRevision||'')||draft.sffPath!==model.sffPath||!selection.length||!selection.every(index=>physicalIndexes.has(index))||draft.openedAction!==(selected?.number??null)||(draft.mode==='append'&&!selected))return;spriteSelection=[...new Set(selection)];spriteAnchor=spriteSelection.at(-1)??null;renderSpriteExplorer();openSpriteDialog(draft.mode,document.getElementById(draft.mode==='create'?'spriteCreate':'spriteAppend'),{number:String(draft.number),comment:String(draft.comment).slice(0,160),time:String(draft.time)})}
+  function showSpriteDialog(canTakeFocus){
+    if(canTakeFocus){spriteDialog.showModal();return}
+    // showModal focuses synchronously, even when another editor owns keyboard input.
+    const wasInert=spriteDialog.inert;
+    spriteDialog.inert=true;
+    try{spriteDialog.showModal()}finally{spriteDialog.inert=wasInert}
+  }
+  function openSpriteDialog(mode,opener=null,draft=null){if(mutationBusy||!spriteSelection.length)return;spriteDialogOpener=opener||document.activeElement;spriteMutationMode=mode;const create=mode==='create';document.getElementById('spriteDialogTitle').textContent=create?'Create Animation from SFF Sprites':'Append SFF Sprites to Action '+selected.number;document.getElementById('spriteDialogSummary').textContent=spriteSelection.length+' selected sprite(s), in the numbered order shown in the explorer.';document.getElementById('spriteActionLabel').classList.toggle('hidden',!create);document.getElementById('spriteNextFree').classList.toggle('hidden',!create);document.getElementById('spriteCommentLabel').classList.toggle('hidden',!create);document.getElementById('spriteActionNumber').value=String(create?nextFreeSpriteAction():selected.number);document.getElementById('spriteComment').value='';document.getElementById('spriteTime').value='4';if(draft){document.getElementById('spriteActionNumber').value=draft.number;document.getElementById('spriteComment').value=draft.comment;document.getElementById('spriteTime').value=draft.time}document.getElementById('spriteReview').textContent=create?'Review & Create':'Review & Append';updateSpriteDialog();
+    const canTakeFocus=!draft||mayTakeStartupFocus();
+    showSpriteDialog(canTakeFocus);saveSpriteDialogDraft();
+    if(canTakeFocus)requestAnimationFrame(()=>{if(spriteDialog.open&&(!draft||mayTakeStartupFocus()))document.getElementById(create?'spriteActionNumber':'spriteTime')?.focus()});
+  }
+  document.getElementById('spriteSelectGroup').onclick=()=>{for(const item of visibleSpriteRows())if(!spriteSelection.includes(item.physicalIndex))spriteSelection.push(item.physicalIndex);renderSpriteExplorer()};document.getElementById('spriteClear').onclick=()=>{spriteSelection=[];spriteAnchor=null;renderSpriteExplorer()};spriteGroupFilter.oninput=()=>{renderSpriteGroups();renderSpriteExplorer()};spriteGroup.onchange=renderSpriteExplorer;spriteFilter.oninput=renderSpriteExplorer;spriteReviewFilter.onchange=renderSpriteExplorer;spriteView.onchange=()=>{spriteShowThumbs.disabled=spriteView.value==='list';spriteThumbSize.disabled=spriteView.value==='list'||!spriteShowThumbs.checked;renderSpriteExplorer()};spriteShowThumbs.onchange=()=>{spriteThumbSize.disabled=!spriteShowThumbs.checked||spriteView.value==='list';renderSpriteExplorer()};spriteThumbSize.oninput=renderSpriteExplorer;document.getElementById('spriteCreate').onclick=event=>openSpriteDialog('create',event.currentTarget);document.getElementById('spriteAppend').onclick=event=>openSpriteDialog('append',event.currentTarget);spriteDialog.addEventListener('cancel',clearSpriteDialogDraft);spriteDialog.addEventListener('close',()=>{clearSpriteDialogDraft();const target=spriteDialogOpener,focusAtClose=document.activeElement;spriteDialogOpener=null;restoreSpriteDialogFocus(target,focusAtClose)});document.getElementById('spriteDialogCancel').onclick=()=>{clearSpriteDialogDraft();spriteDialog.close('cancel')};document.getElementById('spriteNextFree').onclick=()=>{document.getElementById('spriteActionNumber').value=String(nextFreeSpriteAction());updateSpriteDialog();saveSpriteDialogDraft()};for(const id of ['spriteActionNumber','spriteComment','spriteTime'])document.getElementById(id).oninput=()=>{updateSpriteDialog();saveSpriteDialogDraft()};document.getElementById('spriteReview').onclick=()=>{if(mutationBusy||globalThis.ikemenConnectedAirPaused===true)return;updateSpriteDialog();if(document.getElementById('spriteReview').disabled)return;mutationBusy=true;spriteDialog.close();renderSpriteExplorer();vscode.postMessage({type:'spriteMutation',mode:spriteMutationMode,physicalIndexes:spriteSelection.slice(),selectedSprites:selectedSpriteRows().map(item=>({physicalIndex:item.physicalIndex,group:item.group,number:item.number})),sffRevision:spriteExplorerModel.sourceRevision,action:spriteMutationMode==='create'?Number(document.getElementById('spriteActionNumber').value):selected.number,comment:document.getElementById('spriteComment').value,time:Number(document.getElementById('spriteTime').value),sourceFingerprint:model.sourceFingerprint})};
+  const renderPrimaryWithoutSprites=renderPrimary;renderPrimary=()=>{const sprites=primaryView==='sprites';spriteExplorer.classList.toggle('hidden',!sprites);if(sprites){syncPrimarySection();document.getElementById('actionsPanel')?.classList.add('hidden');document.getElementById('actionControls').classList.add('hidden');list.classList.add('hidden');document.getElementById('collisions').classList.add('hidden');document.getElementById('references').classList.add('hidden');document.querySelectorAll('[data-primary]').forEach(button=>{const active=button.dataset.primary==='sprites';button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1});renderSpriteExplorer();persist();return}renderPrimaryWithoutSprites()};
+  addEventListener('message',event=>{const message=event.data||{};if(message.type==='spriteExplorerSelection'){spriteSelection=Array.isArray(message.physicalIndexes)?message.physicalIndexes.slice():[];spriteAnchor=spriteSelection.at(-1)??null;primaryView='sprites';renderPrimary();return}if(message.type==='spriteExplorerThumbs'){for(const item of message.items||[])spriteThumbs.set(Number(item.physicalIndex),item.dataUri);if(primaryView==='sprites')renderSpriteExplorer()}if(message.type==='mutationDone'){mutationBusy=false;if(primaryView==='sprites')renderSpriteExplorer()}if(message.type==='status'&&primaryView==='sprites'){mutationBusy=false;spriteStatus.textContent=message.text;renderSpriteExplorer()}});renderPrimary();restoreSpriteDialogDraft();
   `;
 }
 
@@ -1553,17 +1871,19 @@ function alignmentLayersClientScript() {
   const alignmentLayers=document.getElementById('alignmentLayers'),alignmentAction=document.getElementById('alignmentAction'),alignmentElement=document.getElementById('alignmentElement'),alignmentBefore=document.getElementById('alignmentBefore'),alignmentAfter=document.getElementById('alignmentAfter'),alignmentLayerList=document.getElementById('alignmentLayerList'),alignmentStatus=document.getElementById('alignmentStatus'),alignmentBootstrap=!sameAir&&model.initialAlignment?.sourceFingerprint===model.sourceFingerprint?model.initialAlignment:null;let alignmentProjection=null,alignmentPreview=null,alignmentRefs=sameAir&&Array.isArray(saved.alignmentRefs)?saved.alignmentRefs.slice(0,32):Array.isArray(alignmentBootstrap?.alignment)?alignmentBootstrap.alignment.slice(0,32):[],alignmentStates=sameAir&&Array.isArray(saved.alignmentStates)?saved.alignmentStates.slice(0,64):Array.isArray(alignmentBootstrap?.states)?alignmentBootstrap.states.slice(0,64):[],alignmentPrimaryKey=sameAir&&typeof saved.alignmentPrimaryKey==='string'?saved.alignmentPrimaryKey:typeof alignmentBootstrap?.primaryKey==='string'?alignmentBootstrap.primaryKey:null,alignmentRequest=0;
   function alignmentDescriptor(actionNumber,elementIndex){return{action:Number(actionNumber),actionOccurrence:0,elementIndex:Number(elementIndex)}}
   function alignmentBase(){return alignmentDescriptor(selected?.number,Math.max(0,Math.min(Math.max(0,(selected?.frames.length||1)-1),collisionElement)))}
-  function saveAlignment(){vscode.setState({...vscode.getState(),alignmentRefs,alignmentStates,alignmentPrimaryKey,alignmentBefore:alignmentBefore.value,alignmentAfter:alignmentAfter.value})}
-  function fillAlignmentActions(){const prior=Number(alignmentAction.value),wanted=Number.isSafeInteger(prior)?prior:selected?.number;alignmentAction.textContent='';for(const item of model.actions){const option=document.createElement('option');option.value=String(item.number);option.textContent='Action '+item.number+(item.name?' · '+item.name:'');alignmentAction.append(option)}if(model.actions.some(item=>item.number===wanted))alignmentAction.value=String(wanted);syncAlignmentElement()}
+  function saveAlignment(){vscode.setState({...vscode.getState(),alignmentRefs,alignmentStates,alignmentPrimaryKey,alignmentBefore:alignmentBefore.value,alignmentAfter:alignmentAfter.value,alignmentAction:Number(alignmentAction.value),alignmentElement:Number(alignmentElement.value),alignmentDeltaDraft:{action:Number(alignmentAction.value),element:Number(alignmentElement.value),x:document.getElementById('alignmentDeltaX').value,y:document.getElementById('alignmentDeltaY').value}})}
+  function restoreAlignmentDelta(){const draft=sameAir?saved.alignmentDeltaDraft:null;if(draft&&Number(draft.action)===Number(alignmentAction.value)&&Number(draft.element)===Number(alignmentElement.value)){document.getElementById('alignmentDeltaX').value=String(draft.x);document.getElementById('alignmentDeltaY').value=String(draft.y)}}
+  let alignmentDeltaRestored=false;
+  function fillAlignmentActions(){const prior=alignmentAction.value===''?saved.alignmentAction:Number(alignmentAction.value),wanted=Number.isSafeInteger(prior)?prior:selected?.number;alignmentAction.textContent='';for(const item of model.actions){const option=document.createElement('option');option.value=String(item.number);option.textContent='Action '+item.number+(item.name?' · '+item.name:'');alignmentAction.append(option)}if(model.actions.some(item=>item.number===wanted))alignmentAction.value=String(wanted);syncAlignmentElement()}
   function updateAlignmentAvailability(){const hasBase=Boolean(selected?.frames?.length),candidate=model.actions.find(item=>item.number===Number(alignmentAction.value)),candidateFrames=candidate?.frames?.length||0,layers=alignmentProjection?.layers||[],moveTargets=alignmentProjection?.moveTargetKeys?.length||0,hasDraft=Boolean(alignmentRefs.length||alignmentStates.length||Number(alignmentBefore.value)||Number(alignmentAfter.value)),chooseReason=!hasBase?'Choose an AIR Action with at least one frame first.':'Choose an Action element first.',projectionReason=!alignmentProjection?'Refresh the exact alignment preview first.':!layers.length?'No exact alignment layers are available.':'';setActionableDisabled(alignmentAction,!model.actions.length,'This AIR has no Actions to align.','Choose the Action containing an alignment layer');setActionableDisabled(alignmentElement,!candidateFrames,candidateFrames?'':chooseReason,'Choose the Action element to add');setActionableDisabled(document.getElementById('alignmentTickOnion'),!candidateFrames,chooseReason,'Open the selected reference element with live tick onion controls');setActionableDisabled(document.getElementById('alignmentAdd'),!candidateFrames||alignmentRefs.length>=32,!candidateFrames?chooseReason:'The 32-layer alignment limit is reached.','Add the chosen exact AIR element');for(const control of [alignmentBefore,alignmentAfter])setActionableDisabled(control,!hasBase,!hasBase?chooseReason:'','Choose adjacent onion layers');setActionableDisabled(document.getElementById('alignmentSelectVisible'),!alignmentProjection||!layers.length,projectionReason,'Select every visible alignment layer for movement');setActionableDisabled(document.getElementById('alignmentBaseOnly'),!alignmentProjection||!layers.length,projectionReason,'Move only the base AIR element');setActionableDisabled(document.getElementById('alignmentClear'),!hasDraft,'No added or onion layers are configured.','Remove added and onion layers');setActionableDisabled(document.getElementById('alignmentRefresh'),!hasBase,!hasBase?chooseReason:'','Refresh the exact alignment preview');const moveReason=!alignmentProjection?'Refresh the exact alignment preview first.':'Select at least one visible layer to move.';for(const id of ['alignmentApplyMove','alignmentNudgeLeft','alignmentNudgeUp','alignmentNudgeDown','alignmentNudgeRight'])setActionableDisabled(document.getElementById(id),!moveTargets,moveReason,id==='alignmentApplyMove'?'Review and move selected layers':'Nudge selected layers; hold Shift for 10')}
   function syncAlignmentElement(){const item=model.actions.find(candidate=>candidate.number===Number(alignmentAction.value)),count=item?.frames.length||0;alignmentElement.max=String(Math.max(1,count));alignmentElement.value=String(Math.max(1,Math.min(count||1,Number(alignmentElement.value)||1)));updateAlignmentAvailability()}
   function alignmentEnvelope(){return{sourceFingerprint:model.sourceFingerprint,base:alignmentBase(),alignment:alignmentRefs,onion:{before:Number(alignmentBefore.value)||0,after:Number(alignmentAfter.value)||0},states:alignmentStates,primaryKey:alignmentPrimaryKey}}
-  function requestAlignment(){if(!selected?.frames.length){alignmentStatus.textContent='Choose an authored AIR element first.';return}alignmentRequest+=1;alignmentStatus.textContent='Refreshing exact element layers…';saveAlignment();vscode.postMessage({type:'alignmentLayers',request:alignmentRequest,...alignmentEnvelope()})}
+  function requestAlignment(){if(!selected?.frames.length){alignmentStatus.textContent='Choose an authored AIR element first.';return}alignmentRequest+=1;collisionElement=alignmentBase().elementIndex;alignmentStatus.textContent='Refreshing exact element layers…';publishBrowserState();saveAlignment();vscode.postMessage({type:'alignmentLayers',request:alignmentRequest,...alignmentEnvelope()})}
   function updateAlignmentState(key,field,value){const next=new Map(alignmentStates.map(item=>[item.key,item])),prior=next.get(key)||{key,visible:true,selected:false};next.set(key,{key,visible:field==='visible'?value:prior.visible,selected:field==='selected'?value:prior.selected});alignmentStates=[...next.values()].slice(0,64);requestAlignment()}
-  function renderAlignment(){alignmentLayerList.textContent='';if(!alignmentProjection){if(!alignmentStatus.dataset.error)alignmentStatus.textContent='Add an exact AIR element or enable adjacent onion layers.';updateAlignmentAvailability();return}delete alignmentStatus.dataset.error;const orphan=new Set(alignmentProjection.orphanStateKeys||[]);if(orphan.size)alignmentStates=alignmentStates.filter(item=>!orphan.has(item.key));for(const layer of alignmentProjection.layers||[]){const row=document.createElement('div');row.className='alignment-layer-row'+(layer.primary?' primary':'');const label=document.createElement('div');label.className='layer-label';label.textContent=(layer.kind==='base'?'Base':layer.kind==='onion'?(layer.relation==='previous'?'Previous ':'Next ')+layer.distance:'Layer')+' · Action '+layer.identity.action+', element '+layer.identity.elementNumber+' · sprite '+layer.sprite.group+','+layer.sprite.index;const visible=document.createElement('label'),visibleBox=document.createElement('input');visibleBox.type='checkbox';visibleBox.checked=layer.visible;visibleBox.disabled=layer.kind==='base';visible.append(visibleBox,'Show');visibleBox.onchange=()=>updateAlignmentState(layer.key,'visible',visibleBox.checked);const selectedLabel=document.createElement('label'),selectedBox=document.createElement('input');selectedBox.type='checkbox';selectedBox.checked=layer.selected;selectedLabel.append(selectedBox,'Move');selectedBox.onchange=()=>updateAlignmentState(layer.key,'selected',selectedBox.checked);const actions=document.createElement('div'),primary=document.createElement('button');primary.textContent=layer.primary?'Primary':'Make primary';setActionableDisabled(primary,!layer.visible||!layer.selected,!layer.visible?'Show this layer before making it primary.':'Select this layer for movement before making it primary.','Use this layer as the alignment primary');primary.onclick=()=>{alignmentPrimaryKey=layer.key;requestAlignment()};actions.append(primary);if(layer.kind==='alignment'){const remove=document.createElement('button');remove.textContent='Remove';remove.onclick=()=>{alignmentRefs=alignmentRefs.filter(item=>!(item.action===layer.identity.action&&item.actionOccurrence===layer.identity.actionOccurrence&&item.elementIndex===layer.identity.elementIndex));alignmentStates=alignmentStates.filter(item=>item.key!==layer.key);requestAlignment()};actions.append(remove)}row.append(label,visible,selectedLabel,actions);alignmentLayerList.append(row)}alignmentStatus.textContent=(alignmentProjection.layers?.length||0)+' exact layer(s) · '+alignmentProjection.moveTargetKeys.length+' move target(s) · '+(alignmentPreview?alignmentPreview.drawn+' drawn · '+alignmentPreview.missing+' sprites unavailable · '+alignmentPreview.palette+' palette':'preview pending');updateAlignmentAvailability();saveAlignment()}
-  document.getElementById('alignmentTickOnion').onclick=()=>{const item=model.actions.find(action=>action.number===Number(alignmentAction.value));if(item?.frames?.length)vscode.postMessage({type:'original',action:item.number,frameIndex:Math.max(0,Math.min(item.frames.length-1,Number(alignmentElement.value)-1))})};alignmentAction.onchange=syncAlignmentElement;alignmentElement.oninput=syncAlignmentElement;alignmentBefore.value=sameAir?String(saved.alignmentBefore||0):String(alignmentBootstrap?.onion?.before||0);alignmentAfter.value=sameAir?String(saved.alignmentAfter||0):String(alignmentBootstrap?.onion?.after||0);alignmentBefore.onchange=requestAlignment;alignmentAfter.onchange=requestAlignment;document.getElementById('alignmentAdd').onclick=()=>{const item=alignmentDescriptor(Number(alignmentAction.value),Math.max(0,Number(alignmentElement.value)-1));if(!alignmentRefs.some(ref=>ref.action===item.action&&ref.actionOccurrence===item.actionOccurrence&&ref.elementIndex===item.elementIndex))alignmentRefs.push(item);requestAlignment()};document.getElementById('alignmentSelectVisible').onclick=()=>{if(!alignmentProjection)return;alignmentStates=(alignmentProjection.layers||[]).map(layer=>({key:layer.key,visible:layer.visible,selected:layer.visible}));requestAlignment()};document.getElementById('alignmentBaseOnly').onclick=()=>{if(!alignmentProjection)return;alignmentStates=(alignmentProjection.layers||[]).map(layer=>({key:layer.key,visible:layer.visible,selected:layer.kind==='base'}));alignmentPrimaryKey=alignmentProjection.baseKey;requestAlignment()};document.getElementById('alignmentClear').onclick=()=>{alignmentRefs=[];alignmentStates=[];alignmentPrimaryKey=null;alignmentBefore.value='0';alignmentAfter.value='0';requestAlignment()};document.getElementById('alignmentRefresh').onclick=requestAlignment;document.getElementById('alignmentApplyMove').onclick=()=>{const dx=Number(document.getElementById('alignmentDeltaX').value),dy=Number(document.getElementById('alignmentDeltaY').value);alignmentStatus.textContent='Review the exact move in the confirmation dialog.';vscode.postMessage({type:'alignmentMove',request:++alignmentRequest,dx,dy,...alignmentEnvelope()})};
-  const renderPrimaryWithoutAlignment=renderPrimary;renderPrimary=()=>{const layers=primaryView==='layers';alignmentLayers.classList.toggle('hidden',!layers);if(layers){document.getElementById('actionsPanel')?.classList.add('hidden');document.getElementById('actionControls').classList.add('hidden');list.classList.add('hidden');document.getElementById('spriteExplorer').classList.add('hidden');document.getElementById('collisions').classList.add('hidden');document.getElementById('references').classList.add('hidden');document.querySelectorAll('[data-primary]').forEach(button=>{const active=button.dataset.primary==='layers';button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1});fillAlignmentActions();renderAlignment();persist();requestAlignment();return}renderPrimaryWithoutAlignment()};
-  addEventListener('message',event=>{const message=event.data||{};if(message.type==='alignmentLayers'&&Number(message.request)===alignmentRequest){alignmentProjection=message.projection||null;if(message.error)alignmentStatus.textContent=message.error;renderAlignment()}if(message.type==='alignmentMoveResult'&&Number(message.request)===alignmentRequest)alignmentStatus.textContent=message.message||message.status;if(message.type==='selectAction'&&primaryView==='layers'){fillAlignmentActions();requestAlignment()}});if(model.initialView==='layers'||sameAir&&saved.primaryView==='layers')primaryView='layers';renderPrimary();
+  function renderAlignment(){alignmentLayerList.textContent='';if(!alignmentProjection){if(!alignmentStatus.dataset.error)alignmentStatus.textContent='Add an exact AIR element or enable adjacent onion layers.';updateAlignmentAvailability();return}delete alignmentStatus.dataset.error;const orphan=new Set(alignmentProjection.orphanStateKeys||[]);if(orphan.size)alignmentStates=alignmentStates.filter(item=>!orphan.has(item.key));for(const layer of alignmentProjection.layers||[]){const row=document.createElement('div');row.className='alignment-layer-row'+(layer.primary?' primary':'');const label=document.createElement('div');label.className='layer-label';label.textContent=(layer.kind==='base'?'Base':layer.kind==='onion'?(layer.relation==='previous'?'Previous ':'Next ')+layer.distance:'Layer')+' · Action '+layer.identity.action+', element '+layer.identity.elementNumber+' · sprite '+layer.sprite.group+','+layer.sprite.index;const visible=document.createElement('label'),visibleBox=document.createElement('input');visibleBox.type='checkbox';visibleBox.checked=layer.visible;visibleBox.disabled=layer.kind==='base';visible.append(visibleBox,'Show');visibleBox.onchange=()=>updateAlignmentState(layer.key,'visible',visibleBox.checked);const selectedLabel=document.createElement('label'),selectedBox=document.createElement('input');selectedBox.type='checkbox';selectedBox.checked=layer.selected;selectedLabel.append(selectedBox,'Move');selectedBox.onchange=()=>updateAlignmentState(layer.key,'selected',selectedBox.checked);const actions=document.createElement('div'),primary=document.createElement('button');primary.textContent=layer.primary?'Primary':'Make primary';setActionableDisabled(primary,!layer.visible||!layer.selected,!layer.visible?'Show this layer before making it primary.':'Select this layer for movement before making it primary.','Use this layer as the alignment primary');primary.onclick=()=>{alignmentPrimaryKey=layer.key;requestAlignment()};actions.append(primary);if(layer.kind==='alignment'){const remove=document.createElement('button');remove.textContent='Remove';remove.onclick=()=>{alignmentRefs=alignmentRefs.filter(item=>!(item.action===layer.identity.action&&item.actionOccurrence===layer.identity.actionOccurrence&&item.elementIndex===layer.identity.elementIndex));alignmentStates=alignmentStates.filter(item=>item.key!==layer.key);requestAlignment()};actions.append(remove)}row.append(label,visible,selectedLabel,actions);alignmentLayerList.append(row)}alignmentStatus.textContent=(alignmentProjection.layers?.length||0)+' exact layer(s) · '+alignmentProjection.moveTargetKeys.length+' move target(s) · '+(alignmentPreview?.unavailable?alignmentPreview.reason:alignmentPreview?alignmentPreview.drawn+' drawn · '+alignmentPreview.missing+' sprites unavailable · '+alignmentPreview.palette+' palette':'preview pending');updateAlignmentAvailability();saveAlignment()}
+  document.getElementById('alignmentTickOnion').onclick=()=>{const item=model.actions.find(action=>action.number===Number(alignmentAction.value));if(item?.frames?.length)vscode.postMessage({type:'original',action:item.number,frameIndex:Math.max(0,Math.min(item.frames.length-1,Number(alignmentElement.value)-1))})};alignmentAction.onchange=alignmentElement.oninput=()=>{syncAlignmentElement();saveAlignment();persist()};for(const id of ['alignmentDeltaX','alignmentDeltaY'])document.getElementById(id).oninput=()=>{saveAlignment();persist()};if(sameAir&&Number.isSafeInteger(saved.alignmentElement))alignmentElement.value=String(saved.alignmentElement);alignmentBefore.value=sameAir?String(saved.alignmentBefore||0):String(alignmentBootstrap?.onion?.before||0);alignmentAfter.value=sameAir?String(saved.alignmentAfter||0):String(alignmentBootstrap?.onion?.after||0);alignmentBefore.onchange=requestAlignment;alignmentAfter.onchange=requestAlignment;document.getElementById('alignmentAdd').onclick=()=>{const item=alignmentDescriptor(Number(alignmentAction.value),Math.max(0,Number(alignmentElement.value)-1));if(!alignmentRefs.some(ref=>ref.action===item.action&&ref.actionOccurrence===item.actionOccurrence&&ref.elementIndex===item.elementIndex))alignmentRefs.push(item);requestAlignment()};document.getElementById('alignmentSelectVisible').onclick=()=>{if(!alignmentProjection)return;alignmentStates=(alignmentProjection.layers||[]).map(layer=>({key:layer.key,visible:layer.visible,selected:layer.visible}));requestAlignment()};document.getElementById('alignmentBaseOnly').onclick=()=>{if(!alignmentProjection)return;alignmentStates=(alignmentProjection.layers||[]).map(layer=>({key:layer.key,visible:layer.visible,selected:layer.kind==='base'}));alignmentPrimaryKey=alignmentProjection.baseKey;requestAlignment()};document.getElementById('alignmentClear').onclick=()=>{alignmentRefs=[];alignmentStates=[];alignmentPrimaryKey=null;alignmentBefore.value='0';alignmentAfter.value='0';requestAlignment()};document.getElementById('alignmentRefresh').onclick=requestAlignment;document.getElementById('alignmentApplyMove').onclick=()=>{const dx=Number(document.getElementById('alignmentDeltaX').value),dy=Number(document.getElementById('alignmentDeltaY').value);alignmentStatus.textContent='Review the exact move in the confirmation dialog.';vscode.postMessage({type:'alignmentMove',request:++alignmentRequest,dx,dy,...alignmentEnvelope()})};
+  const renderPrimaryWithoutAlignment=renderPrimary;renderPrimary=()=>{const layers=primaryView==='layers';if(!layers&&renderedPrimaryView==='layers'){alignmentRequest+=1;alignmentProjection=null;alignmentPreview=null}alignmentLayers.classList.toggle('hidden',!layers);if(layers){syncPrimarySection();document.getElementById('actionsPanel')?.classList.add('hidden');document.getElementById('actionControls').classList.add('hidden');list.classList.add('hidden');document.getElementById('spriteExplorer').classList.add('hidden');document.getElementById('collisions').classList.add('hidden');document.getElementById('references').classList.add('hidden');document.querySelectorAll('[data-primary]').forEach(button=>{const active=button.dataset.primary==='layers';button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1});fillAlignmentActions();if(!alignmentDeltaRestored){alignmentDeltaRestored=true;restoreAlignmentDelta()}renderAlignment();persist();requestAlignment();return}renderPrimaryWithoutAlignment()};
+  addEventListener('message',event=>{const message=event.data||{};if(message.type==='alignmentLayers'&&primaryView==='layers'&&Number(message.request)===alignmentRequest){alignmentProjection=message.projection||null;if(message.error)alignmentStatus.textContent=message.error;renderAlignment()}if(message.type==='alignmentMoveResult'&&primaryView==='layers'&&Number(message.request)===alignmentRequest)alignmentStatus.textContent=message.message||message.status;if(message.type==='selectAction'&&primaryView==='layers'){fillAlignmentActions();requestAlignment()}});renderPrimary();
   `;
 }
 
@@ -1577,24 +1897,49 @@ function airBrowserCloseoutClientScript() {
   function updateQueryConditionAvailabilityReasons(){const status=document.getElementById('queryConditionStatus'),reason=status?.textContent||'Open Condition destination and choose one exact StateDef and condition first.';for(const id of ['queryConditionState','queryStatePrevious','queryStateSlider','queryStateNext','queryConditionAnchor','queryAnchorPrevious','queryAnchorSlider','queryAnchorNext','queryConditionReviewButton','queryConditionApplyButton'])explainCurrentDisabled(document.getElementById(id),reason,'Review the exact query-condition destination')}
   function updateAssistanceAvailabilityReasons(){const hasFrames=Boolean(selected?.frames?.length),frameReason='Choose an AIR Action with at least one frame first.',hasTargets=assistTargets.length>0,targetReason=hasFrames?'Add at least one target frame first.':frameReason;for(const id of ['assistReference','assistStart','assistEnd','assistAddRange','assistAll','assistClsn1','assistClsn2','assistClsn1Cap','assistClsn2Cap'])explainCurrentDisabled(document.getElementById(id),frameReason,'Configure collision-box copy');setActionableDisabled(document.getElementById('assistClear'),!hasTargets&&!assistLockedFrames.size&&!assistLockedBoxes.size,'No target frames or temporary protections are selected.','Clear target frames and temporary protections');explainCurrentDisabled(assistFrameLock,targetReason,'Protect the viewed target frame');for(const id of ['assistTarget','assistTargetPrev','assistTargetNext'])explainCurrentDisabled(document.getElementById(id),targetReason,'Choose a selected target frame');const protectReason=assistProtectStatus.textContent||'Generate exact proposals to enumerate existing boxes first.';for(const id of ['assistProtectPrev','assistProtectBox','assistProtectNext','assistProtectLock'])explainCurrentDisabled(document.getElementById(id),protectReason,'Review or protect an existing collision box');const reviewReason=assistReviewStatus.textContent||'Generate proposals and select an unlocked box first.';for(const id of ['assistAcceptFrame','assistAcceptGroup','assistBoxPrev','assistBox','assistBoxNext','assistAcceptBox','assistRectX1','assistRectY1','assistRectX2','assistRectY2','assistReviewSelected','assistApplyReviewed'])explainCurrentDisabled(document.getElementById(id),reviewReason,'Review selected collision-box proposals')}
   function installAirBrowserCloseoutSemantics(){for(const id of ['transformStatus','runtimeControllerStatus','propertyStatus','propertyRuntimeEvidenceStatus','propertyDestinationStatus','characterCollisionContextStatus','queryConditionStatus','assistProtectStatus','assistTargetLabel','assistBoxLabel']){const node=document.getElementById(id);if(node){node.setAttribute('role','status');node.setAttribute('aria-live','polite')}}const assistPreview=document.getElementById('assistCanvas');if(assistPreview){assistPreview.setAttribute('role','img');assistPreview.setAttribute('aria-label','Original and proposed collision box comparison');assistPreview.setAttribute('aria-describedby','assistStatus assistReadout')}transformCanvas.setAttribute('aria-describedby','transformStatus transformReadout');transformCanvas.title='Pointer: choose a custom pivot. Keyboard: use the exact Pivot X and Pivot Y fields.';const summary=collisionSummaryNode;summary.setAttribute('role','status');summary.setAttribute('aria-live','polite');summary.removeAttribute('aria-labelledby');const layers=document.querySelector('.collision-layers'),records=document.getElementById('authoredRecordNavigation');if(layers&&records&&!document.getElementById('collisionInspectPanel')){const panel=document.createElement('section');panel.id='collisionInspectPanel';panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','airCollisionInspectTab');layers.before(panel);panel.append(layers,records);collisionInspectParts.splice(0,collisionInspectParts.length,panel);document.getElementById('airCollisionInspectTab')?.setAttribute('aria-controls','collisionInspectPanel')}updateActionModeSemantics();updateCollisionNavigationAvailability();updatePropertyAvailabilityReasons();updateRuntimeControllerAvailabilityReasons();updateQueryConditionAvailabilityReasons();updateAssistanceAvailabilityReasons()}
-  const renderCloseoutBase=render;render=()=>{renderCloseoutBase();updateActionModeSemantics()};const renderCollisionsCloseoutBase=renderCollisions;renderCollisions=()=>{renderCollisionsCloseoutBase();updateCollisionNavigationAvailability()};const renderPropertiesCloseoutBase=renderProperties;renderProperties=()=>{renderPropertiesCloseoutBase();updatePropertyAvailabilityReasons();updateQueryConditionAvailabilityReasons()};const renderDestinationReviewCloseoutBase=renderDestinationReview;renderDestinationReview=()=>{renderDestinationReviewCloseoutBase();updatePropertyAvailabilityReasons()};const renderRuntimeControllerReviewCloseoutBase=renderRuntimeControllerReview;renderRuntimeControllerReview=()=>{renderRuntimeControllerReviewCloseoutBase();updateRuntimeControllerAvailabilityReasons()};const renderQueryConditionCloseoutBase=renderQueryCondition;renderQueryCondition=()=>{renderQueryConditionCloseoutBase();updateQueryConditionAvailabilityReasons()};const renderAssistanceCloseoutBase=renderAssistance;renderAssistance=()=>{renderAssistanceCloseoutBase();updateAssistanceAvailabilityReasons()};installAirBrowserCloseoutSemantics();
+  const renderCloseoutBase=render;render=(...args)=>{renderCloseoutBase(...args);updateActionModeSemantics()};const renderCollisionsCloseoutBase=renderCollisions;renderCollisions=()=>{renderCollisionsCloseoutBase();updateCollisionNavigationAvailability()};const renderPropertiesCloseoutBase=renderProperties;renderProperties=()=>{renderPropertiesCloseoutBase();updatePropertyAvailabilityReasons();updateQueryConditionAvailabilityReasons()};const renderDestinationReviewCloseoutBase=renderDestinationReview;renderDestinationReview=()=>{renderDestinationReviewCloseoutBase();updatePropertyAvailabilityReasons()};const renderRuntimeControllerReviewCloseoutBase=renderRuntimeControllerReview;renderRuntimeControllerReview=()=>{renderRuntimeControllerReviewCloseoutBase();updateRuntimeControllerAvailabilityReasons()};const renderQueryConditionCloseoutBase=renderQueryCondition;renderQueryCondition=()=>{renderQueryConditionCloseoutBase();updateQueryConditionAvailabilityReasons()};const renderAssistanceCloseoutBase=renderAssistance;renderAssistance=()=>{renderAssistanceCloseoutBase();updateAssistanceAvailabilityReasons()};installAirBrowserCloseoutSemantics();
   `;
 }
 
 function html(data) {
-  const page = require('./air_inspector_companion').installBrowser(htmlBase(data));
-  return protect(require('./air_pushbox_browser_client').install(page));
+  const page = require('./air_pushbox_browser_client').install(require('./air_inspector_companion').installBrowser(htmlBase(data)));
+  return protect(data.ownerDef && !data.uiOwner ? require('./air_browser_chrome').install(page) : page);
 }
 function htmlBase(data) {
   const uxStyles = `.purpose{padding:6px 8px;border-bottom:1px solid var(--vscode-panel-border);background:var(--vscode-sideBar-background);line-height:1.35}.purpose b{margin-right:5px}.mode-help{margin:0;padding:6px 8px;border-bottom:1px solid var(--vscode-panel-border);color:var(--vscode-descriptionForeground);line-height:1.35}.collision-card>p{margin:4px 0 8px}.empty-state{padding:8px;border:1px dashed var(--vscode-panel-border);background:var(--vscode-textCodeBlock-background);color:var(--vscode-descriptionForeground);line-height:1.4}.tools{flex-wrap:wrap}.tools>*{min-width:0}.property-controls>*{min-width:0}.property-controls input,.property-controls select{width:100%;min-width:0}.property-controls.assistance-setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px;padding:8px}.property-controls.assistance-setup>label{display:grid!important;grid-template-columns:1fr!important;gap:4px}.assist-card{min-width:0;padding:7px;border:1px solid var(--vscode-panel-border);background:var(--vscode-sideBar-background)}.assistance-review-grid label{display:grid;gap:4px}.inline-controls{display:grid!important;grid-template-columns:auto minmax(54px,1fr) auto!important;gap:4px;align-items:center}.range-fields{display:grid!important;grid-template-columns:minmax(54px,1fr) auto minmax(54px,1fr)!important;gap:4px;align-items:center}.property-controls.assistance-setup>.group-limit{display:grid!important;grid-template-columns:auto minmax(54px,1fr)!important;gap:5px;align-items:center}.assistance-actions{display:flex;gap:4px;flex-wrap:wrap;align-items:end}.assist-canvas-wrap{padding:8px;overflow:hidden}.assist-canvas-wrap canvas{display:block;max-width:100%}.property-sources>.tools,.collisions>.tools{min-width:0}.sprite-explorer{overflow:auto;min-height:0}.sprite-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;padding:6px 8px;border-bottom:1px solid var(--vscode-panel-border)}.sprite-filters label{display:grid;gap:3px;min-width:0}.sprite-filters input,.sprite-filters select{width:100%;min-width:0}.sprite-thumb-toggle{display:flex;align-items:center;gap:4px}.sprite-list.grid-view{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(96px,var(--sprite-thumb-size,56px)),1fr));gap:6px;padding:8px}.sprite-list.list-view{display:grid;padding:8px}.sprite-card{display:flex;min-width:0;align-items:center;gap:5px;justify-content:flex-start;background:transparent;overflow-wrap:anywhere}.grid-view .sprite-card{min-height:92px;flex-direction:column;justify-content:center}.sprite-card.selected{outline:2px solid var(--vscode-focusBorder);background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}.sprite-card img,.sprite-card .missing{width:var(--sprite-thumb-size,56px);height:var(--sprite-thumb-size,56px);object-fit:contain;image-rendering:pixelated;background:#132033}#spriteAnimationDialog{width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--vscode-editor-background);color:var(--vscode-foreground);border:1px solid var(--vscode-focusBorder)}#spriteAnimationDialog::backdrop{background:rgba(0,0,0,.55)}.sprite-dialog-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;align-items:end}.sprite-dialog-fields label{display:grid;gap:4px}#spritePreview{max-height:220px;overflow:auto;padding:8px;border:1px solid var(--vscode-panel-border);white-space:pre-wrap}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}@media(max-width:520px){.property-controls.assistance-setup{grid-template-columns:1fr}.collision-nav{grid-template-columns:auto minmax(48px,1fr) auto}.collision-nav>span{grid-column:1/-1}.property-controls{grid-template-columns:1fr}.assistance-review-grid{display:grid;grid-template-columns:1fr}}`;
   const scrollStyles = `html{min-height:100%}body{height:auto!important;min-height:100vh;display:block!important;overflow-x:hidden!important;overflow-y:auto!important}.panel{height:auto!important;display:block!important;overflow:visible!important}.panel>.references,.panel>.collisions,.panel>.sprite-explorer,.panel>.alignment-layers,#actionsPanel,#actionsPanel>.list,.list,.combined-list,.combined-grid{height:auto!important;max-height:none!important;overflow:visible!important}#actionsPanel{display:block!important}.list.mode-combined{overflow:visible!important}@media(max-width:600px){.list.mode-combined{grid-template-columns:1fr!important}.combined-list{max-height:none!important;border-right:0;border-bottom:1px solid var(--vscode-panel-border)}}`;
   const markup = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${uxStyles}${scrollStyles}${companionBrowserStyle()}${entityHeader.style()}${presentation.style()}${contextHelp.style()}
   :root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;font:13px var(--vscode-font-family);background:var(--vscode-editor-background);color:var(--vscode-foreground)}button,input,select{font:inherit;color:inherit;background:var(--vscode-input-background);border:1px solid var(--vscode-input-border);padding:5px}.bar,.manage,.tabs,.tools{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--vscode-panel-border)}.bar{min-height:44px;flex:0 0 auto;flex-wrap:wrap;overflow-x:hidden;white-space:normal}.bar strong{margin-right:auto}.manage{flex-wrap:wrap}.manage .status{margin-left:auto}.panel{min-height:0;flex:1 1 auto;display:flex;flex-direction:column;border-top:3px solid #4aa3ff}.tabs button.active{background:var(--vscode-button-background);color:var(--vscode-button-foreground);outline:2px solid var(--vscode-focusBorder)}.tools input{width:100%}.list,.references,.collisions{overflow:auto;min-height:0}.action{display:grid;width:100%;grid-template-columns:76px 1fr;gap:10px;align-items:center;text-align:left;border:0;border-bottom:1px solid var(--vscode-panel-border);background:transparent;padding:7px}.action:hover,.action.active{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}.action.marked{box-shadow:inset 3px 0 var(--vscode-charts-green)}.action img,.missing{width:72px;height:60px;object-fit:contain;image-rendering:pixelated;background:#132033}.missing{display:grid;place-items:center;color:var(--vscode-descriptionForeground)}.list.mode-list .action,.combined-list .action{display:block}.list.mode-list .action img,.list.mode-list .missing,.combined-list .action img,.combined-list .missing{display:none}.list.mode-grid,.combined-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));align-content:start}.list.mode-grid .action,.combined-grid .action{display:flex;min-height:105px;flex-direction:column;text-align:center}.list.mode-combined{display:grid;grid-template-columns:minmax(130px,34%) minmax(108px,1fr);min-width:238px;overflow:hidden}.combined-list,.combined-grid{overflow:auto;min-height:0}.combined-list{border-right:1px solid var(--vscode-panel-border)}.hidden{display:none!important}.reference,.collision-card{padding:8px;border-bottom:1px solid var(--vscode-panel-border);border-left:4px solid var(--vscode-descriptionForeground)}.collision-card.authored{border-left-color:var(--vscode-testing-iconPassed)}.collision-card.parsed{border-left-color:var(--vscode-charts-blue)}.collision-card.runtime{border-left-color:var(--vscode-charts-purple)}.collision-nav{display:grid;grid-template-columns:auto minmax(80px,1fr) auto auto;gap:6px;align-items:center}.collision-record-nav{grid-template-columns:auto minmax(80px,1fr) auto}.collision-nav input{width:100%}.collision-layers{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:8px;padding:8px}.transform-controls,.property-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:6px;padding:8px}.transform-controls label,.property-controls label{display:grid;grid-template-columns:auto minmax(62px,1fr);gap:5px;align-items:center}.transform-angle{display:grid;grid-template-columns:auto minmax(80px,1fr) auto 70px;gap:4px}.transform-stage{display:grid;grid-template-columns:minmax(260px,2fr) minmax(180px,1fr);gap:8px;padding:8px}.transform-stage canvas{width:100%;height:360px;border:1px solid var(--vscode-panel-border);background:var(--vscode-editor-background);touch-action:none}.transform-readout{white-space:pre-wrap}.property-preview{margin:8px;padding:8px;white-space:pre-wrap;overflow:auto;border:1px solid var(--vscode-panel-border);background:var(--vscode-textCodeBlock-background)}.property-sources{padding:0 8px 8px}.reference.focused{outline:2px solid var(--vscode-focusBorder);outline-offset:-3px;background:var(--vscode-list-inactiveSelectionBackground)}.reference.exact{border-left-color:var(--vscode-testing-iconPassed)}.reference.unresolved,.reference.missing,.reference.ambiguous{border-left-color:var(--vscode-editorWarning-foreground)}.badge{float:right;border:1px solid currentColor;border-radius:8px;padding:1px 6px;font-size:10px}.muted{color:var(--vscode-descriptionForeground)}@media(max-width:760px){.collision-layers,.transform-stage{grid-template-columns:1fr}}@media(max-width:600px){.manage .status{width:100%;margin-left:0}.list.mode-combined{grid-template-columns:minmax(130px,34%) minmax(108px,1fr)}}
-  </style></head><body>${entityHeader.html()}<header class="bar"><strong>AIR Actions Browser</strong><button id="browserUndo" title="Undo the last edit in the focused file">↶ Undo</button><button id="browserRedo" title="Redo the last edit in the focused file">↷ Redo</button><button id="windowMode" data-ikm-action-icon="↗" aria-label="Float Window" title="Float Window"><span data-ikm-action-label>Float Window</span></button><button id="original" data-ikm-action-icon="▣" aria-label="Focus AIR Viewer" title="Focus AIR Viewer"><span data-ikm-action-label>Focus AIR Viewer</span></button><button id="source" data-ikm-action-icon="↗" aria-label="Open AIR Source Beside" title="Open the selected AIR source in a separate editor group and keep this browser available"><span data-ikm-action-label>Open AIR Source Beside</span></button><button id="closeBrowser" data-ikm-action-icon="×" aria-label="Close Browser" title="Close only this AIR Actions Browser"><span data-ikm-action-label>Close Browser</span></button>${presentation.chooserHtml()}</header><main class="panel"><div class="tabs"><button data-primary="actions">Actions</button><button data-primary="collisions">Collisions</button><button data-primary="references">References</button></div><div id="actionControls"><div class="manage"><select id="sort"><option value="number">Actions by number</option><option value="category">Functional categories</option><option value="name">Actions by name</option><option value="source">AIR source order</option></select><button id="newAction">New Action…</button><button id="duplicateAction">Duplicate Action…</button><button id="deleteActions">Delete Selected…</button><button id="markVisible">Mark Visible</button><button id="clearMarks">Clear</button><span id="selectionStatus" class="status muted"></span></div><div class="tabs"><button data-mode="list">List</button><button data-mode="grid">Thumbnails</button><button data-mode="combined">Combined</button></div><div class="tools"><input id="filter" placeholder="Filter actions"></div></div><div class="list mode-combined" id="list"></div><section class="collisions hidden" id="collisions"><div class="tools collision-nav"><button id="collisionPrevElement" title="Previous element" aria-label="Previous element" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous element</span></button><input id="collisionElement" type="range" min="0" max="0" value="0" aria-label="Animation element"><button id="collisionNextElement" title="Next element" aria-label="Next element" data-ikm-action-icon="▶"><span data-ikm-action-label>Next element</span></button><select id="collisionGroup"><option value="clsn1">Clsn1</option><option value="clsn2">Clsn2</option></select></div><div class="muted" id="collisionSummary" style="padding:8px"></div><div class="collision-layers"><section class="collision-card authored"><b>Authored AIR evidence</b><div id="collisionAuthored"></div></section><section class="collision-card parsed"><b>Parsed AIR collision preview</b><div class="muted">Pre-runtime target projection; runtime additions are not applied.</div><div class="collision-nav collision-record-nav"><button id="collisionPrevSlot" title="Previous parsed slot" aria-label="Previous parsed slot" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous parsed slot</span></button><input id="collisionSlot" type="range" min="0" max="0" value="0" aria-label="Parsed collision slot"><button id="collisionNextSlot" title="Next parsed slot" aria-label="Next parsed slot" data-ikm-action-icon="▶"><span data-ikm-action-label>Next parsed slot</span></button></div><div id="collisionParsed"></div><details id="collisionEditImpact"><summary>Edit ownership</summary><div id="collisionEditImpactBody" class="muted"></div></details></section><section class="collision-card runtime"><b>Runtime additions</b><div id="collisionRuntime"></div></section></div><div class="tools collision-nav collision-record-nav"><button id="collisionPrevRecord" title="Previous authored record" aria-label="Previous authored record" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous authored record</span></button><input id="collisionRecord" type="range" min="0" max="0" value="0" aria-label="Authored collision record"><button id="collisionNextRecord" title="Next authored record" aria-label="Next authored record" data-ikm-action-icon="▶"><span data-ikm-action-label>Next authored record</span></button></div></section><section class="references hidden" id="references"><div class="tabs" role="tablist" aria-label="Reference type"><button data-reference-view="animations">Animations</button><button data-reference-view="collision">Collision code</button></div><div class="tools"><select id="referenceScope"><option value="selected">Selected Action</option><option value="all">Whole character</option></select><select id="referenceStatus"><option value="all">All reference statuses</option><option value="exact">Exact only</option><option value="unresolved">Unresolved / missing / ambiguous</option></select><select id="collisionCategory" class="hidden"><option value="all">All collision categories</option><option value="geometry-mutation">Geometry mutation</option><option value="eligibility-filtering">Eligibility / filtering</option><option value="contact-consumer">Attack / reversal consumers</option><option value="collision-inspection">Collision reads / queries</option></select><select id="collisionRelation" class="hidden"><option value="all">All relationships</option><option value="same-state">Same StateDef</option><option value="conditional/dynamic">Conditional / dynamic</option><option value="global/shared">Global / shared</option><option value="unresolved">Unresolved</option></select><input id="referenceFilter" placeholder="Filter references"></div><div class="muted" id="referenceSummary" style="padding:8px"></div><div id="referenceList"></div></section></main><script>
-  const vscode=acquireVsCodeApi();${presentation.clientScript({vscodeVariable:'vscode'})}${contextHelp.clientScript()}
-  const model=${json(data)},saved=model.retargetState||vscode.getState()||{},sameAir=Boolean(model.retargetState)||saved.airPath===model.airPath&&saved.sourceFingerprint===model.sourceFingerprint;let selected=model.actions.find(a=>a.number===(sameAir&&Number.isInteger(saved.action)&&!model.initialOccurrence&&!model.forceInitialView?saved.action:model.initialAction))||model.actions[0]||null,marked=new Set(sameAir?(saved.marked||[selected?.number].filter(Number.isInteger)):[selected?.number].filter(Number.isInteger)),anchor=sameAir&&Number.isInteger(saved.anchor)?saved.anchor:selected?.number,mode=saved.mode||'combined',sortMode=saved.sortMode||'number',primaryView=model.initialView==='references'?'references':model.initialView==='collisions'?'collisions':model.initialView==='pushboxes'?'pushboxes':(sameAir&&['actions','collisions','references','pushboxes','inspector'].includes(saved.primaryView)?saved.primaryView:model.initialView),referenceView=model.initialView==='references'?model.initialReferenceView:(sameAir?saved.referenceView||'animations':'animations'),focusedOccurrence=model.initialOccurrence||(sameAir?saved.focusedOccurrence||'':''),collisionElement=model.forceInitialView?model.initialElementIndex:(sameAir&&Number.isInteger(saved.collisionElement)?saved.collisionElement:model.initialElementIndex),collisionGroup=model.forceInitialView?model.initialCollisionGroup:(sameAir&&['clsn1','clsn2'].includes(saved.collisionGroup)?saved.collisionGroup:model.initialCollisionGroup),collisionRecord=model.forceInitialView?model.initialCollisionRecord:(sameAir&&Number.isInteger(saved.collisionRecord)?saved.collisionRecord:model.initialCollisionRecord),collisionSlot=model.forceInitialView?model.initialCollisionSlot:(sameAir&&Number.isInteger(saved.collisionSlot)?saved.collisionSlot:model.initialCollisionSlot),collisionInspection=null,collisionEditImpact=null,collisionRoutes=[],collisionRequest=0,floating=Boolean(saved.floating),thumbs=new Map(),mutationBusy=false;
+  </style></head><body>${entityHeader.html()}<header class="bar"><strong>AIR Actions Browser</strong>${require('./air_browser_picker_control').pickerControlHtml()}<button id="browserUndo" title="Undo the last edit in the focused file">↶ Undo</button><button id="browserRedo" title="Redo the last edit in the focused file">↷ Redo</button><button id="windowMode" data-ikm-action-icon="↗" aria-label="Float Window" title="Float Window"><span data-ikm-action-label>Float Window</span></button><button id="original" data-ikm-action-icon="▣" aria-label="Focus AIR Viewer" title="Focus AIR Viewer"><span data-ikm-action-label>Focus AIR Viewer</span></button><button id="browserOwner" type="button" title="Choose the exact character DEF associated with this AIR">Choose character DEF…</button><span id="browserOwnerStatus" class="muted" role="status"></span><button id="source" data-ikm-action-icon="↗" aria-label="Open AIR Source Beside" title="Open the selected AIR source in a separate editor group and keep this browser available"><span data-ikm-action-label>Open AIR Source Beside</span></button><button id="closeBrowser" data-ikm-action-icon="×" aria-label="Close Browser" title="Close only this AIR Actions Browser"><span data-ikm-action-label>Close Browser</span></button>${presentation.chooserHtml()}</header><main class="panel"><div class="tabs"><button data-primary="actions">Actions</button><button data-primary="collisions">Collisions</button><button data-primary="references">References</button></div><div id="actionControls">${hasRightActionOrganizer(data.browserRole,data)?'<button type="button" id="openOrganizerAction">Open Action</button>':''}<div class="manage"><select id="sort"><option value="number">Actions by number</option><option value="category">Functional categories</option><option value="name">Actions by name</option><option value="source">AIR source order</option></select><button id="newAction">New Action…</button><button id="duplicateAction">Duplicate Action…</button><button id="deleteActions">Delete Selected…</button><button id="markVisible">Mark Visible</button><button id="clearMarks">Clear</button><button id="showMarked" aria-pressed="false">Show marked</button><button id="clearHidden">Clear hidden</button><button id="invertVisible">Invert visible</button><span id="selectionStatus" class="status muted"></span></div><div class="tabs"><button data-mode="list">List</button><button data-mode="grid">Thumbnails</button><button data-mode="combined">Combined</button></div><div class="tools"><input id="filter" placeholder="Filter actions"></div></div><div class="list mode-combined" id="list"></div><section class="collisions hidden" id="collisions"><div class="tools collision-nav"><button id="collisionPrevElement" title="Previous element" aria-label="Previous element" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous element</span></button><input id="collisionElement" type="range" min="0" max="0" value="0" aria-label="Animation element"><button id="collisionNextElement" title="Next element" aria-label="Next element" data-ikm-action-icon="▶"><span data-ikm-action-label>Next element</span></button><select id="collisionGroup"><option value="clsn1">Clsn1</option><option value="clsn2">Clsn2</option></select></div><div class="muted" id="collisionSummary" style="padding:8px"></div><div class="collision-layers"><section class="collision-card authored"><b>Authored AIR evidence</b><div id="collisionAuthored"></div></section><section class="collision-card parsed"><b>Parsed AIR collision preview</b><div class="muted">Pre-runtime target projection; runtime additions are not applied.</div><div class="collision-nav collision-record-nav"><button id="collisionPrevSlot" title="Previous parsed slot" aria-label="Previous parsed slot" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous parsed slot</span></button><input id="collisionSlot" type="range" min="0" max="0" value="0" aria-label="Parsed collision slot"><button id="collisionNextSlot" title="Next parsed slot" aria-label="Next parsed slot" data-ikm-action-icon="▶"><span data-ikm-action-label>Next parsed slot</span></button></div><div id="collisionParsed"></div><details id="collisionEditImpact"><summary>Edit ownership</summary><div id="collisionEditImpactBody" class="muted"></div></details></section><section class="collision-card runtime"><b>Runtime additions</b><div id="collisionRuntime"></div></section></div><div class="tools collision-nav collision-record-nav"><button id="collisionPrevRecord" title="Previous authored record" aria-label="Previous authored record" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous authored record</span></button><input id="collisionRecord" type="range" min="0" max="0" value="0" aria-label="Authored collision record"><button id="collisionNextRecord" title="Next authored record" aria-label="Next authored record" data-ikm-action-icon="▶"><span data-ikm-action-label>Next authored record</span></button></div></section><section class="references hidden" id="references"><div class="tabs" role="tablist" aria-label="Reference type"><button data-reference-view="animations">Animations</button><button data-reference-view="collision">Collision code</button></div><div class="tools"><select id="referenceScope"><option value="selected">Selected Action</option><option value="all">Whole character</option></select><select id="referenceStatus"><option value="all">All reference statuses</option><option value="exact">Exact only</option><option value="unresolved">Unresolved / missing / ambiguous</option></select><select id="collisionCategory" class="hidden"><option value="all">All collision categories</option><option value="geometry-mutation">Geometry mutation</option><option value="eligibility-filtering">Eligibility / filtering</option><option value="contact-consumer">Attack / reversal consumers</option><option value="collision-inspection">Collision reads / queries</option></select><select id="collisionRelation" class="hidden"><option value="all">All relationships</option><option value="same-state">Same StateDef</option><option value="conditional/dynamic">Conditional / dynamic</option><option value="global/shared">Global / shared</option><option value="unresolved">Unresolved</option></select><input id="referenceFilter" placeholder="Filter references"></div><div class="muted" id="referenceSummary" style="padding:8px"></div><div id="referenceList"></div></section></main><script>
+  const nativeWebview=acquireVsCodeApi(),wireRenderToken=${json(data.browserRenderToken || '')},renderScopedMessages=new Set(${json([...RENDER_SCOPED_MESSAGES])});
+  const vscode=wireRenderToken?{
+    getState:()=>nativeWebview.getState(),setState:state=>nativeWebview.setState(state),
+    postMessage:message=>nativeWebview.postMessage(renderScopedMessages.has(message.type)?{...message,browserRenderToken:wireRenderToken}:message)
+  }:nativeWebview;
+  addEventListener('message',event=>{
+    const replyToken=event.data?.browserRenderToken;
+    if(typeof replyToken==='string'&&replyToken!==wireRenderToken)event.stopImmediatePropagation();
+  },true);
+  ${presentation.clientScript({vscodeVariable:'vscode'})}${contextHelp.clientScript()}
+  const model=${json(data)},localState=vscode.getState()||{};
+  const sameConnectedBinding=JSON.stringify(localState.connectedAirBinding??null)===JSON.stringify(model.connectedAirBinding??null)&&(!model.connectedAirBinding||JSON.stringify(localState.ownerDefs)===JSON.stringify(model.ownerDefs));
+  const sameSavedBinding=localState.airPath===model.airPath&&localState.sffPath===model.sffPath&&localState.ownerDef===model.ownerDef&&(localState.uiOwner||'')===(model.uiOwner||'')&&(localState.uiOwnerHash||'')===(model.uiOwnerHash||'')&&localState.sourceFingerprint===model.sourceFingerprint&&sameConnectedBinding&&(!model.browserId||!localState.browserId||localState.browserId===model.browserId);
+  const sameRender=typeof model.browserRenderToken==='string'&&localState.browserRenderToken===model.browserRenderToken&&sameSavedBinding;
+  const saved=sameRender?localState:(model.retargetState||localState),sameAir=Boolean(model.retargetState)||sameSavedBinding,forceInitialView=!sameRender&&(model.forceInitialView||Boolean(model.initialOccurrence));
+  const browserViews=['actions','sprites','layers','collisions','references','pushboxes','inspector'];
+  if(model.retargetState&&!sameRender)vscode.setState(saved);
+  let selected=model.actions.find(a=>a.number===(sameAir&&Number.isInteger(saved.action)&&!forceInitialView?saved.action:model.initialAction))||model.actions[0]||null;
+  let marked=new Set(sameAir?(saved.marked||[selected?.number].filter(Number.isInteger)):[selected?.number].filter(Number.isInteger)),anchor=sameAir&&Number.isInteger(saved.anchor)?saved.anchor:selected?.number;
+  const organizerOpen=document.getElementById('openOrganizerAction');
+  let mode=organizerOpen?(sameAir&&saved.mode)||model.rightActionView||'list':saved.mode||'combined',sortMode=saved.sortMode||'number',primaryView=!forceInitialView&&sameAir&&browserViews.includes(saved.primaryView)?saved.primaryView:model.initialView;
+  let lastBrowserCardFocus=null,hasLiveBrowserFocus=false,passiveStartupInput=false;
+  let passiveScrollPending=model.passiveRefresh&&sameAir;
+  let browserHeaderPinned = saved.browserHeaderPinned !== false;
+  let referenceView=forceInitialView&&model.initialView==='references'?model.initialReferenceView:(sameAir?saved.referenceView||'animations':model.initialReferenceView||'animations');
+  let focusedOccurrence=(forceInitialView&&model.initialOccurrence)||(sameAir?saved.focusedOccurrence||'':''),collisionElement=forceInitialView?model.initialElementIndex:(sameAir&&Number.isInteger(saved.collisionElement)?saved.collisionElement:model.initialElementIndex);
+  let collisionGroup=forceInitialView?model.initialCollisionGroup:(sameAir&&['clsn1','clsn2'].includes(saved.collisionGroup)?saved.collisionGroup:model.initialCollisionGroup),collisionRecord=forceInitialView?model.initialCollisionRecord:(sameAir&&Number.isInteger(saved.collisionRecord)?saved.collisionRecord:model.initialCollisionRecord),collisionSlot=forceInitialView?model.initialCollisionSlot:(sameAir&&Number.isInteger(saved.collisionSlot)?saved.collisionSlot:model.initialCollisionSlot),collisionInspection=null,collisionEditImpact=null,collisionRoutes=[],collisionRequest=0,floating=Boolean(saved.floating),thumbs=new Map(),mutationBusy=false;
   let renderedPrimaryView=primaryView;const windowMode=document.getElementById('windowMode'),original=document.getElementById('original'),source=document.getElementById('source'),closeBrowser=document.getElementById('closeBrowser'),sort=document.getElementById('sort'),filter=document.getElementById('filter'),list=document.getElementById('list'),newAction=document.getElementById('newAction'),duplicateAction=document.getElementById('duplicateAction'),deleteActions=document.getElementById('deleteActions'),markVisible=document.getElementById('markVisible'),clearMarks=document.getElementById('clearMarks'),selectionStatus=document.getElementById('selectionStatus'),referenceScope=document.getElementById('referenceScope'),referenceStatus=document.getElementById('referenceStatus'),collisionCategory=document.getElementById('collisionCategory'),collisionRelation=document.getElementById('collisionRelation'),referenceFilter=document.getElementById('referenceFilter'),collisionElementInput=document.getElementById('collisionElement'),collisionGroupInput=document.getElementById('collisionGroup'),collisionRecordInput=document.getElementById('collisionRecord'),collisionSlotInput=document.getElementById('collisionSlot'),collisionPrevElementButton=document.getElementById('collisionPrevElement'),collisionNextElementButton=document.getElementById('collisionNextElement'),collisionPrevRecordButton=document.getElementById('collisionPrevRecord'),collisionNextRecordButton=document.getElementById('collisionNextRecord'),collisionPrevSlotButton=document.getElementById('collisionPrevSlot'),collisionNextSlotButton=document.getElementById('collisionNextSlot'),collisionSummaryNode=document.getElementById('collisionSummary'),collisionAuthoredNode=document.getElementById('collisionAuthored'),collisionParsedNode=document.getElementById('collisionParsed'),collisionEditImpactBody=document.getElementById('collisionEditImpactBody'),collisionRuntimeNode=document.getElementById('collisionRuntime');
-  let collisionMode=model.forceInitialView?model.initialCollisionMode:(sameAir&&['inspect','transform','properties','assistance'].includes(saved.collisionMode)?saved.collisionMode:model.initialCollisionMode),transformAvailability={resolved:false,available:false,reason:'Load exact collision evidence first.'},transformProjection=null,transformScaleSource=null,transformRequest=0,pivotRequest=0,transformViewport=null,runtimeControllerResponse=null,runtimeControllerRequest=0,runtimeApplyRequest=0,propertyProjection=null,propertyRequest=0,destinationReview=null,destinationRequest=0,applyRequest=0,existingItem=null,existingValue='',assistanceProjection=null,assistanceRequest=0;
+  let collisionMode=forceInitialView?model.initialCollisionMode:(sameAir&&['inspect','transform','properties','assistance'].includes(saved.collisionMode)?saved.collisionMode:model.initialCollisionMode),transformAvailability={resolved:false,available:false,reason:'Load exact collision evidence first.'},transformProjection=null,transformScaleSource=null,transformRequest=0,pivotRequest=0,transformViewport=null,runtimeControllerResponse=null,runtimeControllerRequest=0,runtimeApplyRequest=0,propertyProjection=null,propertyRequest=0,destinationReview=null,destinationRequest=0,applyRequest=0,existingItem=null,existingValue='',assistanceProjection=null,assistanceRequest=0;
   const collisionInspectParts=[document.querySelector('.collision-layers'),collisionRecordInput.closest('.tools')],collisionModeTabs=document.createElement('div');collisionModeTabs.className='tabs';collisionModeTabs.innerHTML='<button data-collision-mode="inspect">Inspect</button><button data-collision-mode="transform" class="hidden">Transform preview</button><button data-collision-mode="properties">Properties</button><button data-collision-mode="assistance">Assistance</button>';collisionSummaryNode.before(collisionModeTabs);
   const collisionTransform=document.createElement('section');collisionTransform.id='collisionTransform';collisionTransform.className='hidden';collisionTransform.setAttribute('role','tabpanel');collisionTransform.setAttribute('aria-labelledby','airCollisionTransformTab');collisionTransform.innerHTML='<div id="transformInputControls" class="transform-controls"><label>Scale X <input id="transformScaleX" type="number" step="0.05" value="1"></label><label>Scale Y <input id="transformScaleY" type="number" step="0.05" value="1"></label><label>Angle <span class="transform-angle"><button id="transformAngleDown" title="Decrease angle" aria-label="Decrease angle" data-ikm-action-icon="◀"><span data-ikm-action-label>Decrease angle</span></button><input id="transformAngle" type="range" min="-360" max="360" step="1" value="0"><button id="transformAngleUp" title="Increase angle" aria-label="Increase angle" data-ikm-action-icon="▶"><span data-ikm-action-label>Increase angle</span></button><input id="transformAngleNumber" type="number" step="1" value="0"></span></label><label>Pivot <select id="transformPivotPreset"><option value="axis">AIR axis</option><option value="center">Box center</option><option value="top-left">Top left</option><option value="top-right">Top right</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="custom">Custom / drag</option></select></label><label>Pivot X <input id="transformPivotX" type="number" step="0.5" value="0"></label><label>Pivot Y <input id="transformPivotY" type="number" step="0.5" value="0"></label></div><div id="transformStatus" class="muted" style="padding:0 8px">Known-input plan preview — not live runtime.</div><div class="transform-stage"><canvas id="transformCanvas" width="900" height="500" aria-label="Transformed collision preview"></canvas><div id="transformReadout" class="transform-readout muted"></div></div><details id="runtimeControllerReview" class="property-sources"><summary>Reviewed source controller</summary><div class="tools collision-record-nav"><button id="runtimeControllerPrevious" title="Previous exact controller" aria-label="Previous exact controller" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous exact controller</span></button><input id="runtimeControllerSlider" type="range" min="0" max="0" value="0" aria-label="Exact runtime collision controller"><button id="runtimeControllerNext" title="Next exact controller" aria-label="Next exact controller" data-ikm-action-icon="▶"><span data-ikm-action-label>Next exact controller</span></button></div><div class="transform-controls"><label>Controller <select id="runtimeController"><option value="">Choose exact controller</option></select></label><label>Group <select id="runtimeControllerGroup"><option value="-1">All</option><option value="0">None</option><option value="1">Clsn1</option><option value="2">Clsn2</option><option value="3">Size</option><option value="4">Dummy</option></select></label><label>Index <input id="runtimeControllerIndex" type="number" step="1" value="0"></label><label class="runtime-rect">Left <input id="runtimeRectLeft" type="number" step="1" value="0"></label><label class="runtime-rect">Top <input id="runtimeRectTop" type="number" step="1" value="0"></label><label class="runtime-rect">Right <input id="runtimeRectRight" type="number" step="1" value="0"></label><label class="runtime-rect">Bottom <input id="runtimeRectBottom" type="number" step="1" value="0"></label></div><div class="tools"><span id="runtimeControllerKind" class="badge">No controller</span><button id="runtimeControllerReviewButton">Review exact diff</button><button id="runtimeControllerApply" class="hidden" disabled>Apply reviewed diff…</button></div><div id="runtimeControllerStatus" class="muted" style="padding:0 8px">Open this section to scan exact assigned ZSS sources.</div><pre id="runtimeControllerDiff" class="property-preview"></pre></details>';document.getElementById('collisions').append(collisionTransform);
   const transformModeButton=collisionModeTabs.querySelector('[data-collision-mode="transform"]'),transformInputControls=document.getElementById('transformInputControls'),transformScaleX=document.getElementById('transformScaleX'),transformScaleY=document.getElementById('transformScaleY'),transformAngle=document.getElementById('transformAngle'),transformAngleNumber=document.getElementById('transformAngleNumber'),transformPivotPreset=document.getElementById('transformPivotPreset'),transformPivotX=document.getElementById('transformPivotX'),transformPivotY=document.getElementById('transformPivotY'),transformStatus=document.getElementById('transformStatus'),transformCanvas=document.getElementById('transformCanvas'),transformReadout=document.getElementById('transformReadout'),runtimeControllerReview=document.getElementById('runtimeControllerReview'),runtimeController=document.getElementById('runtimeController'),runtimeControllerSlider=document.getElementById('runtimeControllerSlider'),runtimeControllerPrevious=document.getElementById('runtimeControllerPrevious'),runtimeControllerNext=document.getElementById('runtimeControllerNext'),runtimeControllerGroup=document.getElementById('runtimeControllerGroup'),runtimeControllerIndex=document.getElementById('runtimeControllerIndex'),runtimeControllerKind=document.getElementById('runtimeControllerKind'),runtimeControllerStatus=document.getElementById('runtimeControllerStatus'),runtimeControllerDiff=document.getElementById('runtimeControllerDiff'),runtimeControllerReviewButton=document.getElementById('runtimeControllerReviewButton'),runtimeControllerApply=document.getElementById('runtimeControllerApply'),runtimeRectInputs=['runtimeRectLeft','runtimeRectTop','runtimeRectRight','runtimeRectBottom'].map(id=>document.getElementById(id));
@@ -1602,12 +1947,272 @@ function htmlBase(data) {
   const collisionAssistance=document.createElement('section');collisionAssistance.id='collisionAssistance';collisionAssistance.className='hidden';collisionAssistance.innerHTML='<div class="property-controls"><label>Reference frame <span><button id="assistRefPrev" title="Previous reference frame" aria-label="Previous reference frame" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous reference frame</span></button><input id="assistReference" type="range" min="0" max="0" value="0"><button id="assistRefNext" title="Next reference frame" aria-label="Next reference frame" data-ikm-action-icon="▶"><span data-ikm-action-label>Next reference frame</span></button></span></label><label>Target range <span><input id="assistStart" type="number" min="0" value="0" style="width:70px"> – <input id="assistEnd" type="number" min="0" value="0" style="width:70px"></span></label><span><button id="assistAddRange">Add range</button><button id="assistAll">All visible</button><button id="assistClear">Clear</button></span><label><input id="assistClsn1" type="checkbox" checked> Clsn1 cap <input id="assistClsn1Cap" type="number" min="0" max="64" value="4"></label><label><input id="assistClsn2" type="checkbox" checked> Clsn2 cap <input id="assistClsn2Cap" type="number" min="0" max="64" value="4"></label><label><input id="assistFrameLock" type="checkbox"> Lock viewed target frame</label><button id="assistGenerate">Generate / Refresh</button></div><div id="assistStatus" class="muted" style="padding:0 8px">Read-only source-backed proposals. No AIR edits or runtime simulation.</div><div class="tools collision-nav"><button id="assistTargetPrev" title="Previous target frame" aria-label="Previous target frame" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous target frame</span></button><input id="assistTarget" type="range" min="0" max="0" value="0"><button id="assistTargetNext" title="Next target frame" aria-label="Next target frame" data-ikm-action-icon="▶"><span data-ikm-action-label>Next target frame</span></button><span id="assistTargetLabel"></span></div><details id="assistProtection"><summary>Protection</summary><div class="tools"><button id="assistProtectClsn1">Clsn1</button><button id="assistProtectClsn2">Clsn2</button><button id="assistProtectPrev" title="Previous existing collision box" aria-label="Previous existing collision box" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous existing collision box</span></button><input id="assistProtectBox" type="range" min="0" max="0" value="0" aria-label="Existing collision box"><button id="assistProtectNext" title="Next existing collision box" aria-label="Next existing collision box" data-ikm-action-icon="▶"><span data-ikm-action-label>Next existing collision box</span></button><span id="assistProtectLabel"></span><label><input id="assistProtectLock" type="checkbox"> Protect this existing box</label></div><div id="assistProtectStatus" class="muted">Temporary proposal protection; this does not edit AIR or accept a proposal.</div></details><canvas id="assistCanvas" width="900" height="360" style="width:100%;height:300px;border:1px solid var(--vscode-panel-border)"></canvas><pre id="assistReadout" class="property-preview"></pre><details id="assistSelectionReview"><summary>Selection review</summary><div class="tools"><label><input id="assistAcceptFrame" type="checkbox"> Whole frame</label><button id="assistReviewClsn1">Clsn1</button><button id="assistReviewClsn2">Clsn2</button><label><input id="assistAcceptGroup" type="checkbox"> Whole group</label></div><div class="tools collision-nav"><button id="assistBoxPrev" title="Previous proposal" aria-label="Previous proposal" data-ikm-action-icon="◀"><span data-ikm-action-label>Previous proposal</span></button><input id="assistBox" type="range" min="0" max="0" value="0" aria-label="Assistance proposal box"><button id="assistBoxNext" title="Next proposal" aria-label="Next proposal" data-ikm-action-icon="▶"><span data-ikm-action-label>Next proposal</span></button><span id="assistBoxLabel"></span><label><input id="assistAcceptBox" type="checkbox"> Include box</label></div><div class="transform-controls"><label>X1 <input id="assistRectX1" type="number" step="1"></label><label>Y1 <input id="assistRectY1" type="number" step="1"></label><label>X2 <input id="assistRectX2" type="number" step="1"></label><label>Y2 <input id="assistRectY2" type="number" step="1"></label></div><div class="tools"><button id="assistReviewSelected" disabled>Review selected proposals</button><span id="assistReviewStatus" class="muted">Select unlocked proposals to review.</span></div><pre id="assistReviewReadout" class="property-preview"></pre><div class="tools"><button id="assistApplyReviewed" class="hidden" disabled>Apply reviewed proposals</button></div></details>';document.getElementById('collisions').append(collisionAssistance);
   const propertyFamily=document.getElementById('propertyFamily'),propertyKind=document.getElementById('propertyKind'),propertyAttr=document.getElementById('propertyAttr'),propertyTime=document.getElementById('propertyTime'),propertyOwner=document.getElementById('propertyOwner'),propertyCheck=document.getElementById('propertyCheck'),propertyRequire=document.getElementById('propertyRequire'),propertyPlayer=document.getElementById('propertyPlayer'),propertyProjectileIndex=document.getElementById('propertyProjectileIndex'),propertyPlayerNo=document.getElementById('propertyPlayerNo'),propertyPlayerId=document.getElementById('propertyPlayerId'),propertySlot=document.getElementById('propertySlot'),propertyStack=document.getElementById('propertyStack'),propertyStatus=document.getElementById('propertyStatus'),propertyPreview=document.getElementById('propertyPreview'),propertyRuntimeEvidence=document.getElementById('propertyRuntimeEvidence'),propertyRuntimeEvidenceStatus=document.getElementById('propertyRuntimeEvidenceStatus'),propertyRuntimeEvidenceRows=document.getElementById('propertyRuntimeEvidenceRows'),propertySources=document.getElementById('propertySources'),propertyDestinationReview=document.getElementById('propertyDestinationReview'),propertyDestinationLabel=document.getElementById('propertyDestinationLabel'),propertyDestination=document.getElementById('propertyDestination'),propertyDestinationPrevious=document.getElementById('propertyDestinationPrevious'),propertyDestinationSlider=document.getElementById('propertyDestinationSlider'),propertyDestinationNext=document.getElementById('propertyDestinationNext'),propertyEditActionLabel=document.getElementById('propertyEditActionLabel'),propertyEditAction=document.getElementById('propertyEditAction'),propertyExistingValueLabel=document.getElementById('propertyExistingValueLabel'),propertyExistingValue=document.getElementById('propertyExistingValue'),propertyReviewField=document.getElementById('propertyReviewField'),propertyDestinationApply=document.getElementById('propertyDestinationApply'),propertyDestinationStatus=document.getElementById('propertyDestinationStatus'),propertyDestinationDiff=document.getElementById('propertyDestinationDiff'),characterCollisionContextStatus=document.getElementById('characterCollisionContextStatus'),characterCollisionContextRows=document.getElementById('characterCollisionContextRows');
   const assistReference=document.getElementById('assistReference'),assistStart=document.getElementById('assistStart'),assistEnd=document.getElementById('assistEnd'),assistClsn1=document.getElementById('assistClsn1'),assistClsn2=document.getElementById('assistClsn2'),assistClsn1Cap=document.getElementById('assistClsn1Cap'),assistClsn2Cap=document.getElementById('assistClsn2Cap'),assistFrameLock=document.getElementById('assistFrameLock'),assistTarget=document.getElementById('assistTarget'),assistStatus=document.getElementById('assistStatus'),assistTargetLabel=document.getElementById('assistTargetLabel'),assistProtectBox=document.getElementById('assistProtectBox'),assistProtectLabel=document.getElementById('assistProtectLabel'),assistProtectLock=document.getElementById('assistProtectLock'),assistProtectStatus=document.getElementById('assistProtectStatus'),assistCanvas=document.getElementById('assistCanvas'),assistReadout=document.getElementById('assistReadout'),assistAcceptFrame=document.getElementById('assistAcceptFrame'),assistAcceptGroup=document.getElementById('assistAcceptGroup'),assistAcceptBox=document.getElementById('assistAcceptBox'),assistBox=document.getElementById('assistBox'),assistBoxLabel=document.getElementById('assistBoxLabel'),assistReviewSelected=document.getElementById('assistReviewSelected'),assistReviewStatus=document.getElementById('assistReviewStatus'),assistReviewReadout=document.getElementById('assistReviewReadout'),assistApplyReviewed=document.getElementById('assistApplyReviewed'),assistRectInputs=['assistRectX1','assistRectY1','assistRectX2','assistRectY2'].map(id=>document.getElementById(id)),initialAssistance=sameAir&&saved.assistanceState?saved.assistanceState:model.initialAssistance;let assistTargets=[...(initialAssistance?.targetElementIndices||[])],assistLockedFrames=new Set(initialAssistance?.locks?.frames||[]),assistLockedBoxes=new Set(),assistProtectGroup='clsn1',assistProtectPosition=0,assistUiOmitted=0,assistReviewGroup='clsn1',assistBoxPosition=0,assistanceDraft=null,assistanceReview=null,assistanceReviewAcceptance='',assistanceApplyAuthority=null,assistanceReviewRequest=0,assistanceApplyRequest=-1;assistReference.value=String(initialAssistance?.referenceElementIndex||0);assistClsn1.checked=initialAssistance?.groups?.clsn1?.enabled!==false;assistClsn2.checked=initialAssistance?.groups?.clsn2?.enabled!==false;assistClsn1Cap.value=String(initialAssistance?.groups?.clsn1?.cap??4);assistClsn2Cap.value=String(initialAssistance?.groups?.clsn2?.cap??4);assistTarget.value=String(initialAssistance?.targetPosition||0);
-  function label(a){return a.name||('Action '+a.number)}function visible(){const query=filter.value.trim().toLowerCase(),items=model.actions.filter(a=>!query||('action '+a.number+' '+label(a)+' '+(a.category||'')+' '+(a.aliases||[]).join(' ')).toLowerCase().includes(query));if(sortMode==='source')items.sort((a,b)=>a.sourceOrder-b.sourceOrder);else if(sortMode==='name')items.sort((a,b)=>label(a).localeCompare(label(b),undefined,{numeric:true,sensitivity:'base'})||a.number-b.number);else if(sortMode==='category')items.sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.number-b.number);else items.sort((a,b)=>a.number-b.number);return items}function activeScrollNode(){return document.querySelector('.list:not(.hidden),.collisions:not(.hidden),.references:not(.hidden)')}function persist(){const focused=document.activeElement?.id||'',scrollTop=Math.max(0,Math.round(activeScrollNode()?.scrollTop||0));vscode.setState({airPath:model.airPath,ownerDef:model.ownerDef,sourceFingerprint:model.sourceFingerprint,action:selected?.number,marked:[...marked],anchor,mode,sortMode,filter:filter.value,referenceFilter:document.getElementById('referenceFilter')?.value||'',primaryView,referenceView,focusedOccurrence,referenceScope:document.getElementById('referenceScope')?.value||model.initialReferenceScope,collisionElement,collisionGroup,collisionRecord,collisionSlot,floating,browserFocusId:focused,browserScrollTop:scrollTop,assistanceState:typeof assistanceState==='function'?assistanceState():model.initialAssistance})}function windowLabel(){const label=floating?'Return to Main Window':'Float Window';windowMode.dataset.ikmActionIcon=floating?'↙':'↗';windowMode.setAttribute('aria-label',label);windowMode.querySelector('[data-ikm-action-label]').textContent=label;windowMode.title=floating?'Retab this workspace in the main VS Code window':'Move this workspace into a floating VS Code window'}function publishSelection(){persist();vscode.postMessage({type:'selection',action:selected?.number,marked:[...marked],anchor})}
+  function label(a){return a.name||('Action '+a.number)}let showOnlyMarked=sameAir&&saved.showOnlyMarked===true;function visible(){const query=filter.value.trim().toLowerCase(),items=model.actions.filter(a=>showOnlyMarked?marked.has(a.number):!query||('action '+a.number+' '+label(a)+' '+(a.category||'')+' '+(a.aliases||[]).join(' ')).toLowerCase().includes(query));if(sortMode==='source')items.sort((a,b)=>a.sourceOrder-b.sourceOrder);else if(sortMode==='name')items.sort((a,b)=>label(a).localeCompare(label(b),undefined,{numeric:true,sensitivity:'base'})||a.number-b.number);else if(sortMode==='category')items.sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.number-b.number);else items.sort((a,b)=>a.number-b.number);return items}function activeScrollNode(){return document.scrollingElement||document.documentElement}function persist(){
+    const active=document.activeElement;
+    const keepRetainedFocus=model.passiveRefresh&&sameAir&&!forceInitialView&&primaryView===saved.primaryView&&
+      !hasLiveBrowserFocus&&isNeutralBrowserFocus(active);
+    const focused=keepRetainedFocus?(saved.browserFocusId||''):(active?.id||'');
+    const scrollTop=passiveScrollPending?saved.browserScrollTop:Math.max(0,Math.round(activeScrollNode()?.scrollTop||0));
+    const card=keepRetainedFocus?saved.browserCardFocus:active===windowMode?lastBrowserCardFocus:browserCardFocus(active);
+    vscode.setState({airPath:model.airPath,sffPath:model.sffPath,ownerDef:model.ownerDef,connectedAirBinding:model.connectedAirBinding,ownerDefs:model.ownerDefs,uiOwner:model.uiOwner,uiOwnerHash:model.uiOwnerHash,sourceFingerprint:model.sourceFingerprint,browserId:model.browserId,browserRole:model.browserRole,browserRenderToken:model.browserRenderToken,action:selected?.number,marked:[...marked],anchor,mode,sortMode,filter:filter.value,showOnlyMarked,referenceFilter:document.getElementById('referenceFilter')?.value||'',referenceStatus:referenceStatus.value,collisionCategory:collisionCategory.value,collisionRelation:collisionRelation.value,primaryView,referenceView,focusedOccurrence,referenceScope:document.getElementById('referenceScope')?.value||model.initialReferenceScope,collisionElement,collisionGroup,collisionRecord,collisionSlot,floating,browserHeaderPinned,browserFocusId:focused,browserCardFocus:card?.section===primaryView?card:null,browserScrollTop:scrollTop,assistanceState:typeof assistanceState==='function'?assistanceState():model.initialAssistance,spriteDialogDraft:globalThis.ikemenSpriteDialogDraft!==undefined?globalThis.ikemenSpriteDialogDraft:(sameAir?saved.spriteDialogDraft??null:null)})}function windowLabel(){const label=floating?'Return to Main Window':'Float Window';windowMode.dataset.ikmActionIcon=floating?'↙':'↗';windowMode.setAttribute('aria-label',label);windowMode.querySelector('[data-ikm-action-label]').textContent=label;windowMode.title=floating?'Retab this workspace in the main VS Code window':'Move this workspace into a floating VS Code window'}function publishSelection(marksOnly=false){persist();vscode.postMessage({type:'selection',action:selected?.number,marked:[...marked],anchor,...(marksOnly?{marksOnly:true}:{})})}
   function setActionableDisabled(control,disabled,reason,enabledTitle=''){if(!control)return;if(!Object.prototype.hasOwnProperty.call(control.dataset,'enabledTitle'))control.dataset.enabledTitle=enabledTitle||control.title||'';if(!Object.prototype.hasOwnProperty.call(control.dataset,'enabledAriaLabel'))control.dataset.enabledAriaLabel=control.getAttribute('aria-label')||'';if(!Object.prototype.hasOwnProperty.call(control.dataset,'enabledAriaDescription'))control.dataset.enabledAriaDescription=control.getAttribute('aria-description')||'';control.disabled=Boolean(disabled);control.title=disabled?(reason||'This action is currently unavailable.'):(enabledTitle||control.dataset.enabledTitle);if(disabled){control.setAttribute('aria-description',control.title);const explicit=control.dataset.enabledAriaLabel,buttonText=String(control.tagName||'').toLowerCase()==='button'?(control.textContent||'').trim():'';if(explicit||buttonText)control.setAttribute('aria-label',(explicit||buttonText)+'. '+control.title)}else{if(control.dataset.enabledAriaLabel)control.setAttribute('aria-label',control.dataset.enabledAriaLabel);else control.removeAttribute('aria-label');if(control.dataset.enabledAriaDescription)control.setAttribute('aria-description',control.dataset.enabledAriaDescription);else control.removeAttribute('aria-description')}}
-  function restoreBrowserItemFocus(root,key,value,secondaryKey='',secondaryValue=''){requestAnimationFrame(()=>{const target=[...root.querySelectorAll('[data-'+key+']')].find(item=>String(item.dataset[key])===String(value)&&(!secondaryKey||String(item.dataset[secondaryKey])===String(secondaryValue)));target?.focus()})}
-  function choose(a,event,kind){const shown=visible();selected=a;if(event.shiftKey&&Number.isInteger(anchor)){const from=shown.findIndex(x=>x.number===anchor),to=shown.findIndex(x=>x.number===a.number);if(from>=0&&to>=0)for(let index=Math.min(from,to);index<=Math.max(from,to);index++)marked.add(shown[index].number)}else if(event.ctrlKey||event.metaKey){if(marked.has(a.number))marked.delete(a.number);else marked.add(a.number);anchor=a.number}else{marked.clear();marked.add(a.number);anchor=a.number}publishSelection();render();restoreBrowserItemFocus(list,'action',a.number,'actionKind',kind)}
-  function card(a,kind){const button=document.createElement('button'),uri=thumbs.get(a.number);button.className='action'+(a===selected?' active':'')+(marked.has(a.number)?' marked':'');button.dataset.action=String(a.number);button.dataset.actionKind=kind;button.setAttribute('aria-current',a===selected?'true':'false');if(kind!=='list'){if(uri){const image=document.createElement('img');image.src=uri;image.alt='Action '+a.number+' thumbnail';button.append(image)}else{const missing=document.createElement('span');missing.className='missing';missing.textContent='Missing';button.append(missing)}}const text=document.createElement('span'),strong=document.createElement('b'),detail=document.createElement('span');strong.textContent=a.number+' · '+label(a);detail.className='muted';detail.textContent=a.frames.length+' frame(s)';text.append(strong,document.createElement('br'),detail);button.append(text);button.title='Action '+a.number+(a.category?' · '+a.category:'')+' · Ctrl selects individually · Shift selects a range';button.onclick=event=>choose(a,event,kind);return button}
-  function updateControls(){selectionStatus.textContent=marked.size+' animation'+(marked.size===1?'':'s')+' marked'+(selected?' · Action '+selected.number+' current':' · no current Action');const busyReason='Wait for the current AIR edit to finish.';setActionableDisabled(newAction,mutationBusy,busyReason,'Create a new AIR Action');setActionableDisabled(duplicateAction,mutationBusy||!selected||marked.size>1,mutationBusy?busyReason:!selected?'Select an AIR Action to duplicate.':'Mark no more than one Action before duplicating.','Duplicate the current AIR Action');duplicateAction.textContent=selected?'Duplicate Action '+selected.number+'…':'Duplicate Action…';setActionableDisabled(deleteActions,mutationBusy||!marked.size,mutationBusy?busyReason:'Mark one or more Actions to delete.','Delete the marked AIR Actions');deleteActions.textContent=marked.size?'Delete Selected ('+marked.size+')…':'Delete Selected…';setActionableDisabled(markVisible,mutationBusy,busyReason,'Mark every currently visible Action');setActionableDisabled(clearMarks,mutationBusy||!marked.size,mutationBusy?busyReason:'No Actions are marked.','Clear all marked Actions')}function render(){persist();list.className='list mode-'+mode;document.querySelectorAll('[data-mode]').forEach(button=>button.classList.toggle('active',button.dataset.mode===mode));list.textContent='';const shown=visible();if(mode==='combined'){const names=document.createElement('div'),pictures=document.createElement('div');names.className='combined-list';pictures.className='combined-grid';for(const action of shown){names.append(card(action,'list'));pictures.append(card(action,'grid'))}list.append(names,pictures)}else for(const action of shown)list.append(card(action,mode));updateControls()}
+  const exactSourceStates=new Map();
+  function showExactSourceState(button,state){
+    const reason=state?.pending?'Opening exact source…':state?.reason;
+    setActionableDisabled(button,Boolean(reason),reason);
+  }
+  function updateExactSourceState(state){
+    exactSourceStates.set(state.row,state);
+    for(const button of document.querySelectorAll('[data-exact-source-row="'+state.row+'"]')){
+      if(button.dataset.exactSourceType===state.sourceType)showExactSourceState(button,state);
+    }
+  }
+  function wireExactSource(button,sourceType,row){
+    if(!/^[a-f0-9]{48}$/.test(row))return;
+    button.dataset.exactSourceRow=row;button.dataset.exactSourceType=sourceType;
+    showExactSourceState(button,exactSourceStates.get(row));
+    button.onclick=()=>{
+      const state=exactSourceStates.get(row);
+      if(state?.pending||state?.reason)return;
+      const route=state?.replacement||row;
+      const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+      updateExactSourceState({row,sourceType,route,request,pending:true});
+      vscode.postMessage({type:sourceType,route,request});
+    };
+  }
+  addEventListener('message',event=>{
+    const message=event.data||{};
+    if(message.type==='exactSourceResult'){
+      const state=exactSourceStates.get(message.row);
+      if(state?.pending&&state.request===message.request&&state.route===message.route&&state.sourceType===message.sourceType){
+        const reason=message.reason||(/^[a-f0-9]{48}$/.test(message.replacement)&&message.replacement!==message.route?'':'Reopen this AIR Browser to rebuild its source links.');
+        updateExactSourceState({...message,reason,pending:false,request:''});
+      }
+    }else if(message.type==='exactSourceStates'){
+      for(const state of message.rows||[]){
+        if(/^[a-f0-9]{48}$/.test(state.row)&&!exactSourceStates.get(state.row)?.request)updateExactSourceState(state);
+      }
+    }
+  });
+  const browserCardShortcuts='ArrowLeft ArrowRight ArrowUp ArrowDown Home End Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+Home Shift+End Control+Space Meta+Space';
+  const browserCardFocusRequests=new WeakMap();
+  let returnedCardRecovery=null,returnedCardRecoveryBlocked=false,browserDocumentBlurred=false;
+  function browserCardFocus(active){
+    if(!active?.dataset)return null;
+    if(primaryView==='actions'&&list.contains(active)&&['list','grid'].includes(active.dataset.actionKind)){
+      const action=Number(active.dataset.action),sourceOrder=Number(active.dataset.actionOrder);
+      if(Number.isSafeInteger(action)&&active.dataset.actionOrder!==''&&Number.isSafeInteger(sourceOrder)){
+        return {section:'actions',action,sourceOrder,kind:active.dataset.actionKind};
+      }
+    }
+    if(primaryView==='sprites'&&active.dataset.physicalIndex!==undefined&&active.closest('#spriteList')){
+      const physicalIndex=Number(active.dataset.physicalIndex),revision=spriteExplorerModel.sourceRevision;
+      if(Number.isSafeInteger(physicalIndex)&&revision)return {section:'sprites',physicalIndex,revision};
+    }
+    return null;
+  }
+  function mayTakeStartupFocus(){return !model.passiveRefresh||(!passiveStartupInput&&document.hasFocus())}
+  let exposeBrowserChromeFocus = node => node;
+  function restoreBrowserViewFocus(){
+    const active=document.activeElement;
+    passiveScrollPending=false;
+    if(!sameAir||hasLiveBrowserFocus||!isNeutralBrowserFocus(active)){
+      if(model.passiveRefresh)persist();
+      return;
+    }
+    const scroller=activeScrollNode();
+    if(scroller&&(!model.passiveRefresh||!passiveStartupInput)&&Number.isFinite(Number(saved.browserScrollTop)))scroller.scrollTop=Math.max(0,Number(saved.browserScrollTop));
+    if(model.passiveRefresh)persist();
+    const card=!forceInitialView&&saved.primaryView===primaryView?saved.browserCardFocus:null;
+    if(card?.section==='actions'&&primaryView==='actions'&&['list','grid'].includes(card.kind)&&
+        model.actions.some(item=>item.number===card.action&&item.sourceOrder===card.sourceOrder)){
+      restoreBrowserItemFocus(list,'actionOrder',card.sourceOrder,{secondaryKey:'actionKind',secondaryValue:card.kind,reveal:true,startup:true});
+    }else if(card?.section==='sprites'&&primaryView==='sprites'&&card.revision===spriteExplorerModel.sourceRevision&&Number.isSafeInteger(card.physicalIndex)){
+      restoreBrowserItemFocus(spriteList,'physicalIndex',card.physicalIndex,{reveal:true,startup:true});
+    }else if(mayTakeStartupFocus()&&typeof saved.browserFocusId==='string'&&/^[A-Za-z][A-Za-z0-9_:-]{0,95}$/.test(saved.browserFocusId)){
+      exposeBrowserChromeFocus(document.getElementById(saved.browserFocusId))?.focus();
+    }
+  }
+  function cancelReturnedCardRecovery(){
+    returnedCardRecoveryBlocked=true;
+    clearTimeout(returnedCardRecovery?.expiry);
+    returnedCardRecovery=null;
+  }
+  function isNeutralBrowserFocus(element){return !element||element===document.body||element===document.documentElement}
+  function returnedCardTarget(card){
+    if(card?.section!==primaryView)return null;
+    if(card.section==='actions'&&['list','grid'].includes(card.kind)&&model.actions.some(item=>item.number===card.action&&item.sourceOrder===card.sourceOrder)){
+      return browserItemFocusTarget(list,'actionOrder',card.sourceOrder,'actionKind',card.kind);
+    }
+    if(card.section==='sprites'&&Number.isSafeInteger(card.physicalIndex)&&card.revision===spriteExplorerModel.sourceRevision){
+      return browserItemFocusTarget(spriteList,'physicalIndex',card.physicalIndex);
+    }
+    return null;
+  }
+  function focusReturnedCard(card){
+    if(!document.hasFocus()||document.visibilityState!=='visible'||!isNeutralBrowserFocus(document.activeElement))return;
+    const target=returnedCardTarget(card);
+    if(target&&!target.disabled&&target.getClientRects().length)target.focus({preventScroll:true});
+  }
+  function receiveReturnedCardRecovery(message){
+    if(message.browserRenderToken!==model.browserRenderToken||!model.browserRenderToken)return;
+    if(message.floating!==false||message.recoverReturnedCard!==true){
+      if(returnedCardRecovery)cancelReturnedCardRecovery();
+      return;
+    }
+    if(returnedCardRecoveryBlocked||returnedCardRecovery||sameRender||!model.retargetState||forceInitialView||document.visibilityState!=='visible')return;
+    const card=model.retargetState.browserCardFocus,active=document.activeElement;
+    const target=returnedCardTarget(card);
+    if(!target||(!isNeutralBrowserFocus(active)&&active!==target))return;
+    returnedCardRecovery={card,expiry:setTimeout(cancelReturnedCardRecovery,1500)};
+    // The workbench can activate the new document before the verified Return
+    // arrives. Recover there as well as on a later native focus transition.
+    focusReturnedCard(card);
+  }
+  addEventListener('blur',()=>{browserDocumentBlurred=true});
+  addEventListener('focus',()=>{
+    if(!returnedCardRecovery||!browserDocumentBlurred||!document.hasFocus()||document.visibilityState!=='visible')return;
+    const card=returnedCardRecovery.card;
+    cancelReturnedCardRecovery();
+    focusReturnedCard(card);
+  });
+  for(const type of ['pointerdown','keydown','input'])document.addEventListener(type,event=>{
+    if(model.passiveRefresh&&event.isTrusted)passiveStartupInput=true;
+    cancelReturnedCardRecovery();
+  },true);
+  if(model.passiveRefresh)document.addEventListener('wheel',event=>{
+    if(event.isTrusted)passiveStartupInput=true;
+  },{capture:true,passive:true});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')cancelReturnedCardRecovery()});
+  document.addEventListener('focusin',event=>{
+    hasLiveBrowserFocus=true;
+    if(!returnedCardRecoveryBlocked&&model.retargetState&&!isNeutralBrowserFocus(event.target)&&event.target!==returnedCardTarget(model.retargetState.browserCardFocus))cancelReturnedCardRecovery();
+    if(event.target===windowMode)return;
+    const previous=lastBrowserCardFocus;
+    lastBrowserCardFocus=browserCardFocus(event.target);
+    if(previous||lastBrowserCardFocus||model.passiveRefresh)persist();
+  });
+  function browserItemFocusTarget(root,key,value,secondaryKey,secondaryValue){
+    if(root.closest('.hidden,[hidden]'))return null;
+    const attr='data-'+key.replace(/[A-Z]/g,letter=>'-'+letter.toLowerCase());
+    return [...root.querySelectorAll('['+attr+']')].find(item=>String(item.dataset[key])===String(value)&&(!secondaryKey||String(item.dataset[secondaryKey])===String(secondaryValue)));
+  }
+  function restoreBrowserItemFocus(root,key,value,options){
+    const {secondaryKey,secondaryValue,reveal,startup}=options||{};
+    const ticket={};
+    browserCardFocusRequests.set(root,ticket);
+    requestAnimationFrame(()=>{
+      if(browserCardFocusRequests.get(root)!==ticket)return;
+      browserCardFocusRequests.delete(root);
+      const active=document.activeElement;
+      if(!isNeutralBrowserFocus(active))return;
+      const target=browserItemFocusTarget(root,key,value,secondaryKey,secondaryValue);
+      if(!startup||mayTakeStartupFocus())target?.focus({preventScroll:true});
+      if(reveal&&(!startup||!model.passiveRefresh||!passiveStartupInput))target?.scrollIntoView({block:'nearest',inline:'nearest'});
+      if(startup&&model.passiveRefresh)persist();
+    });
+  }
+  function handleBrowserCardKey(event,button,selector,mark){
+    if(event.isComposing||event.altKey)return;
+    const modified=event.ctrlKey||event.metaKey;
+    if(modified&&(event.code==='Space'||event.key===' ')){event.preventDefault();mark(button,false);return;}
+    if(modified||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+    const items=[...button.parentElement.querySelectorAll(selector)],at=items.indexOf(button);
+    const offset=event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:1;
+    const position=event.key==='Home'?0:event.key==='End'?items.length-1:Math.max(0,Math.min(items.length-1,at+offset));
+    const target=items[position];
+    if(!target)return;
+    event.preventDefault();
+    if(event.shiftKey)mark(target,true);
+    else {
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  }
+  function changeActionView(view){
+    mode=view;
+    if(organizerOpen&&primaryView==='actions')vscode.postMessage({type:'rememberRightActionView',mode:view});
+    render();
+  }
+  function updateOrganizerOpen(shown){
+    if(!organizerOpen)return;
+    const hasTarget=Boolean(selected&&shown.includes(selected));
+    const ambiguous=hasTarget&&model.actions.filter(action=>action.number===selected.number).length!==1;
+    organizerOpen.disabled=mutationBusy||!hasTarget||ambiguous;
+    organizerOpen.textContent=hasTarget?'Open Action '+selected.number:'Open Action';
+    organizerOpen.title=mutationBusy?'Wait for the current AIR edit to finish.':ambiguous?'The Action number occurs more than once in this AIR.':hasTarget?'Open this Action in its AIR Viewer.':'Choose a visible Action first.';
+    organizerOpen.setAttribute('aria-description',organizerOpen.title);
+  }
+  function highlightOrganizerAction(action){
+    selected=action;
+    for(const button of list.querySelectorAll('.action.active')){
+      button.classList.remove('active');
+      button.setAttribute('aria-current','false');
+    }
+    for(const button of list.querySelectorAll('.action[data-action="'+action.number+'"]')){
+      if(button.dataset.actionOrder!==String(action.sourceOrder??''))continue;
+      button.classList.add('active');
+      button.setAttribute('aria-current','true');
+    }
+    updateControls();
+    persist();
+  }
+  function openOrganizerAction(){
+    if(organizerOpen.disabled||primaryView!=='actions')return;
+    document.getElementById('browserOwnerStatus').textContent='';
+    vscode.postMessage({type:'original',action:selected.number,frameIndex:0});
+  }
+  if(organizerOpen)organizerOpen.onclick=openOrganizerAction;
+
+  function choose(action,event,kind,reveal=false){
+    selected=action;
+    if(event.shiftKey&&Number.isInteger(anchor)){
+      const shown=visible(),from=shown.findIndex(item=>item.number===anchor),to=shown.indexOf(action);
+      if(from>=0&&to>=0){
+        for(const item of shown.slice(Math.min(from,to),Math.max(from,to)+1))marked.add(item.number);
+      }
+    }else if(event.ctrlKey||event.metaKey){
+      if(marked.has(action.number))marked.delete(action.number);
+      else marked.add(action.number);
+      anchor=action.number;
+    }else{
+      marked.clear();
+      marked.add(action.number);
+      anchor=action.number;
+    }
+    publishSelection(Boolean(organizerOpen));
+    render({action:action.number,sourceOrder:action.sourceOrder,kind,reveal});
+  }
+  function card(a,kind){const button=document.createElement('button'),uri=thumbs.get(a.number);button.className='action'+(a===selected?' active':'')+(marked.has(a.number)?' marked':'');button.dataset.action=String(a.number);button.dataset.actionKind=kind;button.dataset.actionOrder=String(a.sourceOrder??'');button.setAttribute('aria-keyshortcuts',organizerOpen?'Enter '+browserCardShortcuts:browserCardShortcuts);button.setAttribute('aria-current',a===selected?'true':'false');if(kind!=='list'){if(uri){const image=document.createElement('img');image.src=uri;image.alt='Action '+a.number+' thumbnail';button.append(image)}else{const missing=document.createElement('span');missing.className='missing';missing.textContent='Missing';button.append(missing)}}const text=document.createElement('span'),strong=document.createElement('b'),detail=document.createElement('span');strong.textContent=a.number+' · '+label(a);detail.className='muted';detail.textContent=a.frames.length+' frame(s)';text.append(strong,document.createElement('br'),detail);button.append(text);button.title='Action '+a.number+(a.category?' · '+a.category:'')+(organizerOpen?' · Enter or double-click to open · Ctrl marks individually · Shift marks a range':' · Ctrl selects individually · Shift selects a range');button.onclick=event=>{
+      if(!organizerOpen||event.shiftKey||event.ctrlKey||event.metaKey){choose(a,event,kind);return}
+      highlightOrganizerAction(a);
+      if(event.detail===0)openOrganizerAction();
+    };
+    if(organizerOpen)button.ondblclick=event=>{
+      if(event.shiftKey||event.ctrlKey||event.metaKey||selected!==a)return;
+      openOrganizerAction();
+    };
+    button.onkeydown=event=>handleBrowserCardKey(event,button,'.action',(target,range)=>{
+      if(mutationBusy)return;
+      const shown=visible(),number=Number(target.dataset.action),order=target.dataset.actionOrder;
+      const item=shown.find(candidate=>candidate.number===number&&String(candidate.sourceOrder??'')===order);
+      if(!item)return;
+      if(range&&!shown.some(candidate=>candidate.number===anchor))anchor=a.number;
+      choose(item,{shiftKey:range,ctrlKey:!range},kind,range);
+    });return button}
+  function updateControls(){const shown=visible(),visibleSet=new Set(shown.map(item=>item.number)),hidden=[...marked].filter(number=>!visibleSet.has(number)).length;
+    updateOrganizerOpen(shown);
+    selectionStatus.textContent=marked.size+' marked, '+hidden+' hidden'+(selected?' · Action '+selected.number:'');
+    const show=document.getElementById('showMarked');show.setAttribute('aria-pressed',String(showOnlyMarked));show.textContent=showOnlyMarked?'Show filtered':'Show marked';show.disabled=mutationBusy||(!showOnlyMarked&&!marked.size);
+    document.getElementById('clearHidden').disabled=mutationBusy||!hidden;document.getElementById('invertVisible').disabled=mutationBusy||!visibleSet.size;const busyReason='Wait for the current AIR edit to finish.';setActionableDisabled(newAction,mutationBusy,busyReason,'Create a new AIR Action');setActionableDisabled(duplicateAction,mutationBusy||!selected||marked.size>1,mutationBusy?busyReason:!selected?'Select an AIR Action to duplicate.':'Mark no more than one Action before duplicating.','Duplicate the current AIR Action');duplicateAction.textContent=selected?'Duplicate Action '+selected.number+'…':'Duplicate Action…';setActionableDisabled(deleteActions,mutationBusy||!marked.size,mutationBusy?busyReason:'Mark one or more Actions to delete.','Delete the marked AIR Actions');const deleteLabel=organizerOpen?'Delete marked':'Delete Selected';deleteActions.textContent=deleteLabel+(marked.size?' ('+marked.size+')':'')+'…';setActionableDisabled(markVisible,mutationBusy,busyReason,'Mark every currently visible Action');setActionableDisabled(clearMarks,mutationBusy||!marked.size,mutationBusy?busyReason:'No Actions are marked.','Clear all marked Actions')}function render(focusItem){
+    const active=document.activeElement,prior=list.contains(active)?active.dataset:null;
+    const focus=focusItem?.kind?focusItem:prior?.actionKind?{action:prior.action,sourceOrder:prior.actionOrder,kind:prior.actionKind}:null;
+    persist();list.className='list mode-'+mode;document.querySelectorAll('[data-mode]').forEach(button=>button.classList.toggle('active',button.dataset.mode===mode));list.textContent='';const shown=visible();if(mode==='combined'){const names=document.createElement('div'),pictures=document.createElement('div');names.className='combined-list';pictures.className='combined-grid';for(const action of shown){names.append(card(action,'list'));pictures.append(card(action,'grid'))}list.append(names,pictures)}else for(const action of shown)list.append(card(action,mode));
+    if(focus){
+      const key=focus.sourceOrder===undefined||focus.sourceOrder===''?'action':'actionOrder';
+      restoreBrowserItemFocus(list,key,key==='action'?focus.action:focus.sourceOrder,{secondaryKey:'actionKind',secondaryValue:focus.kind,reveal:focus.reveal});
+    }
+    updateControls()}
   function renderCollisionReferences(){const projection=model.references?.collisions||{available:false,reason:'Collision references are unavailable.',items:[]},root=document.getElementById('referenceList'),summary=document.getElementById('referenceSummary'),scope=referenceScope.value,category=collisionCategory.value,relation=collisionRelation.value,query=referenceFilter.value.trim().toLowerCase();root.textContent='';if(!projection.available){summary.textContent=projection.reason;return}const filtered=(projection.items||[]).filter(item=>(scope==='all'||item.relatedActions.includes(selected?.number))&&(category==='all'||item.category===category)&&(relation==='all'||item.relation===relation)&&(!query||(item.label+' '+item.file+' '+item.category+' '+item.relation+' '+item.reason+' '+(item.derivedEvidence||[]).map(evidence=>evidence.label+' '+evidence.detail).join(' ')+' '+item.fields.map(field=>field.key+' '+field.expression).join(' ')).toLowerCase().includes(query))),totals={'proven-explicit':0,'same-state':0,'conditional/dynamic':0,'global/shared':0,unresolved:0};for(const item of filtered)totals[item.relation]=(totals[item.relation]||0)+1;const omitted=Math.max(0,filtered.length-256),rows=filtered.slice(0,256);summary.textContent=(scope==='selected'&&selected?'Action '+selected.number:'Whole character')+' · '+rows.length+' shown'+(omitted?' · '+omitted+' omitted':'')+' · '+totals['proven-explicit']+' proven explicit · '+totals['same-state']+' same-state · '+totals['conditional/dynamic']+' conditional/dynamic · '+totals['global/shared']+' global/shared · '+totals.unresolved+' unresolved';if(!rows.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='N/A — no collision-code relationship identified within the supported saved-source scope. This does not prove no runtime effect.';root.append(empty);return}const compatibilityLabel=value=>value==='nightly'?' (Nightly)':value==='unsupported-on-stable'?' (unsupported on Stable)':value==='unresolved'?' (target unresolved)':'';for(const item of rows){const card=document.createElement('div');card.className='reference '+(item.relation==='same-state'?'exact':'unresolved');card.dataset.occurrenceId=item.id;const badge=document.createElement('span');badge.className='badge';badge.textContent=item.relation.toUpperCase();const title=document.createElement('b');title.textContent=item.label;const where=document.createElement('div');where.className='muted';where.textContent=(item.category==='eligibility-filtering'?'Eligibility / filtering':item.category==='contact-consumer'?'Attack / reversal consumers':item.category==='collision-inspection'?'Collision reads / queries':'Geometry mutation')+' · '+item.file+':'+(item.line+1)+' · '+item.compatibility;const fields=document.createElement('div');fields.className='muted';fields.textContent=item.fields.map(field=>field.key+': '+field.expression+compatibilityLabel(field.compatibility)).join(' · ');const derived=document.createElement('div');derived.className='muted';derived.textContent=(item.derivedEvidence||[]).map(evidence=>evidence.label+' · '+evidence.detail+' · '+evidence.compatibility).join(' | ');const effective=document.createElement('div');effective.className='muted';effective.textContent=item.effectiveExplanation||'';const reason=document.createElement('div');reason.className='muted';reason.textContent=item.reason;card.append(badge,title,where,fields);if(derived.textContent)card.append(derived);if(effective.textContent)card.append(effective);card.append(reason);if(item.route){const open=document.createElement('button');open.textContent='Open exact source';open.onclick=()=>{open.disabled=true;vscode.postMessage({type:'openReference',route:item.route})};card.append(open)}root.append(card)}}
   function renderReferences(){referenceStatus.classList.toggle('hidden',referenceView==='collision');collisionCategory.classList.toggle('hidden',referenceView!=='collision');collisionRelation.classList.toggle('hidden',referenceView!=='collision');document.querySelectorAll('[data-reference-view]').forEach(button=>button.classList.toggle('active',button.dataset.referenceView===referenceView));if(referenceView==='collision')return renderCollisionReferences();const projection=model.references||{available:false,reason:'References are unavailable.',items:[],occurrences:[]},root=document.getElementById('referenceList'),summary=document.getElementById('referenceSummary'),scope=document.getElementById('referenceScope').value,status=document.getElementById('referenceStatus').value,query=document.getElementById('referenceFilter').value.trim().toLowerCase();root.textContent='';if(!projection.available){summary.textContent=projection.reason||'Reference coverage is unavailable. This is not evidence that an Action is unused.';return}const exact=(projection.items||[]).map(item=>({...item,status:'exact',reason:''})),unresolved=(projection.occurrences||[]).filter(item=>item.status!=='exact'),seen=new Set(),rows=exact.concat(unresolved).filter(item=>{const key=item.id?item.status+'|'+item.id:item.status+'|'+item.file+'|'+item.line+'|'+item.kind+'|'+item.expression;if(seen.has(key))return false;seen.add(key);if(scope==='selected'&&item.action!==selected?.number)return false;if(status==='exact'&&item.status!=='exact')return false;if(status==='unresolved'&&item.status==='exact')return false;return !query||(item.label+' '+item.file+' '+item.expression+' '+item.status+' '+(item.reason||'')+' '+(item.warning||'')).toLowerCase().includes(query)});summary.textContent=(scope==='selected'&&selected?'Action '+selected.number:'Whole character')+' · '+rows.length+' shown · '+projection.exactTotal+' exact · '+projection.unresolvedTotal+' unresolved/missing/ambiguous';if(!rows.length){const empty=document.createElement('p');empty.className='muted';empty.textContent=scope==='selected'?'N/A — no connection identified within the supported saved-source index. Dynamic/runtime use may still exist.':'No matching references in the supported saved-source index.';root.append(empty);return}for(const item of rows){const card=document.createElement('div');card.className='reference '+item.status+(item.id&&item.id===focusedOccurrence?' focused':'');if(item.id)card.dataset.occurrenceId=item.id;const badge=document.createElement('span');badge.className='badge';badge.textContent=item.status.toUpperCase();const title=document.createElement('b');title.textContent=item.label;const where=document.createElement('div');where.className='muted';where.textContent=item.file+':'+(item.line+1)+(item.expression?' · '+item.expression:'');card.append(badge,title,where);if(item.reason){const reason=document.createElement('div');reason.className='muted';reason.textContent=item.reason;card.append(reason)}if(item.warning){const warning=document.createElement('div');warning.className='muted';warning.textContent=item.warning;card.append(warning)}if(item.route){const open=document.createElement('button');open.textContent='Open exact source';open.onclick=()=>{open.disabled=true;vscode.postMessage({type:'openReference',route:item.route})};card.append(open)}root.append(card)}requestAnimationFrame(()=>root.querySelector('.reference.focused')?.scrollIntoView({block:'nearest'}))}
   function boundedAssistanceTargets(existing,start,end,limit=128){const combined=[...new Set([...(existing||[]),...Array.from({length:Math.max(0,end-start+1)},(_,index)=>start+index)])].filter(Number.isSafeInteger).sort((a,b)=>a-b);return{targets:combined.slice(0,limit),omitted:Math.max(0,combined.length-limit)}}
@@ -1642,7 +2247,7 @@ function htmlBase(data) {
     }
     const warnings=[];if(target?.frameLocked)warnings.push('frame locked');if(group?.omittedByCap)warnings.push(group.omittedByCap+' omitted by cap');if(group?.status&&group.status!=='ready')warnings.push(group.status);if(group?.conflicts?.length)warnings.push(group.conflicts.map(item=>item.message).join(' | '));const original=assistanceProjection?.originals?.[Number(assistTarget.value)||0]?.groups?.[assistReviewGroup]?.length||0,selectedBoxes=descriptor?.targets?.find(item=>item.elementIndex===target?.elementIndex)?.[assistReviewGroup]?.boxes?.length||0;if(original>selectedBoxes)warnings.push((original-selectedBoxes)+' current box(es) retained');assistReviewStatus.textContent=accepted+' selected'+(warnings.length?' · tentative: '+warnings.join(' · '):' · ready for exact host review');assistReviewReadout.textContent='';
   }
-  function requestAssistanceAcceptanceReview(){const descriptor=assistanceAcceptance();if(!descriptor||!selected||acceptedAssistanceBoxes(descriptor)===0)return;assistanceReview=null;clearAssistanceApply();assistReviewAcceptance=JSON.stringify(descriptor);assistReviewReadout.textContent='';assistReviewStatus.textContent='Rebuilding exact dirty-source ownership and review…';const request=++assistanceReviewRequest;publishBrowserState();vscode.postMessage({type:'reviewCollisionAssistanceAcceptance',request,action:selected.number,proposalHash:descriptor.proposalHash,acceptance:descriptor})}
+  function requestAssistanceAcceptanceReview(){const descriptor=assistanceAcceptance();if(!descriptor||!selected||acceptedAssistanceBoxes(descriptor)===0)return;assistanceReview=null;clearAssistanceApply();assistanceReviewAcceptance=JSON.stringify(descriptor);assistReviewReadout.textContent='';assistReviewStatus.textContent='Rebuilding exact dirty-source ownership and review…';const request=++assistanceReviewRequest;publishBrowserState();vscode.postMessage({type:'reviewCollisionAssistanceAcceptance',request,action:selected.number,proposalHash:descriptor.proposalHash,acceptance:descriptor})}
   function applyReviewedAssistance(){const authority=assistanceApplyAuthority,current=assistanceAcceptance();if(!authority||!current||assistanceReviewAcceptance!==JSON.stringify(current)||!assistanceReview?.ready||authority.action!==selected?.number||!Number.isSafeInteger(assistanceApplyRequest)||assistanceApplyRequest<0)return;const request=assistanceApplyRequest,token=authority.token,action=authority.action,proposalHash=assistanceReview.proposalHash,acceptanceHash=assistanceReview.acceptanceHash;assistanceApplyAuthority=null;assistApplyReviewed.disabled=true;assistApplyReviewed.classList.add('hidden');assistReviewStatus.textContent='Applying the exact reviewed editor patch…';vscode.postMessage({type:'applyCollisionAssistanceAcceptance',request,token,action,proposalHash,acceptanceHash})}
   function publishBrowserState(){const assistance=assistanceState();vscode.setState({...vscode.getState(),assistanceState:assistance});vscode.postMessage({type:'browserState',primaryView,action:selected?.number,elementIndex:collisionElement,collisionGroup,collisionRecord,collisionSlot,collisionMode,transformState:transformState(),propertyState:propertyState(),assistanceState:assistanceRequestState()})}
   function requestCollisions(){if(primaryView!=='collisions'||!selected)return;const max=Math.max(0,selected.frames.length-1);collisionElement=Math.max(0,Math.min(max,collisionElement));collisionInspection=null;collisionEditImpact=null;collisionRoutes=[];transformProjection=null;transformScaleSource=null;transformViewport=null;propertyProjection=null;destinationReview=null;if(typeof assistanceProjection!=='undefined')assistanceProjection=null;transformRequest+=1;pivotRequest+=1;propertyRequest+=1;destinationRequest+=1;applyRequest+=1;if(typeof assistanceRequest==='number')assistanceRequest+=1;if(typeof revokeAssistanceAcceptanceReview==='function')revokeAssistanceAcceptanceReview(true);clearDestinationApply();renderTransform();renderProperties();if(typeof renderAssistance==='function')renderAssistance();collisionEditImpactBody.textContent='Loading edit ownership…';collisionSummaryNode.textContent='Loading exact authored AIR collision evidence…';collisionRequest+=1;publishBrowserState();persist();vscode.postMessage({type:'inspectCollisions',request:collisionRequest,action:selected.number,elementIndex:collisionElement,groupKey:collisionGroup,slot:collisionSlot})}
@@ -1713,11 +2318,48 @@ function htmlBase(data) {
     collisionParsedNode.textContent='';if(!projection||projection.status==='unavailable'){collisionText(collisionParsedNode,projection?.reason||'Parsed-slot authority is unavailable.','muted')}else{const status=document.createElement('div');status.textContent=(projection.profile||'target unresolved')+' · '+projection.status+' · slot '+(collisionSlot+1)+' of '+slotCount;collisionParsedNode.append(status);for(const candidate of candidates){const slot=candidate.slots[collisionSlot],row=document.createElement('div');row.className='muted';if(!slot)row.textContent=(candidate.authoritative?'Authoritative ':'Candidate ')+candidate.profile+' · slot '+collisionSlot+' is not allocated';else row.textContent=(candidate.authoritative?'Authoritative ':'Candidate ')+candidate.profile+' · slot '+slot.slot+' · '+(slot.filled?'filled':'allocated, unfilled')+' · rect '+(slot.normalizedRect?.join(', ')||'N/A')+' · source '+(slot.sourceLine===null?'none':'line '+slot.sourceLine)+' · label '+(slot.authoredLabel===null?'none':slot.authoredLabel)+' · '+slot.allocation;collisionParsedNode.append(row)}}
     renderEditImpact();const runtime=inspection.runtimeAdditions||group?.runtimeAdditions;collisionRuntimeNode.textContent='';if(runtime){const status=document.createElement('div');status.textContent=runtime.label;const counts=document.createElement('div');counts.className='muted';counts.textContent='Saved '+runtime.counts.saved+' · recovery '+runtime.counts.recovery+' · OverrideClsn '+runtime.counts.override+' · TransformClsn '+runtime.counts.transform+' · omitted '+runtime.omitted.total;collisionRuntimeNode.append(status,counts)}else collisionText(collisionRuntimeNode,'Runtime additions are not applied in this view.','muted');persist()
   }
-  function renderPrimary(){const references=primaryView==='references',collisions=primaryView==='collisions',actions=primaryView==='actions',leavingCollisions=renderedPrimaryView==='collisions'&&!collisions;if(leavingCollisions){if(typeof invalidateQueryCondition==='function')invalidateQueryCondition(true);assistanceRequest+=1;assistanceProjection=null;assistLockedBoxes.clear();revokeAssistanceAcceptanceReview(true)}renderedPrimaryView=primaryView;document.getElementById('actionsPanel')?.classList.toggle('hidden',!actions);document.getElementById('actionControls').classList.toggle('hidden',!actions);list.classList.toggle('hidden',!actions);document.getElementById('collisions').classList.toggle('hidden',!collisions);document.getElementById('references').classList.toggle('hidden',!references);document.querySelectorAll('[data-primary]').forEach(button=>button.classList.toggle('active',button.dataset.primary===primaryView));if(references)renderReferences();else if(collisions){renderCollisions();requestCollisions()}else render();persist()}
-  filter.value=sameAir?(saved.filter||''):'';sort.value=sortMode;referenceScope.value=model.initialOccurrence?model.initialReferenceScope:(sameAir?saved.referenceScope||model.initialReferenceScope:model.initialReferenceScope);document.getElementById('referenceFilter').value=sameAir?(saved.referenceFilter||''):'';filter.oninput=render;sort.onchange=()=>{sortMode=sort.value;render()};document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>{mode=button.dataset.mode;render()});document.querySelectorAll('[data-primary]').forEach(button=>button.onclick=()=>{primaryView=button.dataset.primary;publishBrowserState();renderPrimary()});document.querySelectorAll('[data-reference-view]').forEach(button=>button.onclick=()=>{referenceView=button.dataset.referenceView;renderReferences();persist()});for(const id of ['referenceScope','referenceStatus','collisionCategory','collisionRelation'])document.getElementById(id).onchange=renderReferences;document.getElementById('referenceFilter').oninput=renderReferences;collisionElementInput.oninput=()=>{const preview=Math.max(0,Math.min(Math.max(0,(selected?.frames.length||1)-1),Number(collisionElementInput.value)||0));collisionSummaryNode.textContent='Frame '+(preview+1)+' / '+(selected?.frames.length||0)+' · release to inspect';};collisionElementInput.onchange=()=>{collisionElement=Number(collisionElementInput.value);collisionRecord=0;collisionSlot=0;requestCollisions()};collisionGroupInput.onchange=()=>{collisionGroup=collisionGroupInput.value;collisionRecord=0;collisionSlot=0;revokeProperty();requestCollisions()};collisionRecordInput.oninput=()=>{collisionRecord=Number(collisionRecordInput.value);publishBrowserState();renderCollisions()};collisionSlotInput.oninput=()=>{collisionSlot=Number(collisionSlotInput.value);revokeProperty();requestCollisions()};collisionPrevElementButton.onclick=()=>{collisionElement=Math.max(0,collisionElement-1);collisionRecord=0;collisionSlot=0;requestCollisions()};collisionNextElementButton.onclick=()=>{collisionElement=Math.min(Math.max(0,(selected?.frames.length||1)-1),collisionElement+1);collisionRecord=0;collisionSlot=0;requestCollisions()};collisionPrevRecordButton.onclick=()=>{collisionRecord=Math.max(0,collisionRecord-1);publishBrowserState();renderCollisions()};collisionNextRecordButton.onclick=()=>{const count=collisionInspection?.groups?.[collisionGroup]?.authored?.assignments?.length||0;collisionRecord=Math.min(Math.max(0,count-1),collisionRecord+1);publishBrowserState();renderCollisions()};collisionPrevSlotButton.onclick=()=>{collisionSlot=Math.max(0,collisionSlot-1);revokeProperty();requestCollisions()};collisionNextSlotButton.onclick=()=>{const candidates=collisionInspection?.groups?.[collisionGroup]?.projection?.candidates||[],count=Math.max(0,...candidates.map(candidate=>candidate.slots.length));collisionSlot=Math.min(Math.max(0,count-1),collisionSlot+1);revokeProperty();requestCollisions()};markVisible.onclick=()=>{for(const action of visible())marked.add(action.number);publishSelection();render()};clearMarks.onclick=()=>{marked.clear();anchor=null;publishSelection();render()};function mutate(command){if(mutationBusy)return;mutationBusy=true;updateControls();const shown=visible();vscode.postMessage({type:'mutation',command,sourceAction:selected?.number,actions:[...marked],chooseScope:command==='deleteActions',markedActions:[...marked],visibleActions:shown.map(item=>item.number),currentAction:selected?.number,group:selected?.category,sourceFingerprint:model.sourceFingerprint})}newAction.onclick=()=>mutate('createAction');duplicateAction.onclick=()=>mutate('duplicateAction');deleteActions.onclick=()=>mutate('deleteActions');windowMode.onclick=()=>{floating=!floating;windowLabel();renderPrimary();vscode.postMessage({type:floating?'floatWindow':'returnToMain'})};original.onclick=()=>vscode.postMessage({type:'original',action:selected?.number});source.onclick=()=>{publishBrowserState();persist();vscode.postMessage({type:'source',line:selected?.line||1})};closeBrowser.onclick=()=>{publishBrowserState();persist();vscode.postMessage({type:'closeBrowser'})};
-  addEventListener('message',event=>{const message=event.data||{};if(message.type==='selectAction'){const next=Number.isInteger(message.action)?model.actions.find(a=>a.number===message.action):null;if(next&&next!==selected){selected=next;collisionElement=0;collisionRecord=0;collisionSlot=0;revokeProperty()}if(Number.isSafeInteger(message.elementIndex)&&message.elementIndex>=0){collisionElement=message.elementIndex;collisionRecord=0;collisionSlot=0;revokeProperty()}if(['references','collisions','actions','pushboxes'].includes(message.primaryView))primaryView=message.primaryView;if(message.referenceView==='animations'||message.referenceView==='collision')referenceView=message.referenceView;if(typeof message.occurrenceId==='string')focusedOccurrence=message.occurrenceId;if(message.referenceScope==='all'||message.referenceScope==='selected')referenceScope.value=message.referenceScope;if(Array.isArray(message.marked))marked=new Set(message.marked.map(Number));if(message.anchor===null||Number.isInteger(Number(message.anchor)))anchor=message.anchor===null?null:Number(message.anchor);renderPrimary();return}if(message.type==='collisionInspection'){if(Number(message.request)!==collisionRequest)return;collisionInspection=message.inspection||null;collisionEditImpact=message.editImpact||null;collisionRoutes=Array.isArray(message.routes)?message.routes:[];renderCollisions();return}if(message.type==='collisionPropertyDraft'){if(Number(message.request)!==propertyRequest||collisionMode!=='properties')return;propertyProjection=message.projection||null;renderProperties();if(propertyDestinationReview.open)requestDestination('');return}if(message.type==='collisionDestinationReview'){if(Number(message.request)!==destinationRequest||collisionMode!=='properties'||!propertyDestinationReview.open)return;destinationReview=message;renderDestinationReview();return}if(message.type==='runtimeControllerReview'){if(Number(message.request)!==runtimeControllerRequest||collisionMode!=='transform')return;runtimeControllerResponse=message;renderRuntimeControllerReview();return}if(message.type==='collisionDestinationApplied'){if(Number(message.request)===runtimeApplyRequest&&runtimeApplyRequest>0){runtimeApplyRequest=0;runtimeControllerResponse=null;clearRuntimeControllerApply();runtimeControllerDiff.textContent='';runtimeControllerStatus.textContent=message.message||'The reviewed runtime-controller replacement finished.';if(message.status==='applied')requestRuntimeController(false);return}if(Number(message.request)!==applyRequest)return;destinationReview=null;clearDestinationApply();propertyDestinationDiff.textContent='';propertyDestinationStatus.textContent=message.message||'The reviewed collision insertion finished.';return}if(message.type==='windowMoved'){floating=Boolean(message.floating);windowLabel();renderPrimary();return}if(message.type==='mutationDone'){mutationBusy=false;updateControls();return}if(message.type==='status'){mutationBusy=false;if(primaryView==='collisions')collisionSummaryNode.textContent=message.text;else selectionStatus.textContent=message.text;updateControls();return}if(message.type==='thumbs'){thumbs=new Map((message.items||[]).map(item=>[item.action,item.dataUri]));if(primaryView==='actions')render()}});windowLabel();setPropertyChoices();if(propertyKinds().includes(initialProperty?.kind))propertyKind.value=initialProperty.kind;renderPrimary();vscode.postMessage({type:'thumbs'});
+  function syncPrimarySection(){
+    if(renderedPrimaryView===primaryView)return;
+    cancelReturnedCardRecovery();
+    const previous=renderedPrimaryView;
+    renderedPrimaryView=primaryView;
+    publishBrowserState();
+    if(previous==='collisions'||previous==='references'){
+      collisionRequest+=1;collisionInspection=null;collisionEditImpact=null;
+      collisionRoutes=[];hitRegionSelection=null;
+    }
+    if(previous==='collisions'){
+      transformRequest+=1;pivotRequest+=1;transformProjection=null;transformScaleSource=null;transformViewport=null;
+      invalidateRuntimeControllerChoice();runtimeControllerResponse=null;runtimeApplyRequest=0;
+      revokeProperty();existingItem=null;invalidateQueryCondition(true);
+      assistanceRequest+=1;assistanceProjection=null;assistLockedBoxes.clear();revokeAssistanceAcceptanceReview(true);
+    }
+  }
+  function renderPrimary(){syncPrimarySection();const references=primaryView==='references',collisions=primaryView==='collisions',actions=primaryView==='actions';document.getElementById('actionsPanel')?.classList.toggle('hidden',!actions);document.getElementById('actionControls').classList.toggle('hidden',!actions);list.classList.toggle('hidden',!actions);document.getElementById('collisions').classList.toggle('hidden',!collisions);document.getElementById('references').classList.toggle('hidden',!references);document.querySelectorAll('[data-primary]').forEach(button=>button.classList.toggle('active',button.dataset.primary===primaryView));if(references)renderReferences();else if(collisions){renderCollisions();requestCollisions()}else render();persist()}
+  filter.value=sameAir?(saved.filter||''):'';sort.value=sortMode;referenceScope.value=forceInitialView&&model.initialOccurrence?model.initialReferenceScope:(sameAir?saved.referenceScope||model.initialReferenceScope:model.initialReferenceScope);document.getElementById('referenceFilter').value=sameAir?(saved.referenceFilter||''):'';for(const control of [referenceStatus,collisionCategory,collisionRelation]){const value=sameAir?saved[control.id]:null;if([...control.options].some(option=>option.value===value))control.value=value}filter.oninput=render;sort.onchange=()=>{sortMode=sort.value;render()};document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>changeActionView(button.dataset.mode));document.querySelectorAll('[data-primary]').forEach(button=>button.onclick=()=>{primaryView=button.dataset.primary;renderPrimary()});document.querySelectorAll('[data-reference-view]').forEach(button=>button.onclick=()=>{referenceView=button.dataset.referenceView;renderReferences();persist()});for(const id of ['referenceScope','referenceStatus','collisionCategory','collisionRelation'])document.getElementById(id).onchange=()=>{renderReferences();persist()};document.getElementById('referenceFilter').oninput=renderReferences;collisionElementInput.oninput=()=>{const preview=Math.max(0,Math.min(Math.max(0,(selected?.frames.length||1)-1),Number(collisionElementInput.value)||0));collisionSummaryNode.textContent='Frame '+(preview+1)+' / '+(selected?.frames.length||0)+' · release to inspect';};collisionElementInput.onchange=()=>{collisionElement=Number(collisionElementInput.value);collisionRecord=0;collisionSlot=0;requestCollisions()};collisionGroupInput.onchange=()=>{collisionGroup=collisionGroupInput.value;collisionRecord=0;collisionSlot=0;revokeProperty();requestCollisions()};collisionRecordInput.oninput=()=>{collisionRecord=Number(collisionRecordInput.value);publishBrowserState();renderCollisions()};collisionSlotInput.oninput=()=>{collisionSlot=Number(collisionSlotInput.value);revokeProperty();requestCollisions()};collisionPrevElementButton.onclick=()=>{collisionElement=Math.max(0,collisionElement-1);collisionRecord=0;collisionSlot=0;requestCollisions()};collisionNextElementButton.onclick=()=>{collisionElement=Math.min(Math.max(0,(selected?.frames.length||1)-1),collisionElement+1);collisionRecord=0;collisionSlot=0;requestCollisions()};collisionPrevRecordButton.onclick=()=>{collisionRecord=Math.max(0,collisionRecord-1);publishBrowserState();renderCollisions()};collisionNextRecordButton.onclick=()=>{const count=collisionInspection?.groups?.[collisionGroup]?.authored?.assignments?.length||0;collisionRecord=Math.min(Math.max(0,count-1),collisionRecord+1);publishBrowserState();renderCollisions()};collisionPrevSlotButton.onclick=()=>{collisionSlot=Math.max(0,collisionSlot-1);revokeProperty();requestCollisions()};collisionNextSlotButton.onclick=()=>{const candidates=collisionInspection?.groups?.[collisionGroup]?.projection?.candidates||[],count=Math.max(0,...candidates.map(candidate=>candidate.slots.length));collisionSlot=Math.min(Math.max(0,count-1),collisionSlot+1);revokeProperty();requestCollisions()};document.getElementById('showMarked').onclick=()=>{if(mutationBusy)return;showOnlyMarked=!showOnlyMarked;render()};
+  document.getElementById('clearHidden').onclick=()=>{if(mutationBusy)return;const shown=new Set(visible().map(item=>item.number));for(const number of marked)if(!shown.has(number))marked.delete(number);if(!marked.has(anchor))anchor=null;publishSelection(true);render()};
+  document.getElementById('invertVisible').onclick=()=>{if(mutationBusy)return;for(const item of visible()){if(marked.has(item.number))marked.delete(item.number);else marked.add(item.number)}if(!marked.has(anchor))anchor=null;publishSelection(true);render()};
+  markVisible.onclick=()=>{for(const action of visible())marked.add(action.number);publishSelection(true);render()};clearMarks.onclick=()=>{marked.clear();anchor=null;publishSelection(true);render()};function mutate(command){if(mutationBusy)return;mutationBusy=true;updateControls();const shown=visible();vscode.postMessage({type:'mutation',command,sourceAction:selected?.number,actions:[...marked],chooseScope:command==='deleteActions',markedActions:[...marked],visibleActions:shown.map(item=>item.number),currentAction:selected?.number,group:selected?.category,sourceFingerprint:model.sourceFingerprint})}newAction.onclick=()=>mutate('createAction');duplicateAction.onclick=()=>mutate('duplicateAction');deleteActions.onclick=()=>mutate('deleteActions');
+  windowMode.onclick=()=>{
+    const active=document.activeElement,cardFocus=active===windowMode?lastBrowserCardFocus:browserCardFocus(active);
+    floating=!floating;windowLabel();renderPrimary();vscode.postMessage({type:floating?'floatWindow':'returnToMain',cardFocus});
+  };
+  original.onclick=()=>{if(organizerOpen&&primaryView==='actions')document.getElementById('browserOwnerStatus').textContent='';vscode.postMessage({type:'original',action:selected?.number,frameIndex:selected?.frames.length?Math.max(0,Math.min(selected.frames.length-1,collisionElement)):undefined})};const browserOwner=document.getElementById('browserOwner'),browserOwnerStatus=document.getElementById('browserOwnerStatus');if(model.uiOwnerLabel){browserOwner.textContent='Screenpack or lifebar DEF: '+model.uiOwnerLabel;browserOwner.title='Focus the AIR Viewer for this exact Screenpack or lifebar DEF';browserOwner.setAttribute('aria-label',browserOwner.textContent)}else if(model.ownerLabel)browserOwner.textContent='Character DEF: '+model.ownerLabel;browserOwner.onclick=()=>{browserOwnerStatus.textContent='';vscode.postMessage({type:'chooseBrowserOwner'})};addEventListener('message',event=>{if(event.data?.type==='browserOwnerStatus')browserOwnerStatus.textContent=event.data.text||''});source.onclick=()=>{publishBrowserState();persist();vscode.postMessage({type:'source',line:selected?.line||1})};closeBrowser.onclick=()=>{publishBrowserState();persist();vscode.postMessage({type:'closeBrowser'})};
+  addEventListener('message',event=>{const message=event.data||{};if(message.type==='selectAction'){const next=Number.isInteger(message.action)?model.actions.find(a=>a.number===message.action):null;if(next&&next!==selected){selected=next;collisionElement=0;collisionRecord=0;collisionSlot=0;revokeProperty()}if(Number.isSafeInteger(message.elementIndex)&&message.elementIndex>=0){collisionElement=message.elementIndex;collisionRecord=0;collisionSlot=0;revokeProperty()}if(browserViews.includes(message.primaryView)&&message.primaryView!=='inspector')primaryView=message.primaryView;if(message.referenceView==='animations'||message.referenceView==='collision')referenceView=message.referenceView;if(typeof message.occurrenceId==='string')focusedOccurrence=message.occurrenceId;if(message.referenceScope==='all'||message.referenceScope==='selected')referenceScope.value=message.referenceScope;if(Array.isArray(message.marked))marked=new Set(message.marked.map(Number));if(message.anchor===null||Number.isInteger(Number(message.anchor)))anchor=message.anchor===null?null:Number(message.anchor);renderPrimary();return}if(message.type==='collisionInspection'){if(Number(message.request)!==collisionRequest||primaryView!=='collisions'&&!(primaryView==='references'&&referenceView==='collision'))return;if(message.stale){const summary=primaryView==='collisions'?collisionSummaryNode:document.getElementById('referenceSummary');summary.textContent=message.reason||'The collision selection changed. Select this section again to inspect the current element.';return}collisionInspection=message.inspection||null;collisionEditImpact=message.editImpact||null;collisionRoutes=Array.isArray(message.routes)?message.routes:[];renderCollisions();return}if(message.type==='collisionPropertyDraft'){if(Number(message.request)!==propertyRequest||collisionMode!=='properties')return;propertyProjection=message.projection||null;renderProperties();if(propertyDestinationReview.open)requestDestination('');return}if(message.type==='collisionDestinationReview'){if(Number(message.request)!==destinationRequest||collisionMode!=='properties'||!propertyDestinationReview.open)return;destinationReview=message;renderDestinationReview();return}if(message.type==='runtimeControllerReview'){if(Number(message.request)!==runtimeControllerRequest||collisionMode!=='transform')return;runtimeControllerResponse=message;renderRuntimeControllerReview();return}if(message.type==='collisionDestinationApplied'){if(Number(message.request)===runtimeApplyRequest&&runtimeApplyRequest>0){runtimeApplyRequest=0;runtimeControllerResponse=null;clearRuntimeControllerApply();runtimeControllerDiff.textContent='';runtimeControllerStatus.textContent=message.message||'The reviewed runtime-controller replacement finished.';if(message.status==='applied')requestRuntimeController(false);return}if(Number(message.request)!==applyRequest)return;destinationReview=null;clearDestinationApply();propertyDestinationDiff.textContent='';propertyDestinationStatus.textContent=message.message||'The reviewed collision insertion finished.';return}if(message.type==='windowMoved'){
+    const returningToRenderedBrowser=!floating&&message.floating===false&&message.recoverReturnedCard===true&&
+      Boolean(model.browserRenderToken)&&message.browserRenderToken===model.browserRenderToken;
+    floating=Boolean(message.floating);windowLabel();
+    // A verified replacement already rendered in its main-window mode. Do
+    // not replace a live card or filter while delivering the focus result.
+    if(!returningToRenderedBrowser)renderPrimary();
+    receiveReturnedCardRecovery(message);
+    return;
+  }if(message.type==='mutationDone'){mutationBusy=false;updateControls();return}if(message.type==='status'){mutationBusy=false;if(primaryView==='collisions')collisionSummaryNode.textContent=message.text;else selectionStatus.textContent=message.text;updateControls();return}if(message.type==='thumbs'){thumbs=new Map((message.items||[]).map(item=>[item.action,item.dataUri]));if(primaryView==='actions')render()}});windowLabel();setPropertyChoices();if(propertyKinds().includes(initialProperty?.kind))propertyKind.value=initialProperty.kind;renderPrimary();vscode.postMessage({type:'thumbs'});
   collisionModeTabs.querySelectorAll('[data-collision-mode]').forEach(button=>button.onclick=()=>setCollisionMode(button.dataset.collisionMode));function changedTransform(){invalidateRuntimeControllerChoice();if(collisionMode==='transform')requestTransform();else persist()}for(const input of [transformScaleX,transformScaleY,transformPivotPreset,transformPivotX,transformPivotY])input.onchange=changedTransform;transformAngle.oninput=()=>{transformAngleNumber.value=transformAngle.value};transformAngle.onchange=changedTransform;transformAngleNumber.onchange=()=>{transformAngle.value=String(Math.max(-360,Math.min(360,Number(transformAngleNumber.value)||0)));changedTransform()};document.getElementById('transformAngleDown').onclick=()=>{transformAngleNumber.value=String((Number(transformAngleNumber.value)||0)-1);transformAngleNumber.onchange()};document.getElementById('transformAngleUp').onclick=()=>{transformAngleNumber.value=String((Number(transformAngleNumber.value)||0)+1);transformAngleNumber.onchange()};runtimeControllerReview.ontoggle=()=>{if(runtimeControllerReview.open)requestRuntimeController(false);else invalidateRuntimeControllerChoice()};runtimeController.onchange=()=>{const candidates=runtimeControllerResponse?.candidates||[];setRuntimeControllerPosition(candidates.findIndex(item=>item.id===runtimeController.value)+1)};runtimeControllerSlider.oninput=()=>setRuntimeControllerPosition(runtimeControllerSlider.value);runtimeControllerPrevious.onclick=()=>setRuntimeControllerPosition(Number(runtimeControllerSlider.value)-1);runtimeControllerNext.onclick=()=>setRuntimeControllerPosition(Number(runtimeControllerSlider.value)+1);for(const input of [runtimeControllerGroup,runtimeControllerIndex,...runtimeRectInputs])input.onchange=()=>{invalidateRuntimeControllerChoice();refreshRuntimeControllerGeometry()};runtimeControllerReviewButton.onclick=()=>requestRuntimeController(true);runtimeControllerApply.onclick=()=>{const token=runtimeControllerApply.dataset.token||'';if(!/^[a-f0-9]{48}$/.test(token))return;runtimeApplyRequest=++applyRequest;clearRuntimeControllerApply();runtimeControllerStatus.textContent='Revalidating the exact reviewed controller diff…';vscode.postMessage({type:'applyCollisionDestination',request:runtimeApplyRequest,token})};function choosePivot(event){if(!transformViewport||collisionMode!=='transform'||runtimeCandidate()?.kind==='OverrideClsn')return;invalidateRuntimeControllerChoice();pivotRequest+=1;vscode.postMessage({type:'convertCollisionPivot',request:pivotRequest,point:[event.offsetX,event.offsetY],viewport:transformViewport})}transformCanvas.onpointerdown=event=>{transformCanvas.setPointerCapture(event.pointerId);choosePivot(event)};transformCanvas.onpointermove=event=>{if(event.buttons)choosePivot(event)};addEventListener('resize',()=>{if(collisionMode==='transform')renderTransform()});
-  document.getElementById('openMoveConstants').onclick=()=>vscode.postMessage({type:'characterContextHandoff',destination:'move-constants'});document.getElementById('openAirPushRuntime').onclick=()=>vscode.postMessage({type:'characterContextHandoff',destination:'air-viewer'});propertyFamily.onchange=()=>{propertyProjection=null;existingItem=null;destinationReview=null;setPropertyChoices();renderProperties();requestProperty()};propertyKind.onchange=()=>{propertyProjection=null;if(propertyKind.value.includes('Reversal'))propertyCheck.value='Clsn1';if(propertyKind.value==='Projectile')propertyAttr.value='S, AP';else if(propertyKind.value==='HitDef')propertyAttr.value='S, NA';else if(propertyKind.value==='ReversalDef')propertyAttr.value='SCA, AA, AP';setPropertyChoices();requestProperty()};propertyOwner.onchange=()=>{delete propertyOwner.dataset.requested;propertyProjection=null;requestProperty()};for(const input of [propertyAttr,propertyTime,propertyCheck,propertyRequire,propertyPlayer,propertyProjectileIndex,propertyPlayerNo,propertyPlayerId,propertySlot,propertyStack])input.onchange=()=>{propertyProjection=null;requestProperty()};propertyDestinationReview.ontoggle=()=>{if(!propertyDestinationReview.open){destinationRequest+=1;applyRequest+=1;destinationReview=null;clearDestinationApply();vscode.postMessage({type:'revokeCollisionDestinationApply'});renderDestinationReview()}else requestDestination('')};propertyDestination.onchange=()=>{const candidates=propertyFamily.value==='source'?(destinationReview?.fields||[]):(destinationReview?.candidates||[]),index=candidates.findIndex(item=>item.id===propertyDestination.value);setDestinationPosition(index<0?0:index+1)};propertyDestinationSlider.onchange=()=>setDestinationPosition(propertyDestinationSlider.value);propertyDestinationPrevious.onclick=()=>setDestinationPosition(Number(propertyDestinationSlider.value)-1);propertyDestinationNext.onclick=()=>setDestinationPosition(Number(propertyDestinationSlider.value)+1);for(const input of [propertyEditAction,propertyExistingValue])input.onchange=()=>{applyRequest+=1;clearDestinationApply();vscode.postMessage({type:'revokeCollisionDestinationApply'});propertyExistingValue.disabled=propertyEditAction.value==='remove';propertyDestinationDiff.textContent=''};propertyReviewField.onclick=()=>{if(propertyDestination.value)requestDestination(propertyDestination.value)};propertyDestinationApply.onclick=()=>{const token=propertyDestinationApply.dataset.token||'';if(!/^[a-f0-9]{48}$/.test(token))return;const request=++applyRequest;clearDestinationApply();if(destinationReview)destinationReview.applyAuthority=null;propertyDestinationStatus.textContent='Revalidating the exact reviewed diff…';vscode.postMessage({type:'applyCollisionDestination',request,token})};document.getElementById('propertyAdvanced').ontoggle=()=>{if(collisionMode==='properties')requestProperty()};requestAnimationFrame(()=>{if(!sameAir)return;const scroller=activeScrollNode();if(scroller&&Number.isFinite(Number(saved.browserScrollTop)))scroller.scrollTop=Math.max(0,Number(saved.browserScrollTop));if(typeof saved.browserFocusId==='string'&&/^[A-Za-z][A-Za-z0-9_:-]{0,95}$/.test(saved.browserFocusId))document.getElementById(saved.browserFocusId)?.focus()});
+  document.getElementById('openMoveConstants').onclick=()=>vscode.postMessage({type:'characterContextHandoff',destination:'move-constants'});document.getElementById('openAirPushRuntime').onclick=()=>vscode.postMessage({type:'characterContextHandoff',destination:'air-viewer'});propertyFamily.onchange=()=>{propertyProjection=null;existingItem=null;destinationReview=null;setPropertyChoices();renderProperties();requestProperty()};propertyKind.onchange=()=>{propertyProjection=null;if(propertyKind.value.includes('Reversal'))propertyCheck.value='Clsn1';if(propertyKind.value==='Projectile')propertyAttr.value='S, AP';else if(propertyKind.value==='HitDef')propertyAttr.value='S, NA';else if(propertyKind.value==='ReversalDef')propertyAttr.value='SCA, AA, AP';setPropertyChoices();requestProperty()};propertyOwner.onchange=()=>{delete propertyOwner.dataset.requested;propertyProjection=null;requestProperty()};for(const input of [propertyAttr,propertyTime,propertyCheck,propertyRequire,propertyPlayer,propertyProjectileIndex,propertyPlayerNo,propertyPlayerId,propertySlot,propertyStack])input.onchange=()=>{propertyProjection=null;requestProperty()};propertyDestinationReview.ontoggle=()=>{if(!propertyDestinationReview.open){destinationRequest+=1;applyRequest+=1;destinationReview=null;clearDestinationApply();vscode.postMessage({type:'revokeCollisionDestinationApply'});renderDestinationReview()}else requestDestination('')};propertyDestination.onchange=()=>{const candidates=propertyFamily.value==='source'?(destinationReview?.fields||[]):(destinationReview?.candidates||[]),index=candidates.findIndex(item=>item.id===propertyDestination.value);setDestinationPosition(index<0?0:index+1)};propertyDestinationSlider.onchange=()=>setDestinationPosition(propertyDestinationSlider.value);propertyDestinationPrevious.onclick=()=>setDestinationPosition(Number(propertyDestinationSlider.value)-1);propertyDestinationNext.onclick=()=>setDestinationPosition(Number(propertyDestinationSlider.value)+1);for(const input of [propertyEditAction,propertyExistingValue])input.onchange=()=>{applyRequest+=1;clearDestinationApply();vscode.postMessage({type:'revokeCollisionDestinationApply'});propertyExistingValue.disabled=propertyEditAction.value==='remove';propertyDestinationDiff.textContent=''};propertyReviewField.onclick=()=>{if(propertyDestination.value)requestDestination(propertyDestination.value)};propertyDestinationApply.onclick=()=>{const token=propertyDestinationApply.dataset.token||'';if(!/^[a-f0-9]{48}$/.test(token))return;const request=++applyRequest;clearDestinationApply();if(destinationReview)destinationReview.applyAuthority=null;propertyDestinationStatus.textContent='Revalidating the exact reviewed diff…';vscode.postMessage({type:'applyCollisionDestination',request,token})};document.getElementById('propertyAdvanced').ontoggle=()=>{if(collisionMode==='properties')requestProperty()};
+  const scheduleBrowserViewFocus=()=>requestAnimationFrame(restoreBrowserViewFocus);
+  if(model.passiveRefresh&&document.readyState!=='complete')addEventListener('load',scheduleBrowserViewFocus,{once:true});
+  else scheduleBrowserViewFocus();
   function handleTransformMessage(message){if(message.type==='collisionInspection'&&Number(message.request)===collisionRequest){transformAvailability={resolved:true,...(message.transformAvailability||{available:false,reason:'Transform preview is unavailable.'})};renderCollisions();return true}if(message.type==='collisionTransformPreview'&&Number(message.request)===transformRequest){transformProjection=message.projection||null;transformScaleSource=message.scaleSource||null;renderTransform();return true}if(message.type==='collisionPivotConverted'&&Number(message.request)===pivotRequest&&Array.isArray(message.point)){transformPivotPreset.value='custom';transformPivotX.value=String(message.point[0]);transformPivotY.value=String(message.point[1]);requestTransform();return true}return false}addEventListener('message',event=>handleTransformMessage(event.data||{}));collisionModeTabs.querySelector('[data-collision-mode="inspect"]').classList.add('active');
   addEventListener('message',event=>{const message=event.data||{};if(message.type!=='selectAction')return;if(message.collisionGroup==='clsn1'||message.collisionGroup==='clsn2')collisionGroup=message.collisionGroup;if(Number.isSafeInteger(message.collisionSlot)&&message.collisionSlot>=0)collisionSlot=message.collisionSlot;if(['inspect','transform','properties','assistance'].includes(message.collisionMode))collisionMode=message.collisionMode;if(primaryView==='collisions'){renderCollisions();requestCollisions()}});
   function revokeAssistance(){assistanceRequest+=1;assistanceProjection=null;revokeAssistanceAcceptanceReview(true);renderAssistance();publishBrowserState()}
@@ -1740,8 +2382,39 @@ function htmlBase(data) {
   ${alignmentLayersClientScript()}
   ${airBrowserCloseoutClientScript()}
   globalThis.ikemenIsBusy=()=>mutationBusy===true;${viewerCloseClientScript()}
+  ${require('./air_browser_picker_wiring').draftTrackerClientScript()}${require('./air_browser_picker_control').pickerControlClientScript()}vscode.postMessage({type:'airPickerReady'});
   const browserHistoryStatus=document.getElementById('browserHistoryStatus');document.getElementById('browserUndo').onclick=()=>{browserHistoryStatus.textContent='Opening the exact AIR source for Undo…';vscode.postMessage({type:'documentUndo'})};document.getElementById('browserRedo').onclick=()=>{browserHistoryStatus.textContent='Opening the exact AIR source for Redo…';vscode.postMessage({type:'documentRedo'})};addEventListener('message',event=>{if(event.data?.type==='documentHistoryResult')browserHistoryStatus.textContent=event.data.message||'AIR source history request finished.'});
-  addEventListener('message',event=>{if(event.data?.type!=='captureAirBrowserRetargetState'||typeof event.data.token!=='string')return;persist();vscode.postMessage({type:'airBrowserRetargetState',token:event.data.token,state:vscode.getState()||{}})});
+  let connectedAirInteracted=false;
+  if(model.connectedAirBinding){
+    for(const type of ['pointerdown','keydown','input','change'])addEventListener(type,event=>{if(event.isTrusted)connectedAirInteracted=true},true);
+    const recovery=document.createElement('div'),reason=document.createElement('span'),resume=document.createElement('button');
+    recovery.className='air-browser-recovery';recovery.hidden=true;reason.setAttribute('role','status');resume.type='button';resume.textContent='Reload connected AIR Browser';
+    resume.onclick=()=>vscode.postMessage({type:'resumeConnectedAir'});
+    const recoveryHeader=document.querySelector('header.bar');
+    recovery.append(reason,resume);recoveryHeader.before(recovery);
+    spriteDialog.addEventListener('close',()=>{if(spriteDialog.contains(recovery))recoveryHeader.before(recovery);if(!recovery.hidden)for(const surface of document.querySelectorAll('header,main.panel'))surface.inert=true});
+    addEventListener('message',event=>{
+      const message=event.data;
+      if(message?.type!=='connectedAirRecoveryStatus'||message.browserRenderToken!==model.browserRenderToken)return;
+      globalThis.ikemenConnectedAirPaused=true;recovery.hidden=false;reason.textContent=message.reason;resume.disabled=!message.canReload;
+      if(spriteDialog.open){
+        for(const field of spriteDialog.querySelectorAll('input,textarea,select,button')){
+          if(field!==resume&&field.id!=='spriteDialogCancel')field.inert=true;
+        }
+        document.getElementById('spriteReview').disabled=true;
+        if(!spriteDialog.contains(recovery))spriteDialog.querySelector('form').prepend(recovery);
+      }
+      const keep=spriteDialog.open?spriteDialog:null,quiesce=node=>{if(!keep||!node.contains(keep)){node.inert=true;return}for(const child of node.children)if(child!==keep)quiesce(child)};
+      for(const surface of document.querySelectorAll('header,main.panel'))quiesce(surface);
+    });
+  }
+  addEventListener('message',event=>{
+    const message=event.data;
+    if(message?.type!=='captureAirBrowserRetargetState'||typeof message.token!=='string')return;
+    persist();
+    vscode.postMessage({type:'airBrowserRetargetState',token:message.token,state:vscode.getState()||{},
+      ...(message.connectedAirRecovery?{connectedAirRecovery:{untouched:!connectedAirInteracted,busy:globalThis.ikemenIsBusy?.()===true}}:{})});
+  });
   ${entityHeader.clientScript({vscodeVariable:'vscode'})}${companionBrowserClientScript()}${require('./universal_toolbar_webview').companionBrowserShortcutClientScript()}vscode.postMessage({type:'browserReady',renderToken:model.browserRenderToken});</script></body></html>`;
   return enhanceBrowserUx(markup).replace('<body>','<body class="ikemaker-companion-browser">');
 }
@@ -1751,9 +2424,94 @@ function armBrowserReady(record, renderToken) {
   record.browserReady = new Promise(resolve => { record.resolveBrowserReady = resolve; });
 }
 
+function postBrowserRender(record, message, renderToken = record.browserRenderToken) {
+  if (record.connectedAirPause && !['connectedAirRecoveryStatus', 'captureAirBrowserRetargetState'].includes(message.type)) return false;
+  return record.panel.webview?.postMessage?.(renderToken ? { ...message, browserRenderToken: renderToken } : message);
+}
+
 function browserRenderData(record) {
   const state = record.browserState || {};
   return { ...record.data, retargetState:record.retargetState||record.retainedState||null, initialView: state.primaryView || record.data.initialView, initialAction: Number.isSafeInteger(state.action) ? state.action : record.data.initialAction, initialElementIndex: Number.isSafeInteger(state.elementIndex) ? state.elementIndex : record.data.initialElementIndex, initialCollisionGroup: state.collisionGroup || record.data.initialCollisionGroup, initialCollisionRecord: Number.isSafeInteger(state.collisionRecord) ? state.collisionRecord : record.data.initialCollisionRecord, initialCollisionSlot: Number.isSafeInteger(state.collisionSlot) ? state.collisionSlot : record.data.initialCollisionSlot, initialCollisionMode: state.collisionMode || record.data.initialCollisionMode, initialTransform: state.transformState || record.data.initialTransform, initialProperty: state.propertyState || record.data.initialProperty, initialAssistance: state.assistanceState || record.data.initialAssistance };
+}
+
+function retainedBrowserSections(data, state, actions) {
+  const sameOwner = sameBoundFile(state.airPath, data?.airPath) && sameBoundFile(state.ownerDef, data?.ownerDef) &&
+    sameBrowserUiBinding(state, data) && sameBrowserConnectedAir(state, data);
+  const sameSource = sameOwner && state.sourceFingerprint === data?.sourceFingerprint;
+  const bounded = value => typeof value === 'string' ? value.slice(0, 256) : '';
+  const pick = (value, options, fallback = 'all') => options.includes(value) ? value : fallback;
+  const limit = (value, min, max, fallback = min) => Number.isSafeInteger(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+  const list = (value, max) => Array.isArray(value) ? value.slice(0, max) : [];
+  const layerKey = value => typeof value === 'string' && /^[A-F0-9]{64}$/.test(value);
+  const layerRefs = sameSource ? list(state.alignmentRefs, 32).filter(item => item && Number.isSafeInteger(item.action) && item.actionOccurrence === 0 &&
+    Number.isSafeInteger(item.elementIndex) && item.elementIndex >= 0 && item.elementIndex < (actions.get(item.action)?.frames?.length || 0)) : [];
+  const layerStates = sameSource ? list(state.alignmentStates, 64).filter(item => item && layerKey(item.key)) : [];
+  const spriteModel = data?.spriteExplorer, sprite = sameOwner && sameBoundFile(state.sffPath, data?.sffPath) ? state.spriteState : null;
+  const spriteIndexes = new Set((spriteModel?.sprites || []).map(item => item.physicalIndex));
+  const sameArchive = sprite?.revision && sprite.revision === spriteModel?.sourceRevision;
+  const selectedSprites = sameArchive
+    ? [...new Set(list(sprite.selection, 4096).filter(index => Number.isSafeInteger(index) && spriteIndexes.has(index)))] : [];
+  return {
+    ...require('./air_inspector_companion').retainedDrafts(sameSource ? state : null),
+    showOnlyMarked: state.showOnlyMarked === true,
+    referenceStatus: pick(state.referenceStatus, ['all', 'exact', 'unresolved']),
+    collisionCategory: pick(state.collisionCategory, ['all', 'geometry-mutation', 'eligibility-filtering', 'contact-consumer', 'collision-inspection']),
+    collisionRelation: pick(state.collisionRelation, ['all', 'same-state', 'conditional/dynamic', 'global/shared', 'unresolved']),
+    alignmentRefs: layerRefs.map(item => ({ action: item.action, actionOccurrence: 0, elementIndex: item.elementIndex })),
+    alignmentStates: [...new Map(layerStates.map(item => [item.key, { key: item.key, visible: item.visible === true, selected: item.selected === true }])).values()],
+    alignmentPrimaryKey: sameSource && layerKey(state.alignmentPrimaryKey) ? state.alignmentPrimaryKey : null,
+    alignmentBefore: sameSource ? limit(state.alignmentBefore, 0, 4) : 0,
+    alignmentAfter: sameSource ? limit(state.alignmentAfter, 0, 4) : 0,
+    alignmentAction: sameSource && actions.has(state.alignmentAction) ? state.alignmentAction : null,
+    alignmentElement: sameSource ? limit(state.alignmentElement, 1, Math.max(1, actions.get(state.alignmentAction)?.frames?.length || 0)) : 1,
+    alignmentDeltaDraft: (() => {
+      const draft = state.alignmentDeltaDraft;
+      if (!sameSource || !draft || typeof draft !== 'object' || draft.action !== state.alignmentAction || !actions.has(draft.action)) return null;
+      const delta = value => Number.isSafeInteger(Number(value)) ? Math.max(-4096, Math.min(4096, Number(value))) : 0, x = delta(draft.x), y = delta(draft.y);
+      return x || y ? { action: draft.action, element: limit(draft.element, 1, Math.max(1, actions.get(draft.action)?.frames?.length || 0)), x, y } : null;
+    })(),
+    spriteDialogDraft: (() => {
+      const draft = state.spriteDialogDraft, selection = Array.isArray(draft?.selection) ? [...new Set(draft.selection)].slice(0, 4096) : [];
+      const firstAction = draft?.mode === 'create' && draft.openedAction === null && state.action == null && actions.size === 0;
+      const existingAction = Number.isSafeInteger(draft?.openedAction) && draft.openedAction === state.action && actions.has(draft.openedAction);
+      if (!sameSource || !draft || typeof draft !== 'object' || !['create', 'append'].includes(draft.mode) || !spriteModel?.available || !spriteModel.sourceRevision ||
+          !sameBoundFile(state.sffPath, data?.sffPath) || !sameBoundFile(draft.sffPath, data?.sffPath) || draft.revision !== spriteModel.sourceRevision ||
+          (!firstAction && !existingAction) ||
+          !selection.length || !selection.every(index => Number.isSafeInteger(index) && spriteIndexes.has(index))) return null;
+      return { mode: draft.mode, openedAction: draft.openedAction, number: String(draft.number ?? '').slice(0, 32), comment: String(draft.comment ?? '').slice(0, 160),
+        time: String(draft.time ?? '').slice(0, 32), selection, revision: spriteModel.sourceRevision, sffPath: String(data.sffPath) };
+    })(),
+    spriteState: {
+      groupFilter: bounded(sprite?.groupFilter), filter: bounded(sprite?.filter),
+      group: spriteModel?.groups?.some(group => String(group) === sprite?.group) ? sprite.group : 'all',
+      review: pick(sprite?.review, ['all', 'unreviewed', 'favorite', 'approved', 'axis', 'classification', 'layer', 'archive']),
+      view: sprite?.view === 'list' ? 'list' : 'grid', showThumbs: sprite?.showThumbs !== false,
+      thumbSize: limit(sprite?.thumbSize, 32, 112, 56), revision: spriteModel?.sourceRevision || '', selection: selectedSprites,
+      anchor: sameArchive && Number.isSafeInteger(sprite.anchor) && spriteIndexes.has(sprite.anchor) ? sprite.anchor : null
+    },
+    pushOpenProfiles: sameOwner && Array.isArray(state.pushOpenProfiles) ? [...new Set(list(state.pushOpenProfiles, 512).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(id)))] : null,
+    pushConstantsOpen: !sameOwner || state.pushConstantsOpen !== false,
+    pushFrameDraftsOpen: sameOwner && state.pushFrameDraftsOpen === true
+  };
+}
+
+function retainedBrowserCardFocus(data, state) {
+  const focus = state.browserCardFocus;
+  if (!focus || focus.section !== state.primaryView || !data?.sourceFingerprint || data.sourceFingerprint !== state.sourceFingerprint ||
+      !sameBoundFile(data.airPath, state.airPath) || !sameBoundFile(data.ownerDef, state.ownerDef) || !sameBoundFile(data.sffPath, state.sffPath) ||
+      !sameBrowserUiBinding(data, state) ||
+      (data.browserId && state.browserId && data.browserId !== state.browserId)) return null;
+  if (focus.section === 'actions' && ['list', 'grid'].includes(focus.kind) &&
+      Number.isSafeInteger(focus.action) && Number.isSafeInteger(focus.sourceOrder) &&
+      data.actions?.some(item => item.number === focus.action && item.sourceOrder === focus.sourceOrder)) {
+    return { section: 'actions', action: focus.action, sourceOrder: focus.sourceOrder, kind: focus.kind };
+  }
+  if (focus.section === 'sprites' && Number.isSafeInteger(focus.physicalIndex) && focus.revision &&
+      focus.revision === data.spriteExplorer?.sourceRevision &&
+      data.spriteExplorer.sprites?.some(item => item.physicalIndex === focus.physicalIndex)) {
+    return { section: 'sprites', physicalIndex: focus.physicalIndex, revision: focus.revision };
+  }
+  return null;
 }
 
 function safeAirBrowserRetainedState(data, value = {}) {
@@ -1761,24 +2519,32 @@ function safeAirBrowserRetainedState(data, value = {}) {
   const fallback=Number.isSafeInteger(data?.initialAction)&&byAction.has(data.initialAction)?data.initialAction:actions[0]?.number??null, action=Number.isSafeInteger(state.action)&&byAction.has(state.action)?state.action:fallback, selected=byAction.get(action), frameMax=Math.max(0,(selected?.frames?.length||1)-1);
   const bounded=(input,max=256)=>String(input||'').slice(0,max), integer=(input,fallbackValue=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(Number(input))?Math.max(0,Math.min(max,Number(input))):fallbackValue;
   const primary=['actions','sprites','layers','collisions','references','pushboxes','inspector'].includes(state.primaryView)?state.primaryView:(data?.initialView||'actions'), mode=['list','grid','combined'].includes(state.mode)?state.mode:'combined', sortMode=['number','category','name','source'].includes(state.sortMode)?state.sortMode:'number';
-  return Object.freeze({...require('./air_inspector_companion').retainedDrafts(state),airPath:String(data?.airPath||''),ownerDef:String(data?.ownerDef||''),sourceFingerprint:String(data?.sourceFingerprint||''),action,marked:[...new Set((Array.isArray(state.marked)?state.marked:[]).filter(item=>Number.isSafeInteger(item)&&byAction.has(item)).slice(0,4096))],anchor:Number.isSafeInteger(state.anchor)&&byAction.has(state.anchor)?state.anchor:action,mode,sortMode,filter:bounded(state.filter),actionCategory:bounded(state.actionCategory,160)||'all',actionNamed:bounded(state.actionNamed,160)||'all',referenceFilter:bounded(state.referenceFilter),primaryView:primary,referenceView:state.referenceView==='collision'?'collision':'animations',focusedOccurrence:bounded(state.focusedOccurrence,256),referenceScope:state.referenceScope==='all'?'all':'selected',collisionElement:integer(state.collisionElement,0,frameMax),collisionGroup:state.collisionGroup==='clsn2'?'clsn2':'clsn1',collisionRecord:integer(state.collisionRecord,0,4095),collisionSlot:integer(state.collisionSlot,0,4095),collisionMode:['inspect','transform','properties','assistance'].includes(state.collisionMode)?state.collisionMode:'inspect',floating:state.floating===true,browserFocusId:/^[A-Za-z][A-Za-z0-9_:-]{0,95}$/.test(String(state.browserFocusId||''))?String(state.browserFocusId):'',browserScrollTop:Math.min(10000000,integer(state.browserScrollTop)),animateThumbnails:state.animateThumbnails===true,transformScaleX:Number(state.transformScaleX)||1,transformScaleY:Number(state.transformScaleY)||1,transformAngle:Number(state.transformAngle)||0,transformPivotPreset:bounded(state.transformPivotPreset,32)||'axis',transformPivotX:Number(state.transformPivotX)||0,transformPivotY:Number(state.transformPivotY)||0,propertyFamily:bounded(state.propertyFamily,32),propertyKind:bounded(state.propertyKind,64),propertyAttr:bounded(state.propertyAttr,128),propertyTime:Number(state.propertyTime)||0,propertyOwnerGroup:bounded(state.propertyOwnerGroup,32),propertyCheck:bounded(state.propertyCheck,32),propertyRequire:bounded(state.propertyRequire,32),propertyPlayer:bounded(state.propertyPlayer,64),propertyProjectileIndex:integer(state.propertyProjectileIndex,0,4095),propertyPlayerNo:bounded(state.propertyPlayerNo,64),propertyPlayerId:bounded(state.propertyPlayerId,64),propertySlot:integer(state.propertySlot,0,4095),propertyStack:state.propertyStack===true,propertyAdvancedOpen:state.propertyAdvancedOpen===true,assistanceState:cleanAssistanceState(state.assistanceState)});
+  return Object.freeze({...retainedBrowserSections(data,state,byAction),...connectedAirState(data),airPath:String(data?.airPath||''),sffPath:String(data?.sffPath||''),ownerDef:String(data?.ownerDef||''),...(data?.uiOwner?{uiOwner:data.uiOwner,uiOwnerHash:data.uiOwnerHash||''}:{}),sourceFingerprint:String(data?.sourceFingerprint||''),action,marked:[...new Set((Array.isArray(state.marked)?state.marked:[]).filter(item=>Number.isSafeInteger(item)&&byAction.has(item)).slice(0,4096))],anchor:Number.isSafeInteger(state.anchor)&&byAction.has(state.anchor)?state.anchor:action,mode,sortMode,filter:bounded(state.filter),actionCategory:bounded(state.actionCategory,160)||'all',actionNamed:bounded(state.actionNamed,160)||'all',referenceFilter:bounded(state.referenceFilter),primaryView:primary,referenceView:state.referenceView==='collision'?'collision':'animations',focusedOccurrence:bounded(state.focusedOccurrence,256),referenceScope:state.referenceScope==='all'?'all':'selected',collisionElement:integer(state.collisionElement,0,frameMax),collisionGroup:state.collisionGroup==='clsn2'?'clsn2':'clsn1',collisionRecord:integer(state.collisionRecord,0,4095),collisionSlot:integer(state.collisionSlot,0,4095),collisionMode:['inspect','transform','properties','assistance'].includes(state.collisionMode)?state.collisionMode:'inspect',floating:state.floating===true,browserHeaderPinned:state.browserHeaderPinned!==false,browserFocusId:/^[A-Za-z][A-Za-z0-9_:-]{0,95}$/.test(String(state.browserFocusId||''))?String(state.browserFocusId):'',browserCardFocus:retainedBrowserCardFocus(data,state),browserScrollTop:Math.min(10000000,integer(state.browserScrollTop)),animateThumbnails:state.animateThumbnails===true,transformScaleX:Number(state.transformScaleX)||1,transformScaleY:Number(state.transformScaleY)||1,transformAngle:Number(state.transformAngle)||0,transformPivotPreset:bounded(state.transformPivotPreset,32)||'axis',transformPivotX:Number(state.transformPivotX)||0,transformPivotY:Number(state.transformPivotY)||0,propertyFamily:bounded(state.propertyFamily,32),propertyKind:bounded(state.propertyKind,64),propertyAttr:bounded(state.propertyAttr,128),propertyTime:Number(state.propertyTime)||0,propertyOwnerGroup:bounded(state.propertyOwnerGroup,32),propertyCheck:bounded(state.propertyCheck,32),propertyRequire:bounded(state.propertyRequire,32),propertyPlayer:bounded(state.propertyPlayer,64),propertyProjectileIndex:integer(state.propertyProjectileIndex,0,4095),propertyPlayerNo:bounded(state.propertyPlayerNo,64),propertyPlayerId:bounded(state.propertyPlayerId,64),propertySlot:integer(state.propertySlot,0,4095),propertyStack:state.propertyStack===true,propertyAdvancedOpen:state.propertyAdvancedOpen===true,assistanceState:cleanAssistanceState(state.assistanceState)});
 }
 
-async function captureAirBrowserRetainedState(record, services = {}) {
+async function captureAirBrowserRetainedState(record, services = {}, onLiveCapture) {
   if(typeof services.captureRetainedState==='function')return safeAirBrowserRetainedState(record.data,await services.captureRetainedState(record));
   if(record.disposed||record.unavailable)return record.retainedState||safeAirBrowserRetainedState(record.data,record.browserState);
   const token=crypto.randomBytes(24).toString('hex'),timeout=Math.max(20,Math.min(500,Number(services.captureTimeoutMs)||160));
   return new Promise(resolve=>{
-    const finish=value=>{const pending=record.pendingRetargetCaptures?.get(token);if(!pending)return;record.pendingRetargetCaptures.delete(token);clearTimeout(pending.timer);const retained=safeAirBrowserRetainedState(record.data,value||record.browserState);record.retainedState=retained;resolve(retained);},timer=setTimeout(()=>finish(record.retainedState||record.browserState),timeout);
+    const finish=(value,live=false,recovery)=>{const pending=record.pendingRetargetCaptures?.get(token);if(!pending)return;record.pendingRetargetCaptures.delete(token);clearTimeout(pending.timer);const retained=safeAirBrowserRetainedState(record.data,value||record.browserState);record.retainedState=retained;if(live&&value)onLiveCapture?.(recovery);resolve(retained);},timer=setTimeout(()=>finish(record.retainedState||record.browserState),timeout);
     record.pendingRetargetCaptures||=new Map();record.pendingRetargetCaptures.set(token,{finish,timer});
-    Promise.resolve(record.panel.webview.postMessage({type:'captureAirBrowserRetargetState',token})).then(sent=>{if(sent===false)finish(record.retainedState||record.browserState)},()=>finish(record.retainedState||record.browserState));
+    Promise.resolve(postBrowserRender(record,{type:'captureAirBrowserRetargetState',token,...(services.connectedAirRecovery?{connectedAirRecovery:true}:{})})).then(sent=>{if(sent===false)finish(record.retainedState||record.browserState)},()=>finish(record.retainedState||record.browserState));
   });
 }
 
-function renderBrowser(record) {traceBrowserLifecycle('render.html',{section:record.browserState?.primaryView,floating:record.floating===true});require('./air_inspector_companion').registerBrowser(record);require('./viewer_browser_state').registerBrowser('air',record);
+function renderBrowser(record, retainedMove = false, passiveRefresh = false) {
+  if (record.connectedAirPause) return;
+  traceBrowserLifecycle('render.html',{section:record.browserState?.primaryView,floating:record.floating===true});require('./air_inspector_companion').registerBrowser(record);require('./viewer_browser_state').registerBrowser('air',record);
   const renderToken = crypto.randomBytes(24).toString('hex');
   armBrowserReady(record, renderToken);
-  record.panel.webview.html = html({ ...browserRenderData(record), browserRenderToken: renderToken });
+  record.latestInspectionJob = null;
+  bindBrowserMessages(record);
+  const data = browserRenderData(record);
+  const rightActionView = hasRightActionOrganizer(record.browserRole, data) ? extensionContext?.workspaceState?.get?.(RIGHT_ACTION_VIEW_KEY) : undefined;
+  record.panel.webview.html = html({ ...data, ...(ACTION_VIEWS.has(rightActionView) ? { rightActionView } : {}), ...(retainedMove ? { forceInitialView: false, initialOccurrence: '' } : {}),
+    ...(passiveRefresh ? { passiveRefresh: true } : {}),
+    browserId: record.browserId, browserRole: record.browserRole, browserRenderToken: renderToken });
 }
 
 function completeBrowserReady(record, renderToken) {
@@ -1790,12 +2556,15 @@ function completeBrowserReady(record, renderToken) {
   return true;
 }
 
-function attach(panel, data, archive, referenceBundle = {}, existingRecord = null, restoredState = null) {
+function attach(panel, data, archive, referenceBundle = {}, existingRecord = null, restoredState = null, browserRole = 'companion') {
   const referenceAuthorities = new Map([...(referenceBundle.snapshot?.authorities || new Map()), ...(referenceBundle.snapshot?.collisionAuthorities || new Map())]);
   const characterContext = referenceBundle.characterContext || unavailableCharacterContext('Character collision context has not been indexed.');
   const initialState={ primaryView: data.initialView, action: data.initialAction, elementIndex: data.initialElementIndex, collisionGroup: data.initialCollisionGroup, collisionRecord: data.initialCollisionRecord, collisionSlot: data.initialCollisionSlot };
   const record = existingRecord || { panel, sequence: 0, floating: false, disposed:false, retainedStates:new Map(), pendingRetargetCaptures:new Map(), browserState:initialState, collisionGeneration: 0, collisionEpoch: 0, assistanceEpoch: 0, assistanceReviewEpoch: 0, assistanceSessionId: `air-assistance:${crypto.randomBytes(16).toString('hex')}`, assistanceBoxLocks: [], assistanceApplyAuthority: null, assistanceApplyContext: null, assistanceApplyDocument: null, assistanceApplyBusy: false, transformEpoch: 0, propertyEpoch: 0, runtimeControllerEpoch: 0, destinationEpoch: 0, queryConditionEpoch: 0, queryApplySessionId: crypto.randomBytes(24).toString('hex'), queryApplyRequestCounter: 0, latestCollisionRequest: 0, latestAssistanceRequest: 0, latestAssistanceReviewRequest: 0, latestAssistanceApplyRequest: 0, collisionQueue: Promise.resolve(), assistanceQueue: Promise.resolve(), assistanceReviewQueue: Promise.resolve(), transformQueue: Promise.resolve(), propertyQueue: Promise.resolve(), queryConditionQueue: Promise.resolve(), runtimeControllerQueue: Promise.resolve(), destinationQueue: Promise.resolve(), destinationApplyAuthority: null, destinationApplyBusy: false, collisionAuthorities: new Map(), consumedCollisionRoutes: new Set(), hitRegionAuthorities: new Map(), consumedHitRegionRoutes: new Set() };
-  Object.assign(record,{panel,data,archive,airSourceAvailable:true,sourceHandoffsUnavailable:false,unavailable:false,referenceContext:referenceBundle.context,referenceAuthorities,consumedReferences:new Set(),characterContextGeneration:characterContext.generation,characterContextAuthorities:new Map(characterContext.authorities||[]),consumedCharacterContextRoutes:new Set(),byKey:new Map((archive.sprites||[]).map(sprite=>[`${sprite.group},${sprite.number}`,sprite])),bindingGeneration:Number(record.bindingGeneration||0)+1});
+  record.browserRole ||= restoredState?.browserRole === 'right' || browserRole === 'right' ? 'right' : 'companion';
+  record.browserId ||= persistedBrowserId(restoredState) || crypto.randomUUID();
+  if (!canBindBrowser(record, data.airPath)) throw new Error(browserConflict(record.browserRole));
+  Object.assign(record,{panel,data,archive,boundSffPath:data.sffPath||(data.ownerDef||data.uiOwner?restoredState?.sffPath||'':''),airSourceAvailable:true,sourceHandoffsUnavailable:false,unavailable:false,referenceContext:referenceBundle.context,referenceAuthorities,consumedReferences:new Set(),characterContextGeneration:characterContext.generation,characterContextAuthorities:new Map(characterContext.authorities||[]),consumedCharacterContextRoutes:new Set(),byKey:new Map((archive.sprites||[]).map(sprite=>[`${sprite.group},${sprite.number}`,sprite])),bindingGeneration:Number(record.bindingGeneration||0)+1});
   record.retainedStates||=new Map();record.pendingRetargetCaptures||=new Map();record.browserState=record.retargetState?{...initialState,primaryView:record.retargetState.primaryView,action:record.retargetState.action,elementIndex:record.retargetState.collisionElement,collisionGroup:record.retargetState.collisionGroup,collisionRecord:record.retargetState.collisionRecord,collisionSlot:record.retargetState.collisionSlot,collisionMode:record.retargetState.collisionMode,transformState:cleanTransformState({scaleX:record.retargetState.transformScaleX,scaleY:record.retargetState.transformScaleY,angle:record.retargetState.transformAngle,pivotPreset:record.retargetState.transformPivotPreset,pivotX:record.retargetState.transformPivotX,pivotY:record.retargetState.transformPivotY}),propertyState:cleanPropertyState({family:record.retargetState.propertyFamily,kind:record.retargetState.propertyKind,attr:record.retargetState.propertyAttr,time:record.retargetState.propertyTime,ownerGroup:record.retargetState.propertyOwnerGroup,check:record.retargetState.propertyCheck,require:record.retargetState.propertyRequire,player:record.retargetState.propertyPlayer,projectileListIndex:record.retargetState.propertyProjectileIndex,playerno:record.retargetState.propertyPlayerNo,playerid:record.retargetState.propertyPlayerId,slot:record.retargetState.propertySlot,stack:record.retargetState.propertyStack,advancedOpen:record.retargetState.propertyAdvancedOpen}),assistanceState:cleanAssistanceState(record.retargetState.assistanceState)}:(existingRecord?record.browserState:initialState);
   if(!record.minimumWidth)record.minimumWidth = createMinimumWidthController(panel, vscode.commands, undefined, { floatingOnly: true, storage: extensionContext?.workspaceState, preferenceKey: 'ikemaker.companionBrowserWidth.v2.air', resizeNative: resizeActiveAuxiliaryWindowBy });
   record.browserState.collisionMode = data.initialCollisionMode;
@@ -1803,25 +2572,94 @@ function attach(panel, data, archive, referenceBundle = {}, existingRecord = nul
   record.browserState.propertyState = data.initialProperty;
   record.browserState.assistanceState = data.initialAssistance;
   if(restoredState){record.retargetState=safeAirBrowserRetainedState(data,restoredState);record.retainedState=record.retargetState;record.browserState={...record.browserState,primaryView:record.retargetState.primaryView,action:record.retargetState.action};}
-  sessions.set(fileKey(data.airPath), record); notifySourceHandoffChanged(data.airPath, true); panel.webview.options = { enableScripts: true, localResourceRoots: [] }; renderBrowser(record);
   if(!record.lifecycleBound){record.lifecycleBound=true;panel.onDidDispose(() => forgetSourceHandoffs(record));supportViewerClose(panel, { isBusy: () => Boolean(record.destinationApplyBusy || record.assistanceApplyBusy || record.mutationBusy || record.pushCatalogBusy) });}
+  if(!record.lifecycleEventsBound){record.lifecycleEventsBound=true;
+    if (typeof panel.onDidChangeViewState === 'function') panel.onDidChangeViewState(() => {
+      invalidateCollisionQueryConditionReview(record); record.assistanceEpoch += 1; record.assistanceBoxLocks = []; record.latestAssistanceRequest += 1;
+      revokeCollisionAssistanceReview(record); void postBrowserRender(record, { type: 'collisionAssistanceInvalidated' });
+      publishSections();
+      if (panel.visible !== false && record.latestInspectionJob?.waiting) return record.latestInspectionJob.resume();
+    });
+    panel.onDidDispose(() => {
+      record.disposed = true;
+      try {
+        record.messageHandler?.dispose?.();
+        for (const pending of record.pendingRetargetCaptures?.values() || []) {
+          clearTimeout(pending.timer);
+          pending.finish(record.retainedState || record.browserState);
+        }
+        record.pendingRetargetCaptures?.clear();
+        invalidateAirBrowserAuthorities(record);
+      } finally { unbindBrowserSession(record); publishSections(); }
+    });
+    require('./entity_switch_runtime').attachEntitySurface(panel,{surfaceId:'air.browser',createAdapter:()=>createAirBrowserRetargetAdapter(record)});
+  }
+  if (!bindBrowserSession(record, data.airPath)) throw new Error(browserConflict(record.browserRole));
+  panel.webview.options = { enableScripts: true, localResourceRoots: [] }; renderBrowser(record);
+  return record;
+}
+
+function persistedBrowserId(state) {
+  return typeof state?.browserId === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(state.browserId) ? state.browserId.toLowerCase() : '';
+}
+
+function bindBrowserMessages(record) {
+  const { panel, data, archive } = record;
+  const boundOwner = { ownerDef: data.ownerDef || '', ...(data.uiOwner ? { uiOwner: data.uiOwner, uiOwnerHash: data.uiOwnerHash, sffPath: data.sffPath } : {}) };
   record.messageHandler?.dispose?.();
-  const boundGeneration=record.bindingGeneration,boundFingerprint=data.sourceFingerprint;
-  const bindingCurrent=()=>!record.disposed&&record.bindingGeneration===boundGeneration&&record.data?.sourceFingerprint===boundFingerprint,postBound=payload=>bindingCurrent()?panel.webview.postMessage({...payload,bindingGeneration:boundGeneration,sourceFingerprint:boundFingerprint}):false;
-  record.messageHandler=panel.webview.onDidReceiveMessage(async (message) => { try {
+  const boundGeneration=record.bindingGeneration,boundFingerprint=data.sourceFingerprint,boundRenderToken=record.browserRenderToken;
+  const bindingCurrent=()=>!record.disposed&&record.bindingGeneration===boundGeneration&&record.browserRenderToken===boundRenderToken&&record.data?.sourceFingerprint===boundFingerprint,postBound=payload=>bindingCurrent()?postBrowserRender(record,{...payload,bindingGeneration:boundGeneration,sourceFingerprint:boundFingerprint},boundRenderToken):false;
+  if (data.connectedAirBinding) {
+    boundOwner.assertCurrent = () => {
+      if (!bindingCurrent() || record.airSourceAvailable === false) throw new Error('The connected AIR Browser binding changed. Nothing was applied.');
+      proveBrowserConnectedAir(data.airPath, data);
+    };
+  }
+  let sourceDocumentGeneration = 0;
+  const syncExactSources = () => {
+    const rows = exactSourceRows(record);
+    if (rows.length) return postBound({ type: 'exactSourceStates', rows });
+  };
+  record.messageHandler=panel.webview.onDidReceiveMessage?.(async (message) => { try {
+    if (message?.type === 'browserSections') {
+      if (!record.disposed && record.panel === panel && require('./air_section_relay').accept(record, message)) publishSections();
+      return;
+    }
     const typeDescriptor = message && typeof message === 'object' && !utilTypes.isProxy(message) ? Object.getOwnPropertyDescriptor(message, 'type') : null, messageType = typeDescriptor && Object.prototype.hasOwnProperty.call(typeDescriptor, 'value') && typeof typeDescriptor.value === 'string' ? typeDescriptor.value : '';
     if (presentation.isMessage({type:messageType})) {
       if (!record.disposed && record.panel === panel && record.bindingGeneration === boundGeneration) return presentation.handle(message,panel);
       return;
     }
+    if (record.connectedAirPause) {
+      if (record.disposed || record.browserRenderToken !== boundRenderToken ||
+          !['airBrowserRetargetState', 'resumeConnectedAir'].includes(messageType)) return;
+      const fields = Object.getOwnPropertyDescriptors(message);
+      if (fields.browserRenderToken?.value !== boundRenderToken) return;
+      if (messageType === 'airBrowserRetargetState') {
+        record.pendingRetargetCaptures?.get(fields.token?.value)?.finish(fields.state?.value, true, fields.connectedAirRecovery?.value);
+      } else {
+        await recoverConnectedAir(record, true);
+      }
+      return;
+    }
+    if (!bindingCurrent()) return;
+    if (messageType === 'browserReady') {
+      if (completeBrowserReady(record, message.renderToken)) { sourceDocumentGeneration += 1; await syncExactSources(); }
+      return;
+    }
+    if (!RENDER_SCOPED_MESSAGES.has(messageType)) return;
+    const fields = Object.getOwnPropertyDescriptors(message);
+    if (fields.browserRenderToken?.value !== boundRenderToken) return;
+    delete fields.browserRenderToken;
+    message = Object.create(Object.getPrototypeOf(message), fields);
     if (['pushCatalogSnapshot', 'pushCatalogChooseOwner', 'pushCatalogOpenConstants', 'pushCatalogEdit'].includes(messageType)) {
       // AIR edits rerender this listener's panel with a new source fingerprint.
       const { airPath, ownerDef, sourceFingerprint } = record.data;
       const current = () => !record.disposed && record.bindingGeneration === boundGeneration &&
-        airPath === data.airPath && record.data.airPath === airPath && record.data.ownerDef === ownerDef &&
+        record.browserRenderToken === boundRenderToken && airPath === data.airPath && record.data.airPath === airPath && record.data.ownerDef === ownerDef &&
         record.data.sourceFingerprint === sourceFingerprint && record.airSourceAvailable !== false;
       await require('./air_pushbox_workspace').dispatchPushCatalogMessage(vscode, record, message, {
-        current, post: payload => panel.webview.postMessage({ ...payload, bindingGeneration: boundGeneration, sourceFingerprint }),
+        current, post: postBound,
         runtime: collisionRuntimeOptions,
         language: (ownerDef, text) => require('./air_viewer').airPushLanguage({ airPath }, { ownerDef }, text),
         changed: require('./air_viewer').refreshAirPushCatalog,
@@ -1831,18 +2669,42 @@ function attach(panel, data, archive, referenceBundle = {}, existingRecord = nul
       });
       return;
     }
-    if(!bindingCurrent())return;
-    if(message?.type==='ikemenBrowserShortcut'){await require('./viewer_browser_shortcut').handleCompanion(message,'air',data.airPath,panel,{api:vscode});return;}
-    if (messageType === 'browserReady') { completeBrowserReady(record, message.renderToken); return; }
-    if (messageType === 'airBrowserRetargetState') { const token=String(message.token||''),pending=record.pendingRetargetCaptures?.get(token);if(pending)pending.finish(message.state);return; }
+    if (require('./air_browser_picker_host').MESSAGES.includes(messageType)) {
+      await require('./air_browser_picker_host').handlePickerMessage(record, message, {
+        post: payload => bindingCurrent() ? postBrowserRender(record, payload, boundRenderToken) : false,
+        load, capture: captureAirBrowserRetainedState, blocked: browserOwnerChangeBlocked,
+        rebind: (target, loaded, retained) => rebindAirBrowserRecord(target, loaded, { retainedState: retained })
+      });
+      return;
+    }
+    if(message?.type==='ikemenBrowserShortcut'){await require('./viewer_browser_shortcut').handleCompanion(message,'air',data.airPath,panel,{api:vscode,lookup:()=>browserById(record.browserId)});return;}
+    if (messageType === 'airBrowserRetargetState') { const token=String(message.token||''),pending=record.pendingRetargetCaptures?.get(token);if(pending)pending.finish(message.state,true);return; }
     if (messageType === 'documentUndo' || messageType === 'documentRedo') { const result=await requestAirDocumentHistory(record,messageType==='documentRedo'?'redo':'undo');if(bindingCurrent())await postBound({type:'documentHistoryResult',...result});return; }
     if (messageType === 'companionBrowserViewport') { await record.minimumWidth.handle(message); return; }
-    if (messageType === 'floatWindow') { await floatRecord(record); return; }
+    if (messageType === 'floatWindow') { await floatRecord(record, message.cardFocus); return; }
     if (messageType === 'closeBrowser') { if (await prepareViewerClose([panel], vscode)) panel.dispose(); return; }
-    if (messageType === 'returnToMain') { await restoreBrowserToMain(record); return; }
-    if (messageType === 'original') return vscode.commands.executeCommand('air.openAnimationPreview', vscode.Uri.file(data.airPath), { action: Number(message.action), frameIndex: Number.isInteger(message.frameIndex) && message.frameIndex >= 0 ? message.frameIndex : undefined });
+    if (messageType === 'returnToMain') { await restoreBrowserToMain(record, { captureCurrentState: true, explicitReturn: true, cardFocus: message.cardFocus }); return; }
+    if (messageType === 'original' || messageType === 'chooseBrowserOwner') {
+      try {
+        if (messageType === 'original') await returnToBrowserViewer(record, message, bindingCurrent);
+        else if (data.uiOwner) await returnToBrowserViewer(record, {}, bindingCurrent);
+        else {
+          if (browserOwnerChangeBlocked(record)) throw new Error('Finish the current AIR edit before changing its character DEF.');
+          const choice = await require('./viewer_character_owner_choice').chooseOwner(vscode, data.airPath, 'air', [], { forceChoose: true });
+          if (!bindingCurrent() || choice.cancelled) return;
+          if (!choice.owner) throw new Error('No verified character DEF assigns this AIR.');
+          await rebindAirBrowserOwner(record, choice.owner.defPath, {}, choice.owner.defHash);
+        }
+      } catch (error) { await postBound({ type: 'browserOwnerStatus', text: error.message }); }
+      return;
+    }
+    const section = record.browserState?.primaryView;
+    const currentLayerBase = base => record.browserState?.primaryView === 'layers' &&
+      Number(base?.action) === record.browserState.action && Number(base?.elementIndex) === record.browserState.elementIndex;
     if (messageType === 'alignmentMove') {
-      const request = Number(message.request), move = {
+      const request = Number(message.request);
+      if (!currentLayerBase(message.base)) return postBound({ type: 'alignmentMoveResult', request, status: 'stale', message: 'The selected AIR element changed. Refresh Layers and review the move again.' });
+      const move = {
         sourceFingerprint: String(message.sourceFingerprint || ''), dx: Number(message.dx), dy: Number(message.dy),
         base: { action: Number(message.base?.action), actionOccurrence: Number(message.base?.actionOccurrence), elementIndex: Number(message.base?.elementIndex) },
         alignment: Array.isArray(message.alignment) ? message.alignment.slice(0, 33).map(item => ({ action: Number(item?.action), actionOccurrence: Number(item?.actionOccurrence), elementIndex: Number(item?.elementIndex) })) : [],
@@ -1851,16 +2713,20 @@ function attach(panel, data, archive, referenceBundle = {}, existingRecord = nul
         primaryKey: message.primaryKey === null || message.primaryKey === undefined ? null : String(message.primaryKey)
       };
       record.mutationBusy=true;
-      try { const result = await applyAirAlignmentMove(data.airPath, move); if(!bindingCurrent())return;await postBound({ type: 'alignmentMoveResult', request, status: result.status, message: result.message }); if (result.status === 'applied') await refreshRecord(record, { alignmentContinuation: result.continuation }); }
+      try { const result = await applyAirAlignmentMove(data.airPath, move, { assertCurrent: boundOwner.assertCurrent }); if(!bindingCurrent())return;await postBound({ type: 'alignmentMoveResult', request, status: result.status, message: result.message }); if (result.status === 'applied') await refreshRecord(record, { alignmentContinuation: result.continuation }); }
       catch (error) { if(bindingCurrent())await postBound({ type: 'alignmentMoveResult', request, status: 'error', message: error.message }); }
       finally{record.mutationBusy=false;}
       return;
     }
     if (messageType === 'alignmentLayers') {
-      const request = Number(message.request);
+      const request = Number(message.request), renderToken = record.browserRenderToken;
+      if (!currentLayerBase(message.base)) return postBound({ type: 'alignmentLayers', request, projection: null, error: 'The selected AIR element changed. Refresh Layers and try again.' });
       record.latestAlignmentRequest = request;
+      const current = () => bindingCurrent() && record.browserRenderToken === renderToken &&
+        record.latestAlignmentRequest === request && currentLayerBase(message.base);
       try {
         const document = await currentAirDocument(record);
+        if (!current()) return;
         const projection = createAirAlignmentLayers({
           airPath: path.normalize(path.resolve(data.airPath)), text: document.getText(), sourceFingerprint: String(message.sourceFingerprint || ''),
           base: { action: Number(message.base?.action), actionOccurrence: Number(message.base?.actionOccurrence), elementIndex: Number(message.base?.elementIndex) },
@@ -1869,22 +2735,102 @@ function attach(panel, data, archive, referenceBundle = {}, existingRecord = nul
           states: Array.isArray(message.states) ? message.states.slice(0, 65).map(item => ({ key: String(item?.key || ''), visible: item?.visible === true, selected: item?.selected === true })) : [],
           primaryKey: message.primaryKey === null || message.primaryKey === undefined ? null : String(message.primaryKey)
         });
-        if (record.latestAlignmentRequest !== request) return;
-        const preview = await showAirAlignmentLayers(data.airPath, projection, () => record.latestAlignmentRequest === request);
-        if (record.latestAlignmentRequest !== request || preview?.stale) return;
+        const preview = await showAirAlignmentLayers(data.airPath, projection, current, record.browserRole === 'right' ? {
+          browserBinding: { ...boundOwner, sffPath: data.sffPath || '', sourceFingerprint: data.sourceFingerprint }
+        } : undefined);
+        if (!current() || preview?.stale) return;
         await postBound({ type: 'alignmentLayers', request, projection, preview });
       } catch (error) {
-        if (record.latestAlignmentRequest === request) await postBound({ type: 'alignmentLayers', request, projection: null, error: error.message });
+        if (current()) await postBound({ type: 'alignmentLayers', request, projection: null, error: error.message });
       }
       return;
     }
-    if (messageType === 'selection') { const action = Number(message.action); invalidateCollisionDestinationContext(record, true); record.selection = { version: 1, contextUri: data.airPath, kind: 'air-action', value: action, sourceRevision: 'open', origin: 'air-actions-browser', sequence: ++record.sequence }; applyBrowserActionSelection(record, action); require('./air_viewer').selectAirAction(data.airPath, action, undefined, message.marked, message.anchor); return; }
-    if (messageType === 'browserState' && message.primaryView === 'layers') { record.browserState = { ...record.browserState, primaryView: 'layers', action: Number.isSafeInteger(Number(message.action)) ? Number(message.action) : null, elementIndex: Number.isSafeInteger(Number(message.elementIndex)) && Number(message.elementIndex) >= 0 ? Number(message.elementIndex) : 0 }; return; }
-    if (messageType === 'browserState') { const previous = browserCollisionBinding(record.browserState), previousBoxLocks = record.assistanceBoxLocks || [], requestAssistance = cleanAssistanceState(message.assistanceState, { includeBoxLocks: true }), next = { primaryView: ['actions', 'sprites', 'collisions', 'references', 'pushboxes'].includes(message.primaryView) ? message.primaryView : 'actions', action: Number.isSafeInteger(Number(message.action)) ? Number(message.action) : null, elementIndex: Number.isSafeInteger(Number(message.elementIndex)) && Number(message.elementIndex) >= 0 ? Number(message.elementIndex) : 0, collisionGroup: message.collisionGroup === 'clsn2' ? 'clsn2' : 'clsn1', collisionRecord: Number.isSafeInteger(Number(message.collisionRecord)) && Number(message.collisionRecord) >= 0 ? Number(message.collisionRecord) : 0, collisionSlot: Number.isSafeInteger(Number(message.collisionSlot)) && Number(message.collisionSlot) >= 0 ? Number(message.collisionSlot) : 0, collisionMode: ['inspect', 'transform', 'properties', 'assistance'].includes(message.collisionMode) ? message.collisionMode : 'inspect', transformState: cleanTransformState(message.transformState), propertyState: cleanPropertyState(message.propertyState), assistanceState: cleanAssistanceState(message.assistanceState) }; const wasAssistance = previous.primaryView === 'collisions' && previous.collisionMode === 'assistance', sessionBoxLocks = wasAssistance && next.primaryView === 'collisions' && next.collisionMode === 'assistance' && previous.action === next.action ? requestAssistance.locks.boxes : [], changed = semanticHash(previous) !== semanticHash(browserCollisionBinding(next)) || semanticHash(previousBoxLocks) !== semanticHash(sessionBoxLocks), collisionChanged = previous.action !== next.action || previous.elementIndex !== next.elementIndex || previous.collisionGroup !== next.collisionGroup || previous.collisionSlot !== next.collisionSlot; if (changed) invalidateCollisionDestinationContext(record, collisionChanged); record.assistanceBoxLocks = deepFreeze(sessionBoxLocks.map(item => ({ ...item }))); record.browserState = next; return; }
-    if (messageType === 'openReference') return openReferenceRoute(record, message.route);
-    if (messageType === 'openCharacterContextReference') return openCharacterContextRoute(record, message.route);
-    if (messageType === 'characterContextHandoff') { if (message.destination === 'move-constants') return vscode.commands.executeCommand('ikemen.moveConstants.open', vscode.Uri.file(record.referenceContext?.defPath || data.ownerDef)); if (message.destination === 'air-viewer') { const selectedAction = record.browserState?.action; return vscode.commands.executeCommand('air.openAnimationPreview', vscode.Uri.file(data.airPath), Number.isSafeInteger(selectedAction) ? { action: selectedAction } : {}); } throw new Error('Unknown character collision-context destination.'); }
-    if (messageType === 'inspectCollisions') return queueCollisionInspection(record, message, postBound);
+    if (messageType === 'selection') {
+      const action = Number(message.action), marksOnly = message.marksOnly === true;
+      if (!marksOnly) {
+        invalidateCollisionDestinationContext(record, true);
+        record.selection = { version: 1, contextUri: data.airPath, kind: 'air-action', value: action, sourceRevision: 'open', origin: 'air-actions-browser', sequence: ++record.sequence };
+        applyBrowserActionSelection(record, action);
+      }
+      if (record.browserRole !== 'right') {
+        const browserBinding = { ...boundOwner, sffPath: data.sffPath || '', sourceFingerprint: data.sourceFingerprint };
+        const followed = require('./air_viewer').selectAirAction(data.airPath, action, undefined, message.marked, message.anchor, { marksOnly, browserBinding });
+        if (!marksOnly) await postBound({ type: 'browserOwnerStatus', text: followed ? '' :
+          data.uiOwner ? 'The Action is selected in this Browser. Use Focus AIR Viewer to reconnect its exact Screenpack or lifebar AIR binding.' :
+            'The Action is selected in this Browser. Use Focus AIR Viewer to open this exact AIR binding, or choose the character DEF to reconnect it.' });
+      }
+      return;
+    }
+    if (messageType === 'rememberRightActionView') {
+      if (hasRightActionOrganizer(record.browserRole, data) && section === 'actions' && ACTION_VIEWS.has(message.mode)) {
+        const storage = extensionContext?.workspaceState;
+        if (storage?.get?.(RIGHT_ACTION_VIEW_KEY) !== message.mode) {
+          try { await storage?.update?.(RIGHT_ACTION_VIEW_KEY, message.mode); }
+          catch { await postBound({ type: 'browserOwnerStatus', text: 'The Action layout could not be remembered for the next Right Browser.' }); }
+        }
+      }
+      return;
+    }
+    if (messageType === 'browserState') {
+      const leavingCollisions = section === 'collisions' && message.primaryView !== 'collisions';
+      if (leavingCollisions) {
+        invalidateCollisionDestinationContext(record, true);
+        record.assistanceBoxLocks = [];
+        clearCollisionEvidence(record);
+      } else if (section === 'references' && message.primaryView !== 'references') {
+        record.collisionEpoch = Number(record.collisionEpoch || 0) + 1;
+        clearCollisionEvidence(record);
+      }
+      if (section === 'layers' && message.primaryView !== 'layers') record.latestAlignmentRequest = Number(record.latestAlignmentRequest || 0) + 1;
+      const action = Number.isSafeInteger(Number(message.action)) ? Number(message.action) : null;
+      const elementIndex = Number.isSafeInteger(Number(message.elementIndex)) && Number(message.elementIndex) >= 0 ? Number(message.elementIndex) : 0;
+      if (message.primaryView === 'layers') {
+        record.browserState = { ...record.browserState, primaryView: 'layers', action, elementIndex };
+        return;
+      }
+      const previous = browserCollisionBinding(record.browserState), previousBoxLocks = record.assistanceBoxLocks || [];
+      const requestAssistance = cleanAssistanceState(message.assistanceState, { includeBoxLocks: true });
+      const next = {
+        primaryView: ['actions', 'sprites', 'collisions', 'references', 'pushboxes', 'inspector'].includes(message.primaryView) ? message.primaryView : 'actions',
+        action, elementIndex,
+        collisionGroup: message.collisionGroup === 'clsn2' ? 'clsn2' : 'clsn1',
+        collisionRecord: Number.isSafeInteger(Number(message.collisionRecord)) && Number(message.collisionRecord) >= 0 ? Number(message.collisionRecord) : 0,
+        collisionSlot: Number.isSafeInteger(Number(message.collisionSlot)) && Number(message.collisionSlot) >= 0 ? Number(message.collisionSlot) : 0,
+        collisionMode: ['inspect', 'transform', 'properties', 'assistance'].includes(message.collisionMode) ? message.collisionMode : 'inspect',
+        transformState: cleanTransformState(message.transformState), propertyState: cleanPropertyState(message.propertyState),
+        assistanceState: cleanAssistanceState(message.assistanceState)
+      };
+      const wasAssistance = previous.primaryView === 'collisions' && previous.collisionMode === 'assistance';
+      const sessionBoxLocks = wasAssistance && next.primaryView === 'collisions' && next.collisionMode === 'assistance' && previous.action === next.action ? requestAssistance.locks.boxes : [];
+      const changed = semanticHash(previous) !== semanticHash(browserCollisionBinding(next)) || semanticHash(previousBoxLocks) !== semanticHash(sessionBoxLocks);
+      const collisionChanged = previous.action !== next.action || previous.elementIndex !== next.elementIndex || previous.collisionGroup !== next.collisionGroup || previous.collisionSlot !== next.collisionSlot;
+      if (changed && !leavingCollisions) invalidateCollisionDestinationContext(record, collisionChanged);
+      record.assistanceBoxLocks = deepFreeze(sessionBoxLocks.map(item => ({ ...item })));
+      record.browserState = next;
+      return;
+    }
+    if (EXACT_SOURCE_OPENERS.has(messageType)) {
+      const documentGeneration = sourceDocumentGeneration;
+      const canOpen = section === 'collisions' || section === 'references' && messageType !== 'openCollisionSource';
+      await completeExactSourceOpen(record, message, postBound, bindingCurrent, canOpen);
+      if (bindingCurrent() && documentGeneration !== sourceDocumentGeneration) await syncExactSources();
+      return;
+    }
+    if (messageType === 'characterContextHandoff') { if (message.destination === 'move-constants') return vscode.commands.executeCommand('ikemen.moveConstants.open', vscode.Uri.file(record.referenceContext?.defPath || data.ownerDef)); if (message.destination === 'air-viewer') return await returnToBrowserViewer(record, {}, bindingCurrent); throw new Error('Unknown character collision-context destination.'); }
+    if (section !== 'collisions' && COLLISION_SECTION_MESSAGES.has(messageType)) return;
+    // Code connections uses collision inspection to show selected hit-region evidence.
+    if (section !== 'collisions' && section !== 'references' && messageType === 'inspectCollisions') return;
+    if (messageType === 'inspectCollisions') {
+      const renderToken = record.browserRenderToken;
+      const isCurrent = () => {
+        const state = record.browserState;
+        return bindingCurrent() && record.browserRenderToken === renderToken && state?.primaryView === section &&
+          state.action === Number(message.action) && state.elementIndex === Number(message.elementIndex) &&
+          state.collisionGroup === message.groupKey && state.collisionSlot === Number(message.slot);
+      };
+      if (isCurrent()) return requestVisibleCollisionInspection(record, message, postBound, isCurrent);
+      return postBound({ type: 'collisionInspection', request: Number(message.request), stale: true });
+    }
     if (messageType === 'generateCollisionAssistance') return queueCollisionAssistance(record, message, postBound);
     if (messageType === 'reviewCollisionAssistanceAcceptance') return queueCollisionAssistanceAcceptanceReview(record, message, postBound);
     if (messageType === 'revokeCollisionAssistanceReview') { revokeCollisionAssistanceReview(record); return; }
@@ -1900,21 +2846,17 @@ function attach(panel, data, archive, referenceBundle = {}, existingRecord = nul
     if (messageType === 'revokeCollisionDestinationApply') { revokeCollisionDestinationApply(record); return; }
     if (messageType === 'applyCollisionDestination') { const envelope = exactCollisionApplyEnvelope(message), request = envelope.request; try { if (!envelope.valid) { consumeAirCollisionApplyAuthority(record, envelope.token); throw new Error('The collision Apply request is malformed and its presented authority was consumed.'); } const result = await applyCollisionDestinationReview(record, envelope.token); if(bindingCurrent())await postBound({ type: 'collisionDestinationApplied', request, ...result }); } catch (error) { if(bindingCurrent())await postBound({ type: 'collisionDestinationApplied', request, status: 'error', message: error.message }); } return; }
     if (messageType === 'convertCollisionPivot') { const point = canvasPointToCollisionSpace(message.point, message.viewport); return postBound({ type: 'collisionPivotConverted', request: Number(message.request), point }); }
-    if (messageType === 'openCollisionSource') return openCollisionSourceRoute(record, message.route);
-    if (messageType === 'openHitRegionSource') return openHitRegionSourceRoute(record, message.route);
-    if (messageType === 'mutation') { record.mutationBusy = true; try { const payload = { type: message.command, sourceAction: Number(message.sourceAction), actions: message.actions, chooseScope: Boolean(message.chooseScope), markedActions: message.markedActions, visibleActions: message.visibleActions, currentAction: Number(message.currentAction), group: message.group, sourceFingerprint: message.sourceFingerprint, actionRequestId: ++record.sequence }; await require('./air_viewer').mutateAirActions(data.airPath, payload); await postBound({ type: 'mutationDone' }); } finally { record.mutationBusy = false; } return; }
-    if (messageType === 'spriteMutation') { record.mutationBusy = true; try { if (message.sourceFingerprint !== record.data.sourceFingerprint) throw new Error('The AIR source changed after this sprite selection was reviewed. Review it again.'); resolveSelectedSprites(record.archive, message.selectedSprites, message.sffRevision); const freshArchive=readSff(record.data.sffPath), frames = resolveSelectedSprites(freshArchive, message.selectedSprites, message.sffRevision), command = message.mode === 'append' ? 'appendSpritesToAction' : 'createActionFromSprites', payload = { type: command, action: Number(message.action), comment: String(message.comment || ''), time: Number(message.time), frames, spriteSource:{filename:record.data.sffPath,revision:message.sffRevision,selections:message.selectedSprites}, sourceFingerprint: message.sourceFingerprint, actionRequestId: ++record.sequence }; await require('./air_viewer').mutateAirActions(data.airPath, payload); await postBound({ type: 'mutationDone' }); } finally { record.mutationBusy = false; } return; }
-    if (messageType === 'source') { const document = await vscode.workspace.openTextDocument(data.airPath), line = Math.max(0, Number(message.line) - 1); return showSourceBeside(record, document, { selection: new vscode.Range(line, 0, line, 0) }); }
+    if (messageType === 'mutation') { record.mutationBusy = true; try { const payload = { type: message.command, sourceAction: Number(message.sourceAction), actions: message.actions, chooseScope: Boolean(message.chooseScope), markedActions: message.markedActions, visibleActions: message.visibleActions, currentAction: Number(message.currentAction), group: message.group, sourceFingerprint: message.sourceFingerprint, actionRequestId: ++record.sequence }; await require('./air_viewer').mutateAirActions(data.airPath, payload, boundOwner); await postBound({ type: 'mutationDone' }); } finally { record.mutationBusy = false; } return; }
+    if (messageType === 'spriteMutation') { record.mutationBusy = true; try { if (message.sourceFingerprint !== record.data.sourceFingerprint) throw new Error('The AIR source changed after this sprite selection was reviewed. Review it again.'); resolveSelectedSprites(record.archive, message.selectedSprites, message.sffRevision); const freshArchive=readSff(record.data.sffPath), frames = resolveSelectedSprites(freshArchive, message.selectedSprites, message.sffRevision), command = message.mode === 'append' ? 'appendSpritesToAction' : 'createActionFromSprites', payload = { type: command, action: Number(message.action), comment: String(message.comment || ''), time: Number(message.time), frames, spriteSource:{filename:record.data.sffPath,revision:message.sffRevision,selections:message.selectedSprites}, sourceFingerprint: message.sourceFingerprint, actionRequestId: ++record.sequence }; await require('./air_viewer').mutateAirActions(data.airPath, payload, boundOwner); await postBound({ type: 'mutationDone' }); } finally { record.mutationBusy = false; } return; }
+    if (messageType === 'source') {
+      const document = await vscode.workspace.openTextDocument(data.airPath);
+      const line = Math.max(0, Number(message.line) - 1);
+      return await showSourceBeside(record, document, { selection: new vscode.Range(line, 0, line, 0) }, { assertCurrent: boundOwner.assertCurrent });
+    }
     if (messageType === 'thumbs') { const items = data.actions.map((action) => { const frame = action.frames.find((candidate) => record.byKey.has(`${candidate.group},${candidate.index}`)), sprite = frame && record.byKey.get(`${frame.group},${frame.index}`); let dataUri = ''; try { if (sprite) dataUri = spriteDataUri(archive, sprite); } catch (_) {} return { action: action.number, dataUri }; }); return postBound({ type: 'thumbs', items }); }
     if (messageType === 'animatedThumbs') { const requested = new Set([...new Set((message.actions || []).map(Number).filter(Number.isSafeInteger))].slice(0, 12)), cache = new Map(), items = []; for (const action of data.actions) { if (!requested.has(action.number)) continue; const frames = []; for (const frame of action.frames.slice(0, 128)) { const key = `${frame.group},${frame.index}`, sprite = record.byKey.get(key); let dataUri = cache.get(key) || ''; if (!cache.has(key)) { try { if (sprite) dataUri = spriteDataUri(archive, sprite); } catch (_) {} cache.set(key, dataUri); } frames.push({ dataUri, time: Number.isFinite(Number(frame.time)) ? Number(frame.time) : 1 }); } items.push({ action: action.number, frames }); } return postBound({ type: 'animatedThumbs', items }); }
     if (messageType === 'spriteExplorerThumbs') { const items = []; for (const physicalIndex of [...new Set((message.physicalIndexes || []).map(Number))].slice(0, 512)) { const sprite = archive.sprites?.[physicalIndex]; if (!sprite) continue; try { items.push({ physicalIndex, dataUri: spriteDataUri(archive, sprite) }); } catch (_) {} } return postBound({ type: 'spriteExplorerThumbs', items }); }
   } catch (error) { await postBound({ type: 'status', text: error.message }); } });
-  if(!record.lifecycleEventsBound){record.lifecycleEventsBound=true;
-    if (typeof panel.onDidChangeViewState === 'function') panel.onDidChangeViewState(() => { invalidateCollisionQueryConditionReview(record); record.assistanceEpoch += 1; record.assistanceBoxLocks = []; record.latestAssistanceRequest += 1; revokeCollisionAssistanceReview(record); void panel.webview.postMessage({ type: 'collisionAssistanceInvalidated' }); });
-    panel.onDidDispose(() => { record.disposed=true;record.messageHandler?.dispose?.();for(const pending of record.pendingRetargetCaptures?.values()||[]){clearTimeout(pending.timer);pending.finish(record.retainedState||record.browserState);}record.pendingRetargetCaptures?.clear();invalidateAirBrowserAuthorities(record);const current=record.data?.airPath;if(current&&sessions.get(fileKey(current))===record){sessions.delete(fileKey(current));notifySourceHandoffChanged(current,false);} });
-    require('./entity_switch_runtime').attachEntitySurface(panel,{surfaceId:'air.browser',createAdapter:()=>createAirBrowserRetargetAdapter(record)});
-  }
-  return record;
 }
 
 function invalidateAirBrowserAuthorities(record) {
@@ -1935,15 +2877,171 @@ function airBrowserSourceText(filename, services = {}) {
 async function rebindAirBrowserRecord(record, loaded, options = {}, services = {}) {
   const data=loaded?.data,archive=loaded?.archive,references=loaded?.references;
   if(!record||record.disposed||!data?.airPath||!archive||!references)throw new Error('The AIR companion browser could not adopt an incomplete destination.');
-  const destination=fileKey(data.airPath),occupied=sessions.get(destination);if(occupied&&occupied!==record)throw new Error('The destination AIR companion browser is already open.');
-  const previous=record.data?.airPath;if(previous&&sessions.get(fileKey(previous))===record){sessions.delete(fileKey(previous));notifySourceHandoffChanged(previous,false);}forgetSourceHandoffs(record);invalidateAirBrowserAuthorities(record);record.messageHandler?.dispose?.();record.retargetState=safeAirBrowserRetainedState(data,options.retainedState||record.retainedState||record.browserState);record.retainedState=record.retargetState;record.ownerTargets=options.targets||null;record.ownerFingerprint=options.targets?.ownerRevision?.sourceHash||'';
+  const destination=fileKey(data.airPath),occupied=browserForRole(destination,record.browserRole||'companion');
+  if(occupied&&occupied!==record||record.browserId&&!canBindBrowser(record,destination))throw new Error(browserConflict(record.browserRole));
+  const connected = proveBrowserConnectedAir(data.airPath, data);
+  if (connected) data.connectedAirBindingKind = connected.kind;
+  const previousOrigin = record.data?.airPath ? fileKey(record.data.airPath) : '';
+  invalidateAirBrowserAuthorities(record);record.messageHandler?.dispose?.();record.retargetState=Object.freeze({...safeAirBrowserRetainedState(data,options.retainedState||record.retainedState||record.browserState),floating:record.floating===true});record.retainedState=record.retargetState;record.ownerTargets=options.targets||null;record.ownerFingerprint=options.targets?.ownerRevision?.sourceHash||'';
   const rebound=(services.attach||attach)(record.panel,data,archive,references,record);if(!rebound||fileKey(rebound.data?.airPath)!==destination)throw new Error('The AIR companion browser could not adopt the exact destination AIR.');
-  record.panel.title=`${path.basename(data.airPath)} · AIR Actions Browser`;return record;
+  if (previousOrigin) notifyInvalidatedSourceHandoffs(previousOrigin, record.browserId || '');
+  record.panel.title=browserTitle(data.airPath,record.browserRole);return record;
+}
+
+function readBrowserOwner(airPath, ownerDef) {
+  return require('./viewer_character_owner_choice').readOwner(airPath, 'air', ownerDef, { openDocuments: vscode.workspace.textDocuments });
+}
+
+function readBrowserUiBinding(airPath, options) {
+  const proof = require('./air_viewer').resolveUiAirAssignment?.(airPath, options.uiOwner, { savedOnly: true });
+  if (!proof?.uiOwnerHash || options.ownerDef || options.uiOwnerHash !== proof.uiOwnerHash ||
+      (options.sffPath !== undefined && !sameBoundFile(options.sffPath, proof.sffPath)) ||
+      (options.savedSffPath && !sameBoundFile(options.savedSffPath, proof.sffPath))) return null;
+  return proof;
+}
+
+function sameBrowserUiBinding(left, right) {
+  return sameBoundFile(left?.uiOwner, right?.uiOwner) && (left?.uiOwnerHash || '') === (right?.uiOwnerHash || '');
+}
+
+function returnCardBindingStamp(data) {
+  try {
+    if (sourceFingerprint(airBrowserSourceText(data.airPath)) !== data.sourceFingerprint) return null;
+    if (data.uiOwner) return readBrowserUiBinding(data.airPath, data)?.uiOwnerHash || null;
+    if (!data.ownerDef) return '';
+    const owner = readBrowserOwner(data.airPath, data.ownerDef);
+    return owner && !owner.dirty && sameBoundFile(owner.sffPath, data.sffPath) ? owner.defHash : null;
+  } catch {
+    return null;
+  }
+}
+
+async function returnCardArchiveCurrent(data, archive, card) {
+  if (card.section !== 'sprites') return true;
+  const bytes = archive?.buffer;
+  if (!data.sffPath || !Buffer.isBuffer(bytes) || !bytes.length) return false;
+  const signal = AbortSignal.timeout(750);
+  const timedOut = new Promise(resolve => signal.addEventListener('abort', () => resolve(false), { once: true }));
+  const check = async () => {
+    try {
+      const initial = await fs.promises.stat(data.sffPath);
+      if (signal.aborted || !initial.isFile() || initial.size !== bytes.length) return false;
+      let offset = 0;
+      for await (const chunk of fs.createReadStream(data.sffPath, { end: bytes.length - 1, signal })) {
+        if (!chunk.equals(bytes.subarray(offset, offset + chunk.length))) return false;
+        offset += chunk.length;
+      }
+      const current = await fs.promises.stat(data.sffPath);
+      return offset === bytes.length && current.size === initial.size && current.ino === initial.ino &&
+        current.mtimeMs === initial.mtimeMs && current.ctimeMs === initial.ctimeMs;
+    } catch {
+      return false;
+    }
+  };
+  return Promise.race([check(), timedOut]);
+}
+
+async function returnToBrowserViewer(record, message = {}, isCurrent = () => !record.disposed) {
+  const data = record.data, { airPath, sffPath, ownerDef, uiOwner, sourceFingerprint: fingerprint } = data;
+  const action = Number.isSafeInteger(message.action) ? message.action : record.browserState?.action;
+  const matches = Number.isSafeInteger(action) ? record.data.actions.filter(item => item.number === action) : [];
+  if (Number.isSafeInteger(action) && matches.length !== 1) throw new Error('Choose one exact AIR Action before returning to the AIR Viewer.');
+  const frames = matches[0]?.frames?.length || 0;
+  const requestedFrame = message.frameIndex ?? (record.browserState?.action === action ? record.browserState.elementIndex : 0);
+  if (frames && (!Number.isSafeInteger(requestedFrame) || requestedFrame < 0 || requestedFrame >= frames)) throw new Error('The selected AIR element changed. Choose a current element and try again.');
+  const document = await currentAirDocument(record);
+  if (!isCurrent() || !document || sourceFingerprint(document.getText()) !== fingerprint) throw new Error('The AIR source changed. Refresh the browser before returning to its Viewer.');
+  const owner = ownerDef ? readBrowserOwner(airPath, ownerDef) : null;
+  const ui = uiOwner ? readBrowserUiBinding(airPath, data) : null;
+  const connected = proveBrowserConnectedAir(airPath, data);
+  if (uiOwner && !ui) throw new Error('The saved Screenpack or lifebar DEF, AIR or SFF assignment changed. Reopen this Browser from its UI AIR Viewer.');
+  if (ownerDef && (!owner || sffPath && (!owner.sffPath || fileKey(sffPath) !== fileKey(owner.sffPath)))) {
+    throw new Error('The selected character DEF or its SFF assignment changed. Choose the current owner before returning.');
+  }
+  const version = document.version;
+  let refusal = '';
+  const sourceReturnGuard = () => {
+    try {
+      if (!isCurrent() || record.data !== data || record.airSourceAvailable === false ||
+          (!document.isClosed && document.version !== version) || sourceFingerprint(airBrowserSourceText(airPath)) !== fingerprint) {
+        refusal = 'The AIR source or browser binding changed before its Viewer selected the element.';
+      } else if (ui && !readBrowserUiBinding(airPath, ui)) {
+        refusal = 'The Screenpack or lifebar DEF or its SFF assignment changed before its Viewer selected the element.';
+      } else if (connected && proveBrowserConnectedAir(airPath, data)?.stamp !== connected.stamp) {
+        refusal = 'The parent character DEF changed before its connected AIR Viewer selected the element.';
+      } else if (owner) {
+        const currentOwner = readBrowserOwner(airPath, owner.defPath);
+        const currentArchive = currentOwner?.sffPath ? fileKey(currentOwner.sffPath) : '';
+        const expectedArchive = owner.sffPath ? fileKey(owner.sffPath) : '';
+        if (currentOwner?.defHash !== owner.defHash || currentArchive !== expectedArchive) {
+          refusal = 'The character DEF or its SFF assignment changed before its Viewer selected the element.';
+        }
+      }
+    } catch {
+      refusal = 'The AIR source became unavailable before its Viewer selected the element.';
+    }
+    return !refusal;
+  };
+  if (record.browserRole === 'right' && ownerDef && !uiOwner && matches.length && record.browserState?.primaryView === 'actions') {
+    if (browserOwnerChangeBlocked(record)) throw new Error('Wait for the current AIR edit to finish.');
+    const savedOwnerReason = 'Save or revert the character DEF before opening an Action in its AIR Viewer.';
+    if (owner?.dirty) throw new Error(savedOwnerReason);
+    const result = await require('./air_inspector_companion').navigateRightBrowserViewer(record, {
+      action, frameIndex: frames ? requestedFrame : 0
+    }, () => {
+      if (record.browserState?.primaryView !== 'actions' || !sourceReturnGuard()) return false;
+      if (readBrowserOwner(airPath, ownerDef)?.dirty) refusal = savedOwnerReason;
+      return !refusal;
+    });
+    if (refusal || result) throw new Error(refusal || result);
+    return true;
+  }
+  const selection = matches.length ? { action, ...(frames ? { frameIndex: requestedFrame } : {}) } : {};
+  const viewerBinding = ui ? { uiOwner: ui.uiOwner, uiOwnerHash: ui.uiOwnerHash } :
+    connected ? connectedAirState(connected) : owner ? { ownerDef: owner.defPath } : { forceChooseOwner: true };
+  const opened = await vscode.commands.executeCommand('air.openAnimationPreview', vscode.Uri.file(airPath),
+    { ...selection, ...viewerBinding, sourceReturnGuard,
+      ...(record.browserRole === 'right' ? { rightBrowserSelectionOrigin: record.browserId } : {}) });
+  if (refusal) throw new Error(refusal);
+  return opened;
+}
+
+function browserOwnerChangeBlocked(record) {
+  return record.mutationBusy || record.destinationApplyBusy || record.assistanceApplyBusy || record.pushCatalogBusy;
+}
+
+async function rebindAirBrowserOwner(record, ownerDef, options = {}, expectedHash) {
+  const { data, browserRenderToken, bindingGeneration } = record;
+  if (browserOwnerChangeBlocked(record)) throw new Error('Finish the current AIR edit before changing its DEF.');
+  if (record.connectedAirPause) throw new Error('Resume the connected AIR Browser before changing its DEF.');
+  const ui = options.uiOwner ? readBrowserUiBinding(data.airPath, options) : null;
+  const owner = options.uiOwner ? null : readBrowserOwner(data.airPath, ownerDef);
+  if (options.uiOwner && !ui) throw new Error('The saved Screenpack or lifebar DEF no longer provides this exact AIR/SFF binding.');
+  if (!options.uiOwner && (!owner || expectedHash && owner.defHash !== expectedHash)) throw new Error('The selected character DEF no longer assigns this exact AIR.');
+  if (options.requireSavedOwner && owner?.dirty) throw new Error('Save or revert the selected character DEF before reconnecting its AIR Browser.');
+  const retained = await captureAirBrowserRetainedState(record);
+  const next = { ...retained, primaryView: options.view || retained.primaryView,
+    action: Number.isSafeInteger(options.action) ? options.action : retained.action,
+    collisionElement: Number.isSafeInteger(options.elementIndex) ? options.elementIndex : retained.collisionElement,
+    collisionGroup: options.collisionGroup || retained.collisionGroup, collisionSlot: options.collisionSlot ?? retained.collisionSlot,
+    collisionMode: options.collisionMode || retained.collisionMode, referenceView: options.referenceView || retained.referenceView };
+  const binding = ui ? { ...ui, ownerDef: null } : { ownerDef: owner.defPath };
+  const loaded = await load(data.airPath, { ...options, ...binding, action: next.action, elementIndex: next.collisionElement,
+    view: next.primaryView, referenceView: next.referenceView, collisionGroup: next.collisionGroup, collisionSlot: next.collisionSlot, collisionMode: next.collisionMode });
+  const freshOwner = owner ? readBrowserOwner(data.airPath, owner.defPath) : null;
+  if (record.disposed || record.data !== data || record.browserRenderToken !== browserRenderToken || record.bindingGeneration !== bindingGeneration || browserOwnerChangeBlocked(record) ||
+      options.viewerOrigin && (!options.viewerOrigin.current() || options.viewerOrigin.sourceFingerprint && options.viewerOrigin.sourceFingerprint !== loaded.data.sourceFingerprint) ||
+      (ui ? !readBrowserUiBinding(data.airPath, ui) : freshOwner?.defHash !== owner.defHash || options.requireSavedOwner && freshOwner.dirty)) {
+    throw new Error('The Browser or its DEF changed while rebinding. Reopen it from the exact AIR Viewer.');
+  }
+  const sprites = verifiedSpriteHandoff(loaded.archive, options.spriteHandoff);
+  if (sprites) loaded.data.initialSpriteSelection = sprites;
+  return rebindAirBrowserRecord(record, loaded, { retainedState: next });
 }
 
 function suspendAirBrowserRecord(record, descriptor, reason, services = {}) {
   if(!record||record.disposed)return record;
-  const previous=record.data?.airPath;if(previous&&sessions.get(fileKey(previous))===record){sessions.delete(fileKey(previous));notifySourceHandoffChanged(previous,false);}forgetSourceHandoffs(record);invalidateAirBrowserAuthorities(record);record.messageHandler?.dispose?.();record.bindingGeneration=Number(record.bindingGeneration||0)+1;record.unavailable=true;require('./viewer_browser_state').refreshBrowser('air',record);record.airSourceAvailable=false;record.entityIdentity=String(descriptor?.identity||descriptor?.id||'');
+  forgetSourceHandoffs(record);invalidateAirBrowserAuthorities(record);record.messageHandler?.dispose?.();record.bindingGeneration=Number(record.bindingGeneration||0)+1;record.unavailable=true;require('./viewer_browser_state').refreshBrowser('air',record);record.airSourceAvailable=false;unbindBrowserSession(record);record.entityIdentity=String(descriptor?.identity||descriptor?.id||'');
   const ownerFile=typeof descriptor?.ownerFile==='string'?path.resolve(descriptor.ownerFile):'',kind=String(descriptor?.kind||descriptor?.type||'workspace'),registry=services.contextRegistry||require('./authoring_context_registry');
   registry.registerAuthoringPanel(record.panel,{type:kind,key:ownerFile||record.entityIdentity||kind,label:String(descriptor?.label||kind),root:ownerFile?path.dirname(ownerFile):'',ownerDef:kind==='character'?ownerFile:'',files:ownerFile?[ownerFile]:[]});
   record.panel.title=`AIR Browser · ${String(descriptor?.label||'Unavailable')}`;record.panel.webview.html=(services.unavailableHtml||require('./entity_unavailable_view').entityUnavailableHtml)({surface:'air.browser',label:String(descriptor?.label||'Selected entity'),reason});return record;
@@ -1957,12 +3055,13 @@ function createAirBrowserRetargetAdapter(record, services = {}) {
     async supports(){return !record.disposed;},
     async prepare(transaction){
       if(record.disposed)return{ok:false,reason:'The AIR companion browser closed during switching.'};
+      if(record.connectedAirPause)return{ok:false,reason:'The connected AIR Browser is paused to protect unapplied edits. Restore its assignment and reload the Browser before switching entities. If the assignment cannot be restored, close the Browser tab without applying its edits and reopen it from the current AIR Viewer.'};
       if(record.mutationBusy||record.destinationApplyBusy||record.assistanceApplyBusy)return{ok:false,reason:'Wait for the current AIR browser edit or Apply operation to finish.'};
       const retainedState=await captureAirBrowserRetainedState(record,services),capture=record.unavailable?{unavailable:true,descriptor:transaction.from,retainedState}:{unavailable:false,loaded:{data:record.data,archive:record.archive,references:{context:record.referenceContext,snapshot:{authorities:new Map(record.referenceAuthorities||[]),collisionAuthorities:new Map()},characterContext:{generation:record.characterContextGeneration,authorities:new Map(record.characterContextAuthorities||[]),projection:record.data?.characterCollisionContext}}},retainedState,targets:record.ownerTargets,sourceFingerprint:record.data?.sourceFingerprint||'',sffFingerprint:record.data?.sffPath?sffStamp(record.data.sffPath):''};
       if(transaction.to.kind!=='character')return{ok:true,capture,target:null,targetReason:'AIR Actions Browser is available only for a character with an assigned AIR file.',retainedState,recordGeneration:record.bindingGeneration};
       let targets;try{targets=resolveTargets(transaction.to,services);}catch(error){return{ok:true,capture,target:null,targetReason:error.message,retainedState,recordGeneration:record.bindingGeneration};}
       if(!targets.air?.available)return{ok:true,capture,target:null,targetReason:targets.air?.reason||'This character has no available AIR assignment.',retainedState,recordGeneration:record.bindingGeneration};
-      const airPath=path.resolve(targets.air.filename),occupied=sessions.get(fileKey(airPath));if(occupied&&occupied!==record)return{ok:false,reason:'The destination AIR companion browser is already open.'};
+      const airPath=path.resolve(targets.air.filename),occupied=browserForRole(airPath,record.browserRole||'companion');if(occupied&&occupied!==record)return{ok:false,reason:browserConflict(record.browserRole)};
       const sffPath=targets.sff?.available?path.resolve(targets.sff.filename):'',destinationRetained=transaction.toState?.adapterRetainedState?.['air.browser']||record.retainedStates?.get(fileKey(airPath))||retainedState,loadOptions={ownerDef:path.resolve(transaction.to.ownerFile),sffPath,generation:Number(record.referenceContext?.generation||0)+1};let loaded;try{loaded=await loader(airPath,loadOptions);}catch(error){loaded=await (services.degradedLoad||degradedLoad)(airPath,loadOptions,error);}const targetState=safeAirBrowserRetainedState(loaded.data,destinationRetained);
       if(fileKey(loaded.data?.airPath)!==fileKey(airPath)||sffPath&&fileKey(loaded.data?.sffPath)!==fileKey(sffPath))return{ok:false,reason:'The AIR browser loader did not return the exact resolved AIR/SFF destination.'};
       return{ok:true,capture,target:{airPath,sffPath,loaded,targets,sourceFingerprint:loaded.data.sourceFingerprint,sffFingerprint:sffPath?sffStamp(sffPath):'',retainedState:targetState},retainedState,recordGeneration:record.bindingGeneration};
@@ -1979,7 +3078,28 @@ function createAirBrowserRetargetAdapter(record, services = {}) {
     async rollback(transaction,prepared){
       if(!prepared?.committed||prepared.rolledBack)return;
       if(prepared.capture?.unavailable)suspend(record,transaction.from,'The prior entity has no applicable AIR resource.',services);
-      else if(prepared.capture?.loaded){let loaded=prepared.capture.loaded;try{if(sourceStamp(loaded.data.airPath)!==prepared.capture.sourceFingerprint||loaded.data.sffPath&&sffStamp(loaded.data.sffPath)!==prepared.capture.sffFingerprint)loaded=await loader(loaded.data.airPath,{ownerDef:loaded.data.ownerDef,sffPath:loaded.data.sffPath});}catch(_){loaded=await loader(loaded.data.airPath,{ownerDef:loaded.data.ownerDef,sffPath:loaded.data.sffPath});}await rebind(record,loaded,{retainedState:prepared.capture.retainedState,targets:prepared.capture.targets},services);}
+      else if(prepared.capture?.loaded){
+        let loaded=prepared.capture.loaded;
+        const {airPath,ownerDef,sffPath,uiOwner,uiOwnerHash}=loaded.data;
+        const binding={ownerDef,sffPath,...connectedAirState(loaded.data),...(uiOwner?{uiOwner,uiOwnerHash}:{})};
+        try { proveBrowserConnectedAir(airPath, binding); }
+        catch (error) {
+          suspend(record, transaction.from, error.message, services);
+          prepared.rolledBack=true;
+          return;
+        }
+        let refresh;
+        try{refresh=sourceStamp(airPath)!==prepared.capture.sourceFingerprint||sffPath&&sffStamp(sffPath)!==prepared.capture.sffFingerprint||
+          uiOwner&&!readBrowserUiBinding(airPath,binding);}
+        catch(_){refresh=true;}
+        try {
+          if(refresh)loaded=await loader(airPath,binding);
+          await rebind(record,loaded,{retainedState:prepared.capture.retainedState,targets:prepared.capture.targets},services);
+        } catch (error) {
+          if (!binding.connectedAirBinding) throw error;
+          suspend(record, transaction.from, error.message, services);
+        }
+      }
       prepared.rolledBack=true;prepared.committed=false;
     }
   };
@@ -1988,14 +3108,17 @@ function createAirBrowserRetargetAdapter(record, services = {}) {
 async function showInspector(record) {
   if (record.disposed) return;
   const request = crypto.randomBytes(16).toString('hex');
-  let resolveShown;
+  let resolveShown, expectedRender;
   const shown = new Promise(resolve => { resolveShown = resolve; });
   const listener = record.panel.webview.onDidReceiveMessage(message => {
-    if (message?.type === 'airInspectorShown' && message.request === request) resolveShown(true);
+    if (message?.type === 'airInspectorShown' && message.browserRenderToken === expectedRender && message.request === request) resolveShown(true);
   });
   let timer;
   try {
-    const show = () => record.panel.webview.postMessage({ type: 'airInspectorShow', request });
+    const show = () => {
+      expectedRender = record.browserRenderToken;
+      return postBrowserRender(record, { type: 'airInspectorShow', request }, expectedRender);
+    };
     await show();
     const acknowledged = () => Promise.race([shown, new Promise(resolve => {
       timer = setTimeout(() => resolve(false), 1500);
@@ -2016,39 +3139,170 @@ async function showInspector(record) {
   }
 }
 
-async function ensureFloatingBrowserReady(record) {
+async function ensureFloatingBrowserReady(record, retainedMove = false) {
   const waitForReady = () => Promise.race([
     record.browserReady,
     new Promise(resolve => setTimeout(() => resolve(false), 3000))
   ]);
   if (await waitForReady()) return true;
   if (record.disposed) return false;
-  renderBrowser(record);
+  if (retainedMove) renderBrowser(record, true);
+  else renderBrowser(record);
   return waitForReady();
 }
 
-async function floatRecord(record) {
-  if (!record || record.floating) return;
+async function captureBrowserMoveState(record, services = {}) {
+  const { bindingGeneration, browserRenderToken, data } = record;
+  const { cardFocus } = services;
+  let liveCapture = false;
+  let state = await captureAirBrowserRetainedState(record, services, () => { liveCapture = true; });
+  // The native reveal can blur the old webview before its capture reply. A
+  // later live card or control focus takes precedence over the click snapshot.
+  if (cardFocus && !state.browserCardFocus && (!state.browserFocusId || state.browserFocusId === 'windowMode')) {
+    const focus = retainedBrowserCardFocus(data, {...state, browserCardFocus: cardFocus});
+    if (focus) state = Object.freeze({ ...state, browserCardFocus: focus });
+  }
+  return { bindingGeneration, browserRenderToken, sourceFingerprint: data.sourceFingerprint, liveCapture, state };
+}
+
+async function rehydrateMovedBrowser(record, state) {
+  if (record.disposed || state.bindingGeneration !== record.bindingGeneration || state.browserRenderToken !== record.browserRenderToken ||
+      state.sourceFingerprint !== record.data.sourceFingerprint) return null;
+  const retained = Object.freeze({ ...state.state, floating: record.floating === true });
+  record.retargetState = record.retainedState = retained;
+  record.browserState = { ...record.browserState, primaryView: retained.primaryView, action: retained.action, elementIndex: retained.collisionElement,
+    collisionGroup: retained.collisionGroup, collisionRecord: retained.collisionRecord, collisionSlot: retained.collisionSlot, collisionMode: retained.collisionMode };
+  invalidateCollisionDestinationContext(record, true);
+  clearCollisionEvidence(record);
+  record.assistanceBoxLocks = [];
+  record.latestAlignmentRequest = Number(record.latestAlignmentRequest || 0) + 1;
+  renderBrowser(record, true);
+  return ensureFloatingBrowserReady(record, true);
+}
+
+async function floatRecord(record, cardFocus, origin) {
+  if (!record || record.floating || record.connectedAirPause) return;
+  const renderToken = record.browserRenderToken;
   const ready = await Promise.race([record.browserReady || Promise.resolve(true), new Promise(resolve => setTimeout(() => resolve(false), 3000))]);
+  if (record.disposed || record.browserRenderToken !== renderToken || record.connectedAirPause) {
+    if (origin) throw new Error('The AIR Browser changed before it could float.');
+    return;
+  }
+  if (!ready && origin) throw new Error('Wait for the AIR Browser to finish loading before floating it.');
   if (!ready) { record.panel.reveal(record.panel.viewColumn, false); return; }
+  const moveState = await captureBrowserMoveState(record, { cardFocus });
+  if (record.disposed || record.connectedAirPause) {
+    if (origin) throw new Error('The AIR Browser changed before it could float.');
+    return;
+  }
   record.panel.reveal(record.panel.viewColumn, false);
-  await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+  if (origin) {
+    const { panel, data } = record;
+    const current = () => !record.disposed && !record.connectedAirPause &&
+      record.bindingGeneration === moveState.bindingGeneration && record.data === data &&
+      record.browserRenderToken === renderToken && browserById(record.browserId) === record &&
+      !browserOwnerChangeBlocked(record) && origin.current();
+    const focused = () => {
+      const target = exactPanelPlacement(panel, vscode.window, VIEW_TYPE);
+      return Boolean(target && panel.active && panel.visible !== false &&
+        vscode.window.tabGroups.activeTabGroup === target.group && target.group.activeTab === target.tab);
+    };
+    const deadline = Date.now() + 750;
+    while (!focused() && current() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    if (!focused() || !current()) throw new Error('The exact AIR Browser could not be focused. No editor was moved.');
+    const draft = await require('./viewer_close').inspect(panel);
+    if (!draft?.clean || draft.busy || !focused() || !current()) {
+      throw new Error('Finish the current Browser edit and focus its tab before floating it. No editor was moved.');
+    }
+  }
+  if (!origin) {
+    const {focusBrowser,focusedBrowser}=require('./companion_browser_lifecycle');
+    const panel=record.panel;
+    const current=()=>!record.disposed && !record.connectedAirPause && record.panel===panel &&
+      record.browserRenderToken===renderToken && record.bindingGeneration===moveState.bindingGeneration;
+    if (!await focusBrowser(vscode,panel,VIEW_TYPE,current) || !current() || !focusedBrowser(vscode,panel,VIEW_TYPE)) {
+      if (current()) void vscode.window.showWarningMessage('The AIR Browser could not be focused. No editor was moved.');
+      return;
+    }
+  }
+  if (await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow')===false) return;
   record.floating = true;require('./viewer_browser_state').refreshBrowser('air',record);
   // VS Code can move the WebviewPanel tab but drop its renderer document. Rehydrate
   // after the move and require the replacement document to announce readiness.
-  renderBrowser(record);
-  await ensureFloatingBrowserReady(record);
-  record.minimumWidth.beginOpening();
-  await record.minimumWidth.request();
-  await record.panel.webview.postMessage({ type: 'windowMoved', floating: true });
-  try { await vscode.commands.executeCommand('workbench.action.enableWindowAlwaysOnTop'); } catch (_) {}
+  if (await rehydrateMovedBrowser(record, moveState) === null && !record.disposed) {
+    renderBrowser(record);
+    await ensureFloatingBrowserReady(record);
+  }
+  if (record.disposed) return;
+  if (!origin && require('./companion_browser_lifecycle').focusedBrowser(vscode,record.panel,VIEW_TYPE)) {
+    record.minimumWidth.beginOpening();
+    await record.minimumWidth.request();
+  }
+  await postBrowserRender(record, { type: 'windowMoved', floating: true });
+  if (!origin && !record.disposed && require('./companion_browser_lifecycle').focusedBrowser(vscode,record.panel,VIEW_TYPE)) try { await vscode.commands.executeCommand('workbench.action.enableWindowAlwaysOnTop'); } catch (_) {}
 }
 
 function spriteReviewData(sffPath) { if (!sffPath) return {}; try { return require('./sff_viewer').readReviewData(sffPath).archive.sprites || {}; } catch (_) { return {}; } }
-async function load(airPath, options = {}) { const inferred = inferCharacterFiles(airPath), assignedSff=typeof options.sffPath==='string'?options.sffPath:inferred?.sffPath,sffPath = assignedSff && fs.existsSync(assignedSff) ? path.resolve(assignedSff) : '', text = (await vscode.workspace.openTextDocument(airPath)).getText(), generation = Number(options.generation) || Date.now(), references = buildReferences(airPath, text, generation, options.ownerDef), characterContext = buildCharacterCollisionContext(airPath, generation, references.context.defPath || options.ownerDef), projection = { ...references.snapshot.publicUses, collisions: references.snapshot.publicCollisions }, archive = sffPath ? readSff(sffPath) : { sprites: [], palettes: [], buffer: Buffer.alloc(0) }, data = buildModel(airPath, text, sffPath, projection, { ...options, constantsPath: characterContext.projection?.sources?.constants?.filename || inferred?.constantsPath || '', ownerDef: references.context.defPath || '', characterCollisionContext: characterContext.projection }); references.characterContext = characterContext; data.spriteExplorer = buildSpriteExplorerModel(archive, spriteReviewData(sffPath)); return { data, archive, references }; }
+function browserSpriteBinding(airPath, options, inferred) {
+  if (options.uiOwner) {
+    const ui = readBrowserUiBinding(airPath, options);
+    if (ui) return ui;
+    return { sffPath: '', uiOwnerHash: options.uiOwnerHash || '',
+      reason: 'The saved Screenpack or lifebar DEF must provide this exact fight-effects AIR/SFF assignment.' };
+  }
+  const assigned = options.ownerDef
+    ? readBrowserOwner(airPath, options.ownerDef)
+    : inferred;
+  if (options.ownerDef && !assigned) return { sffPath: '', reason: 'The saved character DEF no longer assigns this AIR. Choose its active owner to connect sprites.' };
+  const requested = typeof options.sffPath === 'string' ? options.sffPath : assigned?.sffPath;
+  if (!options.ownerDef && !requested) return { sffPath: '', reason: 'The character DEF for this AIR is unresolved. Choose its owner to connect sprites.' };
+  if (options.ownerDef && requested && (!assigned.sffPath || fileKey(requested) !== fileKey(assigned.sffPath))) {
+    return { sffPath: '', reason: 'The requested SFF does not match the exact character DEF assignment.' };
+  }
+  if (options.savedSffPath && (!requested || fileKey(options.savedSffPath) !== fileKey(requested))) {
+    return { sffPath: '', reason: 'The connected SFF assignment changed since this AIR Browser was saved. Reopen it from the AIR Viewer to use the current archive.' };
+  }
+  const sffPath = requested && fs.existsSync(requested) ? path.resolve(requested) : '';
+  return { sffPath, reason: !sffPath && options.ownerDef ? 'The exact character DEF has no readable connected SFF.' : '' };
+}
+
+function browserSpriteArchive(airPath, options, inferred) {
+  const binding = browserSpriteBinding(airPath, options, inferred);
+  let reason = binding.reason;
+  if (binding.sffPath) {
+    try {
+      const archive = readSff(binding.sffPath);
+      return { ...binding, archive, spriteExplorer: buildSpriteExplorerModel(archive, spriteReviewData(binding.sffPath)) };
+    } catch (error) { reason = `The connected SFF could not be read: ${error.message}`; }
+  }
+  const archive = { sprites: [], palettes: [], buffer: Buffer.alloc(0) };
+  return { ...binding, sffPath: '', archive, spriteExplorer: { ...buildSpriteExplorerModel(archive), ...(reason ? { reason } : {}) } };
+}
+
+async function load(airPath, options = {}) {
+  const connected = proveBrowserConnectedAir(airPath, options);
+  if (connected) options = { ...options, ...connected };
+  const referenceOwner = options.uiOwner ? null : options.ownerDef;
+  const inferred = !options.uiOwner && (options.ownerDef === undefined || options.ownerDef === '') ? inferCharacterFiles(airPath) : null;
+  const { sffPath, uiOwnerHash, archive, spriteExplorer } = browserSpriteArchive(airPath, options, inferred);
+  if (connected && !sffPath) throw new Error('The exact connected AIR sprite archive could not be read.');
+  const text = (await vscode.workspace.openTextDocument(airPath)).getText(), generation = Number(options.generation) || Date.now();
+  if (connected && proveBrowserConnectedAir(airPath, options)?.stamp !== connected.stamp) {
+    throw new Error('The parent character DEF changed while opening its connected AIR Browser.');
+  }
+  const references = buildReferences(airPath, text, generation, referenceOwner), characterContext = buildCharacterCollisionContext(airPath, generation, references.context.defPath || referenceOwner);
+  const projection = { ...references.snapshot.publicUses, collisions: references.snapshot.publicCollisions };
+  const data = buildModel(airPath, text, sffPath, projection, { ...options, uiOwnerHash, constantsPath: characterContext.projection?.sources?.constants?.filename || inferred?.constantsPath || '', ownerDef: connected?.ownerDef || references.context.defPath || '', characterCollisionContext: characterContext.projection });
+  if (connected) data.connectedAirBindingKind = connected.kind;
+  references.characterContext = characterContext;
+  data.spriteExplorer = spriteExplorer;
+  return { data, archive, references };
+}
 async function degradedLoad(airPath, options, failure) {
-  const document = await vscode.workspace.openTextDocument(airPath), text = document.getText(), reason = `Advanced AIR browser evidence is unavailable: ${failure.message}`, generation = Number(options.generation) || Date.now(), unavailable = { available: false, reason, items: [], occurrences: [], issues: [], total: 0, exactTotal: 0, unresolvedTotal: 0 }, collisionUnavailable = { available: false, reason, items: [], total: 0 }, context = { airPath: path.resolve(airPath), airText: text, assignedSources: [], sources: [], inventoryComplete: false, generation, reason, defPath: options.ownerDef ? path.resolve(options.ownerDef) : '' }, snapshot = { authorities: new Map(), collisionAuthorities: new Map(), publicUses: unavailable, publicCollisions: collisionUnavailable }, characterContext = unavailableCharacterContext(reason, generation), sffPath=typeof options.sffPath==='string'&&options.sffPath&&fs.existsSync(options.sffPath)?path.resolve(options.sffPath):'',archive = sffPath?readSff(sffPath):{ filename: '', sprites: [], palettes: [], buffer: Buffer.alloc(0) }, data = buildModel(airPath, text, sffPath, { ...unavailable, collisions: collisionUnavailable }, { ...options, ownerDef: context.defPath, characterCollisionContext: characterContext.projection });
-  data.spriteExplorer = sffPath?buildSpriteExplorerModel(archive,spriteReviewData(sffPath)):{ available: false, reason: `${reason} Actions, lists, filtering, and source navigation remain available.`, sprites: [], groups: [], omitted: 0 };
+  const document = await vscode.workspace.openTextDocument(airPath), text = document.getText(), reason = `Advanced AIR browser evidence is unavailable: ${failure.message}`, generation = Number(options.generation) || Date.now(), unavailable = { available: false, reason, items: [], occurrences: [], issues: [], total: 0, exactTotal: 0, unresolvedTotal: 0 }, collisionUnavailable = { available: false, reason, items: [], total: 0 }, context = { airPath: path.resolve(airPath), airText: text, assignedSources: [], sources: [], inventoryComplete: false, generation, reason, defPath: options.ownerDef ? path.resolve(options.ownerDef) : '' }, snapshot = { authorities: new Map(), collisionAuthorities: new Map(), publicUses: unavailable, publicCollisions: collisionUnavailable }, characterContext = unavailableCharacterContext(reason, generation);
+  const { sffPath, uiOwnerHash, archive, spriteExplorer } = browserSpriteArchive(airPath, options, null);
+  const data = buildModel(airPath, text, sffPath, { ...unavailable, collisions: collisionUnavailable }, { ...options, uiOwnerHash, ownerDef: options.uiOwner ? '' : context.defPath, characterCollisionContext: characterContext.projection });
+  data.spriteExplorer = spriteExplorer;
   return { data, archive, references: { context, snapshot, characterContext } };
 }
 function assignedAir(defPath) { try { const text = fs.readFileSync(defPath, 'utf8'), match = /^\s*(?:anim|air)\s*=\s*([^;\r\n]+)/im.exec(text); if (!match) return ''; return path.resolve(path.dirname(defPath), match[1].trim().replace(/^['"]|['"]$/g, '')); } catch (_) { return ''; } }
@@ -2061,21 +3315,101 @@ function verifiedSpriteHandoff(archive, handoff) {
   return selected.map(item=>item.physicalIndex);
 }
 async function contextualAir(uri) { if (uri?.fsPath && /\.air$/i.test(uri.fsPath)) return uri.fsPath; const context = currentContext(), candidates = []; for (const file of context?.files || []) { if (/\.air$/i.test(file) && fs.existsSync(file)) candidates.push(file); if (/\.def$/i.test(file)) { const air = assignedAir(file); if (air && fs.existsSync(air)) candidates.push(air); } } if (context?.root && fs.existsSync(context.root)) for (const name of fs.readdirSync(context.root).filter((item) => /\.def$/i.test(item))) { const air = assignedAir(path.join(context.root, name)); if (air && fs.existsSync(air)) candidates.push(air); } const active = vscode.window.activeTextEditor?.document.fileName; if (active && /\.air$/i.test(active)) candidates.push(active); const unique = [...new Set(candidates.map((item) => path.resolve(item)))]; if (unique.length === 1) return unique[0]; if (unique.length > 1) { const picked = await vscode.window.showQuickPick(unique.map((filename) => ({ label: path.basename(filename), description: filename, filename })), { title: 'Open current character AIR Actions Browser' }); if (picked) return picked.filename; } return ''; }
+function browserTitle(filename, role) { return `${path.basename(filename)} · ${role === 'right' ? 'AIR Right Browser' : 'AIR Actions Browser'}`; }
+function browserConflict(role) { return `The destination ${role === 'right' ? 'AIR Right Browser' : 'AIR companion browser'} is already open.`; }
+function sameBoundFile(left, right) {
+  return !left && !right || typeof left === 'string' && typeof right === 'string' && Boolean(left && right && fileKey(left) === fileKey(right));
+}
 async function open(uri, options = {}) {
-  let airPath = await contextualAir(uri);
+  const assetSourceCurrent = () => !options.assetSourceGuard || options.assetSourceGuard() === true;
+  if (!assetSourceCurrent()) return null;
+  if (options.viewerOrigin?.connectedAirBinding) options = { ...options, ...connectedAirState(options.viewerOrigin) };
+  const requested = typeof uri?.fsPath === 'string' && path.isAbsolute(uri.fsPath) ? uri.fsPath : '';
+  const exact = options.viewerOrigin?.airPath || (requested && (options.exclusiveCreate || options.uiOwner || options.ownerDef && readBrowserOwner(requested, options.ownerDef)) ? requested : '');
+  if (options.assetSourceGuard && !exact) return null;
+  let airPath = exact || await contextualAir(uri);
   if (!airPath) airPath = await chooseFileOrFolder({ title: 'Open AIR Actions Browser', filters: { 'IKEMEN/MUGEN animations': ['air'] }, extensions: ['air'] });
   if (!airPath) return;
-  const old = sessions.get(fileKey(airPath));
+  if (options.viewerOrigin && !options.viewerOrigin.current()) return null;
+  if (!options.uiOwner && !Object.prototype.hasOwnProperty.call(options, 'ownerDef')) {
+    let unavailable;
+    const viewerBinding = require('./air_inspector_companion').activeBrowserOwnerBinding(airPath, reason => { unavailable = reason; });
+    if (unavailable) {
+      await vscode.window.showWarningMessage?.(unavailable);
+      return null;
+    }
+    if (viewerBinding) options = { ...options, ...viewerBinding };
+  }
+  const connected = proveBrowserConnectedAir(airPath, options);
+  if (connected) options = { ...options, ...connected };
+  const browserRole = options.browserRole === 'right' ? 'right' : 'companion';
+  const ui = options.uiOwner ? readBrowserUiBinding(airPath, options) : null;
+  if (options.uiOwner) {
+    if (browserRole === 'right') throw new Error('Use the existing AIR Browser and Inspector routes for Screenpack AIR.');
+    if (!ui) throw new Error('Save or reopen the exact Screenpack or lifebar DEF before opening its AIR Browser.');
+    options = { ...options, ...ui, ownerDef: null };
+  }
+  const requireCurrentUi = () => {
+    if (ui && !readBrowserUiBinding(airPath, ui)) throw new Error('The Screenpack or lifebar DEF or its SFF assignment changed while opening the AIR Browser.');
+  };
+  const associated = browserRole === 'right' ? hostedRightBrowser(options.viewerOrigin?.panel, options.viewerOrigin?.airPath) : null;
+  const old = browserForRole(airPath, browserRole);
+  if (options.assetSourceGuard && old && (old.connectedAirPause ||
+      !sameBoundFile(old.data.ownerDef, options.ownerDef) ||
+      !sameBoundFile(old.data.sffPath, options.sffPath))) {
+    throw new Error('The open AIR Browser belongs to another or unresolved owner. Finish or close it before opening these Actions.');
+  }
+  if (associated && associated !== old) {
+    if (!options.exclusiveCreate) associated.panel.reveal();
+    return null;
+  }
+  if (old && options.exclusiveCreate) return null;
   if (old) {
+    if (old.connectedAirPause) {
+      old.panel.reveal();
+      return old;
+    }
+    const origin = options.viewerOrigin;
+    const useDirectOwner = Boolean(old.data.connectedAirBinding && !connected && !ui && origin?.ownerDef && origin.sffPath &&
+      sameBoundFile(origin.ownerDef, old.data.ownerDef) && sameBoundFile(origin.sffPath, old.data.sffPath) && origin.current());
+    if (useDirectOwner || (connected && !sameBrowserConnectedAir(old.data, connected)) ||
+        (ui && (!sameBrowserUiBinding(old.data, ui) || !sameBoundFile(old.data.sffPath, ui.sffPath))) ||
+        (options.ownerDef && (!sameBoundFile(old.data.ownerDef, options.ownerDef) ||
+        options.sffPath && !sameBoundFile(old.data.sffPath, options.sffPath)))) {
+      try {
+        if (useDirectOwner) {
+          await rebindAirBrowserOwner(old, origin.ownerDef, { ...options, sffPath: origin.sffPath, requireSavedOwner: true });
+        } else {
+          await rebindAirBrowserOwner(old, options.ownerDef, options);
+        }
+      }
+      catch (error) {
+        if (options.spriteHandoff) throw error;
+        old.panel.reveal();
+        await postBrowserRender(old, { type: 'browserOwnerStatus', text: error.message });
+        return old;
+      }
+      if (options.viewerOrigin && !options.viewerOrigin.current()) return null;
+      old.panel.reveal();
+      if (options.autoFloat) await floatRecord(old);
+      return old;
+    }
     let refreshed=false;
     if (old.airSourceAvailable === false) {
       if (!fs.existsSync(airPath)) { old.panel.reveal(); await old.panel.webview.postMessage({ type: 'status', text: 'This AIR source no longer exists. Open a valid AIR path.' }); return old; }
-      old.airSourceAvailable = true; await refreshRecord(old,{spriteHandoff:options.spriteHandoff});refreshed=true;
+      old.airSourceAvailable = true;
+      old.sourceHandoffsUnavailable = false;
+      old.bindingGeneration++;
+      await refreshRecord(old, { spriteHandoff: options.spriteHandoff, refreshSprites: true });
+      refreshed = true;
     }
-    const ownerChanged=Boolean(options.ownerDef&&fileKey(old.referenceContext?.defPath||'')!==fileKey(options.ownerDef));
     if (options.ownerDef) old.referenceContext = { ...(old.referenceContext || {}), defPath: path.resolve(options.ownerDef) };
-    const needsRefresh=options.spriteHandoff?ownerChanged||Boolean(options.occurrenceId)||options.view==='references':Boolean(options.ownerDef||options.occurrenceId||options.view==='references');
-    if(needsRefresh&&!refreshed){try{await refreshRecord(old,{spriteHandoff:options.spriteHandoff});refreshed=true;}catch(error){if(options.spriteHandoff)throw error;failClosedRecord(old,`References are stale because the requested view could not be refreshed: ${error.message}`);}}
+    const needsRefresh = Boolean(options.ownerDef || ui || options.spriteHandoff || options.occurrenceId || options.view === 'references');
+    if(needsRefresh&&!refreshed){try{await refreshRecord(old,{spriteHandoff:options.spriteHandoff,refreshSprites:Boolean(options.ownerDef||ui||options.spriteHandoff)});refreshed=true;}catch(error){if(options.spriteHandoff)throw error;failClosedRecord(old,`References are stale because the requested view could not be refreshed: ${error.message}`);}}
+    requireCurrentUi();
+    if (!assetSourceCurrent()) return null;
+    if (options.viewerOrigin && !options.viewerOrigin.current()) return null;
+    if (options.viewerOrigin?.sourceFingerprint && options.viewerOrigin.sourceFingerprint !== old.data.sourceFingerprint) throw new Error('Refresh the owning AIR Viewer before opening its Browser. The AIR source changed.');
     if (options.occurrenceId) {
       const current = (old.data.references?.occurrences || []).find(item => item.id === options.occurrenceId);
       if (!current) { old.panel.reveal(); await old.panel.webview.postMessage({ type: 'status', text: 'That animation occurrence changed or disappeared. References were not retargeted.' }); return old; }
@@ -2089,28 +3423,157 @@ async function open(uri, options = {}) {
   }
   let loaded;
   try { loaded = await load(airPath, options); }
-  catch (error) { loaded = await degradedLoad(airPath, options, error); }
+  catch (error) { if (connected) throw error; loaded = await degradedLoad(airPath, options, error); }
+  requireCurrentUi();
+  if (!assetSourceCurrent() || options.viewerOrigin && !options.viewerOrigin.current()) return null;
+  if (options.viewerOrigin?.sourceFingerprint && options.viewerOrigin.sourceFingerprint !== loaded.data.sourceFingerprint) throw new Error('Refresh the owning AIR Viewer before opening its Browser. The AIR source changed.');
+  if (browserForRole(airPath, browserRole)) return open(vscode.Uri.file(airPath), options);
   const { data, archive, references } = loaded;
+  // An ordinary character Right Browser starts with its connected sprites.
+  // Leave the explicit-view flag clear so retained sections still win.
+  if (browserRole === 'right' && options.viewerOrigin?.ownerDef && data.spriteExplorer?.available &&
+      !data.forceInitialView && !data.initialOccurrence) {
+    data.initialView = 'sprites';
+  }
   const handedSprites=verifiedSpriteHandoff(archive,options.spriteHandoff);
   if(handedSprites)data.initialSpriteSelection=handedSprites;
   if (options.occurrenceId && !(references.snapshot.publicUses.occurrences || []).some(item => item.id === options.occurrenceId)) data.references = { available: false, reason: 'That animation occurrence changed or disappeared. References were not retargeted.', items: [], occurrences: [], issues: [], total: 0, exactTotal: 0, unresolvedTotal: 0 };
-  const panel = trackViewerPanel(vscode.window.createWebviewPanel(VIEW_TYPE, `${path.basename(airPath)} · AIR Actions Browser`, preferredViewerColumn(vscode.ViewColumn.Beside), { enableScripts: true, retainContextWhenHidden: true })), record = attach(panel, data, archive, references);
+  let column = preferredViewerColumn(vscode.ViewColumn.Beside);
+  if (browserRole === 'right' && options.viewerOrigin) {
+    const ownerReady = await focusOwningAirViewer(options.viewerOrigin);
+    if (browserForRole(airPath, browserRole)) return open(vscode.Uri.file(airPath), options);
+    if (!ownerReady()) throw new Error('The owning AIR Viewer changed groups before its Right Browser could open.');
+    column = vscode.ViewColumn.Beside;
+  }
+  const panel = trackViewerPanel(vscode.window.createWebviewPanel(VIEW_TYPE, browserTitle(airPath, browserRole), column, { enableScripts: true, retainContextWhenHidden: true }));
+  let record;
+  try { record = attach(panel, data, archive, references, null, null, browserRole); }
+  catch (error) { panel.dispose(); throw error; }
+  if (browserRole === 'right' && options.viewerOrigin) { record.rightViewerPanel = options.viewerOrigin.panel; record.rightViewerAir = options.viewerOrigin.airPath; }
   if (options.autoFloat) await floatRecord(record);
   return record;
 }
-async function toggle(uri) { const airPath = await contextualAir(uri); if (airPath) { const record = sessions.get(fileKey(airPath)); if (record) { record.panel.dispose(); return { closed: true }; } } return open(uri, { autoFloat: true }); }
-function browserSnapshot(filename){return filename?sessions.get(fileKey(filename))||null:null;}
+// Only while the hosting Viewer still shows the file it opened this Right Browser from.
+function hostedRightBrowser(panel, airPath) {
+  return panel && airPath ? allBrowserRecords().find(record => record.browserRole === 'right' && record.rightViewerPanel === panel &&
+    record.rightViewerAir && sameBoundFile(record.rightViewerAir, airPath) && !record.disposed && !record.unavailable) || null : null;
+}
+// The Viewer's Browser: its own Right Browser, else the companion (docked or floating). Either is used only when the
+// Viewer's owner is proved current and the Browser shows that same AIR, DEF and SFF.
+function sectionState(session) {
+  const origin = !session.disposed && !session.unavailable && !session.transferPinned ?
+    require('./air_inspector_companion').browserViewerOrigin(session.airPath, session.panel) : null;
+  const owned = Boolean(origin && !origin.unresolvedOwner && origin.ownerDef && origin.current());
+  const same = (left, right) => (!left && !right) || Boolean(left && right && sameBoundFile(left, right));
+  const found = [hostedRightBrowser(session.panel, session.airPath), browserForRole(session.airPath, 'companion')]
+    .filter(record => record && !record.disposed);
+  const target = found.find(record => owned && !record.unavailable && !record.connectedAirPause && record.airSourceAvailable !== false &&
+    same(record.data.airPath, session.airPath) && same(record.data.ownerDef, origin.ownerDef) && same(record.data.sffPath, origin.sffPath) &&
+    (!record.data.sourceFingerprint || !origin.sourceFingerprint || record.data.sourceFingerprint === origin.sourceFingerprint)) || null;
+  return { target, message: require('./air_section_relay').viewerState(session, target, found.length > 0) };
+}
+function publishSections(only) {
+  for (const session of only ? [only] : require('./air_inspector_companion').viewerSessions()) {
+    if (!session.disposed) void session.panel.webview?.postMessage?.(sectionState(session).message);
+  }
+}
+function sectionCommand(session, message) {
+  const relay = require('./air_section_relay');
+  if (message.command === 'cancel') return relay.takePrepared(session.panel);
+  const { target, message: state } = sectionState(session);
+  if (message.command === 'prepare') return state.blocked ? undefined : relay.prepare(session, message.section);
+  // The Browser's report, not this request, changes the recorded section.
+  if (state.open && message.command === 'activate' && target.sections.some(section => section.id === message.section)) {
+    void postBrowserRender(target, { type: 'showBrowserSection', section: message.section });
+  } else if (state.open && message.command === 'reveal') target.panel.reveal(target.panel.viewColumn, true);
+  publishSections(session);
+}
+// The open request has finished; drop an unused hint and tell the Viewer the outcome.
+function sectionSettled(session) {
+  require('./air_section_relay').takePrepared(session.panel);
+  publishSections(session);
+}
+
+async function toggleRightBrowser(filename, ownerPanel) {
+  const companion = require('./air_inspector_companion');
+  const binding = companion.browserViewerOrigin(filename, ownerPanel);
+  const prepared = require('./air_section_relay').takePrepared(ownerPanel, binding?.ownerContext);
+  const restriction = ownerPanel || binding ? companion.rightBrowserUnavailableReason(ownerPanel || binding.panel) : '';
+  if (restriction) {
+    await vscode.window.showInformationMessage?.(restriction);
+    return false;
+  }
+  if (!binding) {
+    await vscode.window.showInformationMessage?.('Open the exact AIR Viewer and choose its current character DEF before opening Right Browser.');
+    return false;
+  }
+  const hosted = hostedRightBrowser(binding.panel, binding.airPath);
+  const right = hosted || browserForRole(binding.airPath, 'right');
+  if (right) {
+    // This Viewer's own Right Browser may now show another connected file; otherwise the binding must match.
+    const switchedHere = hosted && !sameBoundFile(hosted.data.airPath, binding.airPath);
+    if (!switchedHere && (!sameBoundFile(binding.ownerDef, right.data.ownerDef) || !sameBoundFile(binding.sffPath, right.data.sffPath) ||
+        (right.rightViewerPanel !== binding.panel && companion.isViewerPanelLive(right.rightViewerPanel, binding.airPath)))) {
+      await vscode.window.showInformationMessage?.('Another AIR Viewer’s Right Browser is open.');
+      return false;
+    }
+    const generation = right.bindingGeneration;
+    if (!await prepareViewerClose([right.panel], vscode) || !binding.current() || browserById(right.browserId) !== right || right.bindingGeneration !== generation) return false;
+    right.panel.dispose();
+    return true;
+  }
+  try {
+    const origin = await companion.captureBrowserViewerSelection(binding);
+    if (!origin) throw new Error('The current AIR Viewer selection is not ready. Try Right Browser again.');
+    const opened = await open(vscode.Uri.file(origin.airPath), {
+      browserRole: 'right', viewerOrigin: origin, ownerDef: origin.ownerDef, sffPath: origin.sffPath,
+      action: origin.action, elementIndex: origin.elementIndex, exclusiveCreate: true,
+      ...(prepared ? { view: prepared } : {})
+    });
+    if (!opened && !origin.current()) throw new Error('The owning AIR Viewer changed before its Right Browser could open.');
+    return opened || false;
+  } catch (error) {
+    await vscode.window.showInformationMessage?.(error.message);
+    return false;
+  }
+}
+async function toggle(uri) { const airPath = await contextualAir(uri); if (airPath) { const record = browserForRole(airPath, 'companion'); if (record) { record.panel.dispose(); return { closed: true }; } } return open(uri, { autoFloat: true }); }
+function browserSnapshot(filename){return browserForRole(filename,'companion');}
 async function browseLists(uri) {
   try {
     let airPath = await contextualAir(uri);
     if (!airPath) airPath = await chooseFileOrFolder({ title: 'Open AIR Lists / Thumbnails', filters: { 'IKEMEN/MUGEN animations': ['air'] }, extensions: ['air'] });
     if (!airPath) return;
-    const existing = sessions.get(fileKey(airPath));
+    const existing = browserForRole(airPath, 'companion');
     return await open(vscode.Uri.file(airPath), { view: 'actions', autoFloat: !existing });
   } catch (error) {
     await vscode.window.showErrorMessage(`AIR Lists / Thumbnails could not open: ${error.message}`);
     return null;
   }
+}
+
+async function openFromAirViewer(origin, { floating = false } = {}) {
+  if (!origin?.current() || origin.unresolvedOwner) return false;
+  let record = browserForRole(origin.airPath, 'companion');
+  if (record) {
+    // Focusing the exact, already open companion must retain its page and drafts.
+    // A stale or differently owned companion is left in place for its owner.
+    if (record.connectedAirPause || record.airSourceAvailable === false ||
+        !sameBoundFile(record.data.ownerDef, origin.ownerDef) || !sameBoundFile(record.data.sffPath, origin.sffPath) ||
+        record.data.sourceFingerprint !== origin.sourceFingerprint ||
+        (Boolean(record.data.connectedAirBinding || origin.connectedAirBinding) && !sameBrowserConnectedAir(record.data, origin))) {
+      throw new Error('The open AIR Browser has a different or stale binding. Return to it before opening another view.');
+    }
+    record.panel.reveal(record.panel.viewColumn, false);
+  } else {
+    record = await open(vscode.Uri.file(origin.airPath), {
+      viewerOrigin: origin, ownerDef: origin.ownerDef, sffPath: origin.sffPath,
+      action: origin.action, elementIndex: origin.elementIndex, view: 'actions', exclusiveCreate: true
+    });
+  }
+  if (!record || !origin.current()) return false;
+  if (floating) await floatRecord(record, undefined, origin);
+  return record;
 }
 function traceBrowserLifecycle(phase,fields={}){
   const entry={time:new Date().toISOString(),pid:process.pid,phase,...fields};const line=JSON.stringify(entry);console.info('[IKEMaker AIR Browser] '+line);
@@ -2121,47 +3584,140 @@ function restore(panel,state){
   const ticket=require('./air_browser_restore_lifecycle').deferAirBrowserRestore(panel,state,()=>restoreInPlace(panel,state,ticket),{trace:traceBrowserLifecycle});
   return Promise.resolve();
 }
-async function restoreInPlace(panel, state, lifecycle) {try { if (!state?.airPath || !fs.existsSync(state.airPath)) return panel.dispose(); panel.webview.options={enableScripts:true};panel.webview.html=protect('<!doctype html><html><head><meta charset="utf-8"></head><body><main role="status">Restoring AIR Browser… Reconnecting the source and saved section.</main></body></html>'); traceBrowserLifecycle('hydrate.wait-settle');await waitForWorkbenchRestoreSettled(vscode);traceBrowserLifecycle('hydrate.settled');if(lifecycle?.disposed)return; const old = sessions.get(fileKey(state.airPath));if(old)traceBrowserLifecycle('hydrate.existing-session',{samePanel:old.panel===panel}); trackViewerPanel(panel);const options = { action: state.action, elementIndex: state.collisionElement, collisionGroup: state.collisionGroup, collisionRecord: state.collisionRecord, collisionSlot: state.collisionSlot, collisionMode: state.collisionMode, transformState: { scaleX: state.transformScaleX, scaleY: state.transformScaleY, angle: state.transformAngle, pivotPreset: state.transformPivotPreset, pivotX: state.transformPivotX, pivotY: state.transformPivotY }, propertyState: { family: state.propertyFamily, kind: state.propertyKind, attr: state.propertyAttr, time: state.propertyTime, ownerGroup: state.propertyOwnerGroup, check: state.propertyCheck, require: state.propertyRequire, player: state.propertyPlayer, projectileListIndex: state.propertyProjectileIndex, playerno: state.propertyPlayerNo, playerid: state.propertyPlayerId, slot: state.propertySlot, stack: state.propertyStack, advancedOpen: state.propertyAdvancedOpen }, assistanceState: cleanAssistanceState(state.assistanceState), view: state.primaryView, referenceView: state.referenceView, ownerDef: state.ownerDef || '' }; let loaded;traceBrowserLifecycle('hydrate.load-start'); try { loaded = await load(state.airPath, options); } catch (error) {traceBrowserLifecycle('hydrate.load-fallback',{error:error?.message}); loaded = await degradedLoad(state.airPath, options, error); }traceBrowserLifecycle('hydrate.load-finished');if(lifecycle?.disposed)return; const { data, archive, references } = loaded; const record = attach(panel, data, archive, references,old?.panel===panel?old:null,state);traceBrowserLifecycle('hydrate.attached',{section:record.browserState?.primaryView}); record.floating = state.floating === true;require('./viewer_browser_state').refreshBrowser('air',record); if(record.floating){
-    // VS Code can defer the floating renderer until deserializeWebviewPanel returns.
-    setTimeout(async () => {
-      if(record.disposed)return;
-      try {
-        await ensureFloatingBrowserReady(record);
-        if(record.disposed)return;
-        record.minimumWidth.beginOpening();
-        await record.minimumWidth.request();
-      } catch(error) { if(!record.disposed)console.warn('AIR Browser floating restore:', error); }
-    }, 0);
-  } return record;}catch(error){if(lifecycle?.disposed)return;traceBrowserLifecycle('hydrate.failed',{error:error?.message||String(error)});panel.webview.html=protect('<!doctype html><html><head><meta charset="utf-8"></head><body><main role="alert">AIR Browser could not restore. Close this tab and reopen AIR Lists / Thumbnails. Your AIR source has not been changed.</main></body></html>');vscode.window.showErrorMessage?.('AIR Browser restore failed: '+(error?.message||String(error)));return undefined;}}
-function selectAction(airPath, action, marked, anchor) { const record = sessions.get(fileKey(airPath)); if (!record) return false; record.panel.webview.postMessage({ type: 'selectAction', action: Number(action), marked, anchor }); return true; }
-function hasSession(airPath) { return Boolean(airPath && sessions.has(fileKey(airPath))); }
+async function restoreInPlace(panel, state, lifecycle) {
+  const airPath = state?.airPath;
+  const role = state?.browserRole === 'right' ? 'right' : 'companion';
+  const id = persistedBrowserId(state);
+  const conflictingPanel = () => [browserForRole(airPath, role), id && browserById(id)]
+    .some(record => record?.panel && record.panel !== panel);
+  const discardConflict = () => {
+    traceBrowserLifecycle('hydrate.conflict', { role, duplicateId: Boolean(id && browserById(id)?.panel !== panel && browserById(id)) });
+    if (!reportedRestoreConflict) {
+      reportedRestoreConflict = true;
+      void vscode.window.showInformationMessage?.('VS Code restored a duplicate AIR Browser tab. The existing Browser was kept.');
+    }
+    return panel.dispose();
+  };
+  try {
+    if (!airPath || !fs.existsSync(airPath)) return panel.dispose();
+    if (conflictingPanel()) return discardConflict();
+    panel.webview.options = { enableScripts: true };
+    panel.webview.html = protect('<!doctype html><html><head><meta charset="utf-8"></head><body><main role="status">Restoring AIR Browser… Reconnecting the source and saved section.</main></body></html>');
+    traceBrowserLifecycle('hydrate.wait-settle');
+    await waitForWorkbenchRestoreSettled(vscode);
+    traceBrowserLifecycle('hydrate.settled');
+    if (lifecycle?.disposed) return;
+    if (conflictingPanel()) return discardConflict();
+    trackViewerPanel(panel);
+    const options = {
+      action: state.action, elementIndex: state.collisionElement, collisionGroup: state.collisionGroup,
+      collisionRecord: state.collisionRecord, collisionSlot: state.collisionSlot, collisionMode: state.collisionMode,
+      transformState: { scaleX: state.transformScaleX, scaleY: state.transformScaleY, angle: state.transformAngle,
+        pivotPreset: state.transformPivotPreset, pivotX: state.transformPivotX, pivotY: state.transformPivotY },
+      propertyState: { family: state.propertyFamily, kind: state.propertyKind, attr: state.propertyAttr, time: state.propertyTime,
+        ownerGroup: state.propertyOwnerGroup, check: state.propertyCheck, require: state.propertyRequire, player: state.propertyPlayer,
+        projectileListIndex: state.propertyProjectileIndex, playerno: state.propertyPlayerNo, playerid: state.propertyPlayerId,
+        slot: state.propertySlot, stack: state.propertyStack, advancedOpen: state.propertyAdvancedOpen },
+      assistanceState: cleanAssistanceState(state.assistanceState), view: state.primaryView, referenceView: state.referenceView,
+      ownerDef: state.uiOwner ? null : state.ownerDef || null, savedSffPath: state.sffPath || '', ...connectedAirState(state),
+      ...(state.uiOwner ? { uiOwner: state.uiOwner, uiOwnerHash: state.uiOwnerHash || '' } : {})
+    };
+    let loaded;
+    traceBrowserLifecycle('hydrate.load-start');
+    try { loaded = await load(airPath, options); }
+    catch (error) {
+      if (options.connectedAirBinding != null) throw error;
+      traceBrowserLifecycle('hydrate.load-fallback', { error: error?.message });
+      loaded = await degradedLoad(airPath, options, error);
+    }
+    traceBrowserLifecycle('hydrate.load-finished');
+    if (lifecycle?.disposed) return;
+    if (conflictingPanel()) return discardConflict();
+    const old = browserForRole(airPath, role);
+    if (old) traceBrowserLifecycle('hydrate.existing-session', { samePanel: old.panel === panel });
+    const record = attach(panel, loaded.data, loaded.archive, loaded.references, old, state, role);
+    traceBrowserLifecycle('hydrate.attached', { section: record.browserState?.primaryView });
+    record.floating = state.floating === true;
+    require('./viewer_browser_state').refreshBrowser('air', record);
+    if (record.floating) {
+      // VS Code can defer the floating renderer until deserializeWebviewPanel returns.
+      setTimeout(async () => {
+        if (record.disposed) return;
+        try {
+          await ensureFloatingBrowserReady(record);
+          if (record.disposed || !record.floating || record.panel !== panel ||
+              !require('./companion_browser_lifecycle').focusedBrowser(vscode,panel,VIEW_TYPE)) return;
+          record.minimumWidth.beginOpening();
+          await record.minimumWidth.request();
+        } catch (error) { if (!record.disposed) console.warn('AIR Browser floating restore:', error); }
+      }, 0);
+    }
+    return record;
+  } catch (error) {
+    if (lifecycle?.disposed) return;
+    const record = browserForRole(airPath, role);
+    if (record?.panel === panel) unbindBrowserSession(record);
+    traceBrowserLifecycle('hydrate.failed', { error: error?.message || String(error) });
+    panel.webview.html = protect('<!doctype html><html><head><meta charset="utf-8"></head><body><main role="alert">AIR Browser could not restore. Close this tab and reopen AIR Lists / Thumbnails. Your AIR source has not been changed.</main></body></html>');
+    vscode.window.showErrorMessage?.('AIR Browser restore failed: ' + (error?.message || String(error)));
+  }
+}
+function selectAction(airPath, action, marked, anchor, browserBinding) {
+  const record = browserForRole(airPath, 'companion');
+  if (!record || record.disposed || record.unavailable || record.connectedAirPause) return false;
+  if (browserBinding && (record.airSourceAvailable === false || browserBinding.unresolvedOwner === true ||
+      !browserBinding.sourceFingerprint || browserBinding.sourceFingerprint !== record.data.sourceFingerprint ||
+      !sameBoundFile(browserBinding.ownerDef, record.data.ownerDef) || !sameBoundFile(browserBinding.sffPath, record.data.sffPath) ||
+      !sameBrowserUiBinding(browserBinding, record.data) ||
+      (record.data.uiOwner && !readBrowserUiBinding(record.data.airPath, record.data)))) return false;
+  void postBrowserRender(record, { type: 'selectAction', action: Number(action), marked, anchor });
+  return true;
+}
+function hasSession(airPath) { return hasAirBrowserSession(airPath); }
 function focusActionsBrowser(uri) {
   const filename = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || vscode.window?.activeTextEditor?.document?.fileName || '';
-  const handoff = sourceHandoffRecord(filename);
+  const route = filename ? sourceHandoffs.get(fileKey(filename)) : null, handoff = liveSourceHandoff(route);
   if (handoff) { handoff.panel.reveal(handoff.panel.viewColumn, false); void handoff.panel.webview?.postMessage?.({ type: 'restoreSourceFocus' }); return true; }
-  if (!filename || !/\.air$/i.test(filename)) return false;
-  const record = sessions.get(fileKey(filename));
-  if (!record || record.airSourceAvailable === false) return false;
+  if (!uri || route || !filename || !/\.air$/i.test(filename)) return false;
+  const record = defaultBrowserForAir(filename);
+  if (!record) return false;
   record.panel.reveal(record.panel.viewColumn, false);
   void record.panel.webview?.postMessage?.({ type: 'restoreSourceFocus' });
   return true;
 }
 async function reopenActionsBrowser(uri) {
+  const source = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || '';
+  const route = source && sourceHandoffs.get(fileKey(source));
   const details = sourceHandoffDetails(uri);
   if (!details?.origin) return false;
-  const record = await open(vscode.Uri.file(details.origin), { autoFloat: false });
+  if (details.available) return focusActionsBrowser(uri);
+  const options = details.browserId ? { browserRole: details.browserRole, ownerDef: details.ownerDef || null,
+    savedSffPath: details.sffPath, exclusiveCreate: true, ...connectedAirState(details),
+    ...(details.uiOwner ? { uiOwner: details.uiOwner, uiOwnerHash: details.uiOwnerHash } : {}) } : {};
+  if (details.browserRole === 'right') {
+    const origin = require('./air_inspector_companion').browserViewerOrigin(details.origin);
+    if (origin && fileKey(origin.ownerDef || '.') === fileKey(details.ownerDef || '.') && fileKey(origin.sffPath || '.') === fileKey(details.sffPath || '.')) options.viewerOrigin = origin;
+  }
+  const record = await open(vscode.Uri.file(details.origin), { ...options, autoFloat: false });
   if (!record || fileKey(record.data?.airPath || '') !== details.origin) return false;
-  const source = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || '';
-  notifySourceHandoffChanged(source, true);
+  if (details.browserId) {
+    if (sourceHandoffs.get(fileKey(source)) !== route ||
+        (record.data.ownerDef ? fileKey(record.data.ownerDef) : '') !== (details.ownerDef ? fileKey(details.ownerDef) : '') ||
+        (record.data.sffPath ? fileKey(record.data.sffPath) : '') !== (details.sffPath ? fileKey(details.sffPath) : '') ||
+        !sameBrowserUiBinding(record.data, details) || !sameBrowserConnectedAir(record.data, details)) {
+      record.panel.dispose();
+      return false;
+    }
+    rememberSourceHandoff(source, record, { start: { line: details.line } });
+  } else notifySourceHandoffChanged(source, true);
   record.panel.reveal(record.panel.viewColumn, false);
   return true;
 }
 async function closeSourceAndReturn(uri, services = {}) {
   const window = services.window || vscode.window, commands = services.commands || vscode.commands;
   const filename = typeof uri === 'string' ? uri : uri?.fsPath || uri?.path || window?.activeTextEditor?.document?.fileName || '';
-  const record = sourceHandoffRecord(filename), active = window?.activeTextEditor;
+  const key = filename ? fileKey(filename) : '', route = sourceHandoffs.get(key), record = liveSourceHandoff(route), active = window?.activeTextEditor;
   if (!record || !active?.document || fileKey(active.document.fileName) !== fileKey(filename)) return false;
-  const key = fileKey(filename);
   sourceCloseInProgress.add(key);
   try { await commands.executeCommand('workbench.action.closeActiveEditor'); }
   finally { sourceCloseInProgress.delete(key); }
@@ -2173,7 +3729,9 @@ async function closeSourceAndReturn(uri, services = {}) {
   // The document-close event normally removes this route while the close
   // command is pending. Clear it here as well so a host that dispatches the
   // event later cannot focus the browser a second time.
-  forgetSourceHandoff(filename);
+  const remaining = sourceHandoffs.get(key);
+  if (remaining && remaining !== route || liveSourceHandoff(route) !== record) return false;
+  if (remaining) forgetSourceHandoff(filename);
   record.panel.reveal(record.panel.viewColumn, false);
   await record.panel.webview?.postMessage?.({ type: 'restoreSourceFocus' });
   await updateSourceReturnContext(window?.activeTextEditor);
@@ -2186,25 +3744,255 @@ async function returnToActionsBrowser(uri) {
   const record = await open(uri, { autoFloat: false });
   return record ? { focused: false, opened: true } : { focused: false, opened: false };
 }
-function recordUsesFile(record, filename) { if (!filename) return false; const key = fileKey(filename), same = candidate => Boolean(candidate) && key === fileKey(candidate); /* replaces unsafe empty-path comparison: key === fileKey(record.referenceContext?.defPath || '') */ return same(record.data.airPath) || same(record.data.constantsPath) || same(record.referenceContext?.defPath) || (record.referenceContext?.assignedSources || []).some(same); }
-async function refreshRecord(record, options = {}) {
-  invalidateCollisionQueryConditionReview(record);
-  const airDocument = vscode.workspace.textDocuments.find(item => !item.isClosed && fileKey(item.fileName) === fileKey(record.data.airPath)), airText = airDocument ? airDocument.getText() : fs.readFileSync(record.data.airPath, 'utf8'), generation = Number(record.referenceContext?.generation || 0) + 1, references = buildReferences(record.data.airPath, airText, generation, record.referenceContext?.defPath), characterContext = buildCharacterCollisionContext(record.data.airPath, generation, references.context.defPath || record.data.ownerDef);
-  record.referenceContext = references.context; record.referenceAuthorities = new Map([...references.snapshot.authorities, ...references.snapshot.collisionAuthorities]); record.consumedReferences = new Set(); record.characterContextGeneration = generation; record.characterContextAuthorities = new Map(characterContext.authorities); record.consumedCharacterContextRoutes = new Set(); record.collisionEpoch = Number(record.collisionEpoch || 0) + 1; record.assistanceEpoch = Number(record.assistanceEpoch || 0) + 1; record.assistanceBoxLocks = []; revokeCollisionAssistanceReview(record); record.transformEpoch = Number(record.transformEpoch || 0) + 1; record.propertyEpoch = Number(record.propertyEpoch || 0) + 1; record.runtimeControllerEpoch = Number(record.runtimeControllerEpoch || 0) + 1; record.destinationEpoch = Number(record.destinationEpoch || 0) + 1; revokeCollisionDestinationApply(record); record.latestCollisionRequest = Number(record.latestCollisionRequest || 0) + 1; record.latestAssistanceRequest = Number(record.latestAssistanceRequest || 0) + 1; record.collisionGeneration = Number(record.collisionGeneration || 0) + 1; record.collisionAuthorities = new Map(); record.consumedCollisionRoutes = new Set(); record.hitRegionAuthorities = new Map(); record.consumedHitRegionRoutes = new Set(); record.data = buildModel(record.data.airPath, airText, record.data.sffPath, { ...references.snapshot.publicUses, collisions: references.snapshot.publicCollisions }, { constantsPath: characterContext.projection?.sources?.constants?.filename || record.data.constantsPath || '', ownerDef: references.context.defPath || '', characterCollisionContext: characterContext.projection, action: options.alignmentContinuation?.base?.action ?? record.browserState?.action, elementIndex: options.alignmentContinuation?.base?.elementIndex ?? record.browserState?.elementIndex, collisionGroup: record.browserState?.collisionGroup, collisionRecord: record.browserState?.collisionRecord, collisionSlot: record.browserState?.collisionSlot, collisionMode: record.browserState?.collisionMode, transformState: record.browserState?.transformState, propertyState: record.browserState?.propertyState, assistanceState: record.browserState?.assistanceState, alignmentContinuation: options.alignmentContinuation, view: record.browserState?.primaryView }); record.data.spriteExplorer = buildSpriteExplorerModel(record.archive, spriteReviewData(record.data.sffPath)); if(options.spriteHandoff){record.data.initialSpriteSelection=verifiedSpriteHandoff(record.archive,options.spriteHandoff);record.data.initialView='sprites';record.browserState.primaryView='sprites';} renderBrowser(record);
+function browserUsesArchiveOrOwner(record, filename) {
+  const key = fileKey(filename);
+  return [record.boundSffPath, record.data.sffPath, record.data.ownerDef, record.data.uiOwner].some(candidate => candidate && fileKey(candidate) === key) ||
+    connectedAirUsesDef(record.data, key);
 }
-function failClosedRecord(record, reason) { invalidateCollisionQueryConditionReview(record); const generation = Number(record.referenceContext?.generation || 0) + 1; record.referenceAuthorities = new Map(); record.consumedReferences = new Set(); record.characterContextGeneration = generation; record.characterContextAuthorities = new Map(); record.consumedCharacterContextRoutes = new Set(); record.collisionEpoch = Number(record.collisionEpoch || 0) + 1; record.assistanceEpoch = Number(record.assistanceEpoch || 0) + 1; record.assistanceBoxLocks = []; revokeCollisionAssistanceReview(record); record.transformEpoch = Number(record.transformEpoch || 0) + 1; record.propertyEpoch = Number(record.propertyEpoch || 0) + 1; record.runtimeControllerEpoch = Number(record.runtimeControllerEpoch || 0) + 1; record.destinationEpoch = Number(record.destinationEpoch || 0) + 1; revokeCollisionDestinationApply(record); record.latestCollisionRequest = Number(record.latestCollisionRequest || 0) + 1; record.latestAssistanceRequest = Number(record.latestAssistanceRequest || 0) + 1; record.collisionGeneration = Number(record.collisionGeneration || 0) + 1; record.collisionAuthorities = new Map(); record.consumedCollisionRoutes = new Set(); record.hitRegionAuthorities = new Map(); record.consumedHitRegionRoutes = new Set(); record.referenceContext = { ...(record.referenceContext || {}), generation, inventoryComplete: false, reason }; record.data = { ...record.data, references: { available: false, reason, items: [], occurrences: [], issues: [], total: 0, exactTotal: 0, unresolvedTotal: 0 }, characterCollisionContext: { available: false, status: 'unavailable', reason, cards: [], omissions: { constants: 0, def: 0 }, localOmitted: 0, generation } }; renderBrowser(record); }
-async function refreshAffected(filenames, records = sessions) { const keys = (filenames || []).map(item => typeof item === 'string' ? item : item?.fsPath).filter(Boolean); for (const record of records.values()) if (keys.some(filename => recordUsesFile(record, filename))) { try { await refreshRecord(record); } catch (error) { failClosedRecord(record, `References are stale because a source could not be refreshed: ${error.message}`); await record.panel.webview.postMessage({ type: 'status', text: record.data.references.reason }); } } }
-function invalidateRemovedAirRecords(records, filenames, reason) { const keys = new Set((filenames || []).map(item => typeof item === 'string' ? item : item?.fsPath).filter(Boolean).map(fileKey)), invalidated = new Set(); for (const record of records.values()) if (keys.has(fileKey(record.data.airPath))) { record.airSourceAvailable = false; forgetSourceHandoffs(record); failClosedRecord(record, reason); invalidated.add(record); void record.panel.webview.postMessage({ type: 'status', text: reason }); } return invalidated; }
-async function handleDeletedFiles(files) { const invalidated = invalidateRemovedAirRecords(sessions, files, 'The AIR source was deleted. Collision and reference routes were invalidated.'); return refreshAffected(files, new Map([...sessions].filter(([, record]) => !invalidated.has(record)))); }
-async function handleRenamedFiles(files) { const oldFiles = (files || []).map(item => item.oldUri), allFiles = (files || []).flatMap(item => [item.oldUri, item.newUri]), invalidated = invalidateRemovedAirRecords(sessions, oldFiles, 'The AIR source was renamed. Reopen it at the new path before using collision or reference routes.'); return refreshAffected(allFiles, new Map([...sessions].filter(([, record]) => !invalidated.has(record)))); }
-async function refreshCapabilityReferences(records = sessions, refresh = refreshRecord) { for (const record of records.values()) { record.referenceAuthorities = new Map(); record.consumedReferences = new Set(); record.characterContextAuthorities = new Map(); record.consumedCharacterContextRoutes = new Set(); record.characterContextGeneration = Number(record.characterContextGeneration || 0) + 1; try { await refresh(record); } catch (error) { failClosedRecord(record, `References are stale because engine capability evidence changed: ${error.message}`); } } }
-function register(context) { extensionContext = context;traceBrowserLifecycle('serializer.register'); installSourceReturnStatus(context); require('./air_source_escape_provider').registerAirSourceEscapeProvider(context, { vscode, routedLookup: sourceHandoffDetails, directLookup: hasAirBrowserSession, onDidChange: onDidChangeSourceHandoff }); context.subscriptions.push(vscode.commands.registerCommand('air.openDockingWorkspaceExperimental', (uri, options) => open(uri, options)), vscode.commands.registerCommand('air.toggleBrowser', uri => toggle(uri)), vscode.commands.registerCommand('air.browseLists', uri => browseLists(uri)), vscode.commands.registerCommand('air.focusActionsBrowser', uri => focusActionsBrowser(uri)), vscode.commands.registerCommand('air.reopenActionsBrowser', uri => reopenActionsBrowser(uri)), vscode.commands.registerCommand('air.closeSourceAndReturn', uri => closeSourceAndReturn(uri)), vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: restore }), vscode.workspace.onDidChangeTextDocument(event => event.contentChanges?.length ? refreshAffected([event.document.fileName]) : undefined), vscode.workspace.onDidSaveTextDocument(document => refreshAffected([document.fileName])), vscode.workspace.onDidDeleteFiles(event => handleDeletedFiles(event.files)), vscode.workspace.onDidRenameFiles(event => handleRenamedFiles(event.files)), require('./engine_capability_events').onDidChangeEngineCapabilities(() => { void refreshCapabilityReferences(); })); }
+function connectedAirUsesDef(data, key) {
+  const binding = data?.connectedAirBinding;
+  if (!binding) return false;
+  const parents = binding.ownerDef ? [binding.ownerDef] : data.ownerDefs;
+  return [data.ownerDef, ...parents].some(candidate => candidate && fileKey(candidate) === key);
+}
+function recordUsesFile(record, filename) {
+  if (!filename || !record?.data) return false;
+  const key = fileKey(filename), same = candidate => Boolean(candidate) && key === fileKey(candidate);
+  return browserUsesArchiveOrOwner(record, filename) || same(record.data.airPath) || same(record.data.constantsPath) ||
+    same(record.referenceContext?.defPath) || (record.referenceContext?.assignedSources || []).some(same);
+}
+function showConnectedAirRecovery(record, reason, canReload = false) {
+  return postBrowserRender(record, { type: 'connectedAirRecoveryStatus', reason, canReload });
+}
+function pauseConnectedAir(record, error) {
+  if (!record.connectedAirPause) {
+    const source = fileKey(record.data.airPath);
+    const handoff = sourceHandoffs.get(source);
+    const document = vscode.workspace?.textDocuments?.find(item => !item.isClosed && fileKey(item.fileName) === source);
+    const exactAirHandoff = document && liveSourceHandoff(handoff) === record && handoff.origin === source &&
+      handoff.sourceFingerprint === record.data.sourceFingerprint && sourceFingerprint(document.getText()) === handoff.sourceFingerprint
+      ? { handoff, document } : null;
+    record.connectedAirPause = { pending: false, exactAirHandoff };
+    record.bindingGeneration++;
+    record.airSourceAvailable = false;
+    invalidateAirBrowserAuthorities(record);
+    forgetSourceHandoffs(record);
+  }
+  return showConnectedAirRecovery(record, error.message);
+}
+function connectedAirRecoveryProof(record) {
+  const { airPath, ownerDef, sffPath } = record.data;
+  const proof = proveBrowserConnectedAir(airPath, record.data);
+  const archive = browserSpriteArchive(airPath, { ownerDef, savedSffPath: sffPath }, null);
+  if (!archive.sffPath) throw new Error(archive.spriteExplorer.reason || 'The exact connected AIR sprite archive could not be read.');
+  return { stamp: proof.stamp, archive };
+}
+async function recoverConnectedAir(record, explicit = false) {
+  const pause = record.connectedAirPause;
+  if (!pause || pause.pending || record.disposed || record.unavailable) return;
+  pause.pending = true;
+  const ready = 'The connected AIR binding is valid again. Reload to use it. Reloading can discard unapplied Browser edits.';
+  try {
+    const available = connectedAirRecoveryProof(record);
+    if (browserOwnerChangeBlocked(record)) return await showConnectedAirRecovery(record, 'Wait for the interrupted AIR edit to finish, then reload the connected Browser.', true);
+    if (explicit) {
+      const choice = 'Reload and discard unapplied Browser edits';
+      if (await vscode.window.showWarningMessage?.(ready, { modal: true }, choice) !== choice) return;
+    }
+    let capture;
+    const retained = await captureAirBrowserRetainedState(record, { connectedAirRecovery: true }, response => { capture = response; });
+    if (record.disposed || record.connectedAirPause !== pause) return;
+    const current = connectedAirRecoveryProof(record);
+    if (current.stamp !== available.stamp || browserOwnerChangeBlocked(record)) return await showConnectedAirRecovery(record, ready, true);
+    if (!explicit && (capture?.untouched !== true || capture.busy !== false || Object.keys(retained.airInspectorDrafts || {}).length || retained.alignmentDeltaDraft || retained.spriteDialogDraft)) {
+      return await showConnectedAirRecovery(record, ready, true);
+    }
+    record.retainedState = explicit ? { ...retained, airInspectorDraftContext: '', airInspectorDrafts: {}, alignmentDeltaDraft: null, spriteDialogDraft: null } : retained;
+    if (record.retargetState) record.retargetState = record.retainedState;
+    await refreshRecord(record, { passiveRefresh: true, connectedResume: pause, recoveredArchive: current.archive });
+  } catch (error) {
+    if (!record.disposed && record.connectedAirPause === pause) await showConnectedAirRecovery(record, error.message);
+  } finally {
+    pause.pending = false;
+  }
+}
+async function refreshRecord(record, options = {}) {
+  if (record.disposed || record.unavailable) return;
+  const { airPath, ownerDef, uiOwner, uiOwnerHash, sffPath, spriteExplorer: previousSprites } = record.data;
+  let connected;
+  try { connected = proveBrowserConnectedAir(airPath, record.data); }
+  catch (error) { return pauseConnectedAir(record, error); }
+  if (record.connectedAirPause && options.connectedResume !== record.connectedAirPause) return recoverConnectedAir(record);
+  const airText = airBrowserSourceText(airPath);
+  const generation = Number(record.referenceContext?.generation || 0) + 1;
+  const references = buildReferences(airPath, airText, generation, uiOwner ? null : ownerDef || null);
+  const characterContext = buildCharacterCollisionContext(airPath, generation, uiOwner ? null : ownerDef || null);
+  const nativeArchive = record.boundSffPath || sffPath;
+  const archiveOptions = uiOwner ? { uiOwner, uiOwnerHash, savedSffPath: nativeArchive } :
+    ownerDef ? { ownerDef, savedSffPath: nativeArchive } : { sffPath: nativeArchive };
+  const needsArchiveRefresh = options.refreshSprites || uiOwner && !readBrowserUiBinding(airPath, record.data);
+  const boundArchive = options.recoveredArchive || (needsArchiveRefresh ? browserSpriteArchive(airPath, archiveOptions, null) : null);
+  if (connected && boundArchive && !boundArchive.sffPath) {
+    return pauseConnectedAir(record, new Error(boundArchive.spriteExplorer.reason || 'The exact connected AIR sprite archive could not be read.'));
+  }
+  const nextSff = boundArchive ? boundArchive.sffPath : sffPath;
+  const archive = boundArchive?.archive || record.archive;
+  const spriteExplorer = boundArchive?.spriteExplorer || previousSprites || buildSpriteExplorerModel(archive, spriteReviewData(nextSff));
+  const state = record.browserState || {};
+  const data = buildModel(airPath, airText, nextSff, { ...references.snapshot.publicUses, collisions: references.snapshot.publicCollisions }, {
+    constantsPath: characterContext.projection?.sources?.constants?.filename || record.data.constantsPath || '',
+    ownerDef, uiOwner, uiOwnerHash, ...connectedAirState(record.data), characterCollisionContext: characterContext.projection,
+    action: options.alignmentContinuation?.base?.action ?? state.action,
+    elementIndex: options.alignmentContinuation?.base?.elementIndex ?? state.elementIndex,
+    collisionGroup: state.collisionGroup, collisionRecord: state.collisionRecord, collisionSlot: state.collisionSlot,
+    collisionMode: state.collisionMode, transformState: state.transformState, propertyState: state.propertyState,
+    assistanceState: state.assistanceState, alignmentContinuation: options.alignmentContinuation, view: state.primaryView
+  });
+  if (connected) data.connectedAirBindingKind = connected.kind;
+  data.spriteExplorer = spriteExplorer;
+  if (options.spriteHandoff) {
+    data.initialSpriteSelection = verifiedSpriteHandoff(archive, options.spriteHandoff);
+    data.initialView = 'sprites';
+    record.browserState.primaryView = 'sprites';
+  }
+  invalidateAirBrowserAuthorities(record);
+  record.referenceContext = references.context;
+  record.referenceAuthorities = new Map([...references.snapshot.authorities, ...references.snapshot.collisionAuthorities]);
+  record.characterContextGeneration = generation;
+  record.characterContextAuthorities = new Map(characterContext.authorities);
+  record.archive = archive;
+  if (boundArchive) {
+    record.boundSffPath = nativeArchive || nextSff;
+    record.byKey = new Map(archive.sprites.map(sprite => [`${sprite.group},${sprite.number}`, sprite]));
+  }
+  record.data = data;
+  const retained = record.retargetState || record.retainedState;
+  if (retained) {
+    record.retainedState = safeAirBrowserRetainedState(data, retained);
+    if (record.retargetState) record.retargetState = record.retainedState;
+  }
+  if (options.connectedResume) {
+    record.connectedAirPause = null;
+    record.airSourceAvailable = true;
+    record.sourceHandoffsUnavailable = false;
+  }
+  renderBrowser(record, false, options.passiveRefresh);
+  if (options.connectedResume) {
+    const { handoff, document } = options.connectedResume.exactAirHandoff || {};
+    if (handoff && sourceHandoffs.get(fileKey(airPath)) === handoff &&
+        !document.isClosed && vscode.workspace?.textDocuments?.includes(document) &&
+        handoff.sourceFingerprint === data.sourceFingerprint &&
+        sameBoundFile(handoff.ownerDef, data.ownerDef) && sameBoundFile(handoff.sffPath, data.sffPath) &&
+        sameBrowserConnectedAir(handoff, data)) {
+      rememberSourceHandoff(airPath, record, { start: { line: handoff.line } });
+    } else {
+      notifySourceHandoffChanged(airPath, true);
+    }
+  }
+}
+function failClosedRecord(record, reason, passiveRefresh = false) { invalidateCollisionQueryConditionReview(record); const generation = Number(record.referenceContext?.generation || 0) + 1; record.referenceAuthorities = new Map(); record.consumedReferences = new Set(); record.characterContextGeneration = generation; record.characterContextAuthorities = new Map(); record.consumedCharacterContextRoutes = new Set(); record.collisionEpoch = Number(record.collisionEpoch || 0) + 1; record.assistanceEpoch = Number(record.assistanceEpoch || 0) + 1; record.assistanceBoxLocks = []; revokeCollisionAssistanceReview(record); record.transformEpoch = Number(record.transformEpoch || 0) + 1; record.propertyEpoch = Number(record.propertyEpoch || 0) + 1; record.runtimeControllerEpoch = Number(record.runtimeControllerEpoch || 0) + 1; record.destinationEpoch = Number(record.destinationEpoch || 0) + 1; revokeCollisionDestinationApply(record); record.latestCollisionRequest = Number(record.latestCollisionRequest || 0) + 1; record.latestAssistanceRequest = Number(record.latestAssistanceRequest || 0) + 1; record.collisionGeneration = Number(record.collisionGeneration || 0) + 1; record.collisionAuthorities = new Map(); record.consumedCollisionRoutes = new Set(); record.hitRegionAuthorities = new Map(); record.consumedHitRegionRoutes = new Set(); record.referenceContext = { ...(record.referenceContext || {}), generation, inventoryComplete: false, reason }; record.data = { ...record.data, references: { available: false, reason, items: [], occurrences: [], issues: [], total: 0, exactTotal: 0, unresolvedTotal: 0 }, characterCollisionContext: { available: false, status: 'unavailable', reason, cards: [], omissions: { constants: 0, def: 0 }, localOmitted: 0, generation } }; renderBrowser(record, false, passiveRefresh); }
+async function refreshAffected(filenames, records = allBrowserRecords()) {
+  const files = (filenames || []).map(item => typeof item === 'string' ? item : item?.fsPath).filter(Boolean);
+  await Promise.all([...records.values()].map(async record => {
+    if (record.disposed || record.unavailable || record.airSourceAvailable === false && !record.connectedAirPause || !files.some(filename => recordUsesFile(record, filename))) return;
+    try { await refreshRecord(record, { passiveRefresh: true, refreshSprites: files.some(filename => browserUsesArchiveOrOwner(record, filename)) }); }
+    catch (error) {
+      if (record.unavailable) return;
+      if (record.data.connectedAirBinding) return pauseConnectedAir(record, error);
+      failClosedRecord(record, `References are stale because a source could not be refreshed: ${error.message}`, true);
+      await postBrowserRender(record, { type: 'status', text: record.data.references.reason });
+    }
+  }));
+}
+function invalidateRemovedAirRecords(records, filenames, reason) {
+  const keys = new Set((filenames || []).map(item => typeof item === 'string' ? item : item?.fsPath).filter(Boolean).map(fileKey));
+  const invalidated = new Set();
+  for (const record of records.values()) {
+    if (record.disposed || record.unavailable || !record.data?.airPath || !keys.has(fileKey(record.data.airPath))) continue;
+    record.airSourceAvailable = false;
+    forgetSourceHandoffs(record);
+    failClosedRecord(record, reason);
+    invalidated.add(record);
+    void postBrowserRender(record, { type: 'status', text: reason });
+  }
+  return invalidated;
+}
+async function handleDeletedFiles(files) {
+  const records = allBrowserRecords();
+  const invalidated = invalidateRemovedAirRecords(records, files, 'The AIR source was deleted. Collision and reference routes were invalidated.');
+  return refreshAffected(files, records.filter(record => !invalidated.has(record)));
+}
+async function handleRenamedFiles(files) {
+  const records = allBrowserRecords(), oldFiles = (files || []).map(item => item.oldUri);
+  const allFiles = (files || []).flatMap(item => [item.oldUri, item.newUri]);
+  const invalidated = invalidateRemovedAirRecords(records, oldFiles, 'The AIR source was renamed. Reopen it at the new path before using collision or reference routes.');
+  return refreshAffected(allFiles, records.filter(record => !invalidated.has(record)));
+}
+async function refreshCapabilityReferences(records = allBrowserRecords(), refresh = refreshRecord) {
+  await Promise.all([...records.values()].map(async record => {
+    if (record.disposed || record.unavailable || record.airSourceAvailable === false) return;
+    record.referenceAuthorities = new Map();
+    record.consumedReferences = new Set();
+    record.characterContextAuthorities = new Map();
+    record.consumedCharacterContextRoutes = new Set();
+    record.characterContextGeneration = Number(record.characterContextGeneration || 0) + 1;
+    try { await refresh(record); }
+    catch (error) { if (!record.unavailable) failClosedRecord(record, `References are stale because engine capability evidence changed: ${error.message}`); }
+  }));
+}
+function register(context) {
+  extensionContext = context;
+  traceBrowserLifecycle('serializer.register');
+  installSourceReturnStatus(context);
+  require('./air_source_escape_provider').registerAirSourceEscapeProvider(context, {
+    vscode, routedLookup: sourceHandoffDetails, directLookup: filename => Boolean(defaultBrowserForAir(filename)), onDidChange: onDidChangeSourceHandoff
+  });
+  context.subscriptions.push(
+    vscode.commands.registerCommand('air.openDockingWorkspaceExperimental', (uri, options) => open(uri, options)),
+    vscode.commands.registerCommand('air.toggleBrowser', uri => toggle(uri)),
+    vscode.commands.registerCommand('air.toggleRightBrowser', uri => toggleRightBrowser(uri?.fsPath || '')),
+    vscode.commands.registerCommand('air.browseLists', uri => browseLists(uri)),
+    vscode.commands.registerCommand('air.focusActionsBrowser', uri => focusActionsBrowser(uri)),
+    vscode.commands.registerCommand('air.focusSourceViewer', uri => focusSourceViewer(uri)),
+    vscode.commands.registerCommand('air.reopenActionsBrowser', uri => reopenActionsBrowser(uri)),
+    vscode.commands.registerCommand('air.closeSourceAndReturn', uri => closeSourceAndReturn(uri)),
+    vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: restore }),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      const { document, contentChanges } = event;
+      const filename = document.fileName;
+      if (contentChanges?.length) return refreshAffected([filename]);
+      if (!filename || document.isClosed) return;
+      // Undo can restore the text before VS Code reports that the DEF is clean.
+      const key = fileKey(filename);
+      const records = [...allBrowserRecords().values()].filter(record => !record.disposed && !record.unavailable &&
+        (document.isDirty || record.connectedAirPause) && connectedAirUsesDef(record.data, key));
+      if (records.length) return refreshAffected([filename], records);
+    }),
+    vscode.workspace.onDidSaveTextDocument(document => refreshAffected([document.fileName])),
+    vscode.workspace.onDidDeleteFiles(event => handleDeletedFiles(event.files)),
+    vscode.workspace.onDidRenameFiles(event => handleRenamedFiles(event.files)),
+    require('./engine_capability_events').onDidChangeEngineCapabilities(() => { void refreshCapabilityReferences(); })
+  );
+  const spriteFiles = vscode.workspace.createFileSystemWatcher?.('**/*.[sS][fF][fF]');
+  if (spriteFiles) {
+    const refresh = uri => { void refreshAffected([uri]); };
+    context.subscriptions.push(spriteFiles, spriteFiles.onDidChange(refresh), spriteFiles.onDidCreate(refresh), spriteFiles.onDidDelete(refresh));
+  }
+}
 module.exports = { VIEW_TYPE, MAX_PUBLIC_DESTINATIONS, MAX_PUBLIC_EXISTING_FIELDS, MAX_PUBLIC_RUNTIME_CONTROLLERS, MAX_PUBLIC_CHARACTER_CONTEXT_CARDS, MAX_ASSISTANCE_ACCEPTANCE_ENVELOPE_BYTES, MAX_PUBLIC_ASSISTANCE_REVIEW_BYTES, MAX_PUBLIC_QUERY_STATES, authoredActionLabels, buildModel, html, open, toggle, restore, register, selectAction, hasSession, sourceHandoffRecord, sourceHandoffDetails, focusActionsBrowser, closeSourceAndReturn, sourceDestinationColumn, airSourceTopology, showSourceBeside, requestAirDocumentHistory, referenceContext, buildReferences, openReferenceRoute, currentAirDocument, currentAirSourceSnapshot, buildSelectedBoxHitRegionSelection, validateHitRegionSourceAuthority, openHitRegionSourceRoute, buildCollisionInspection, queueCollisionInspection, cleanAssistanceState, buildCollisionAssistance, queueCollisionAssistance, normalizeAssistanceReviewEnvelope, publicAssistanceAcceptanceReview, buildCollisionAssistanceAcceptanceEvidence, buildCollisionAssistanceAcceptanceReview, assistanceApplyBinding, queueCollisionAssistanceAcceptanceReview, revokeCollisionAssistanceReview, exactAssistanceApplyEnvelope, rebuildCollisionAssistanceApplyReview, applyCollisionAssistanceReview, applyBrowserActionSelection, collisionScaleInput, buildCollisionTransformPreview, queueCollisionTransformPreview, buildCollisionPropertyDraft, queueCollisionPropertyDraft, exactCollisionQueryConditionRequest, collisionQueryStateCandidates, collisionQueryConditionEvidence, publicQueryConditionPlan, normalizedQueryDraft, buildCollisionQueryConditionReview, queryConditionApplyBinding, queueCollisionQueryConditionReview, invalidateCollisionQueryConditionReview, exactCollisionQueryApplyEnvelope, rebuildCollisionQueryApplyReview, applyCollisionQueryConditionReview, runtimeControllerEvidence, runtimeControllerBefore, runtimeControllerCandidates, exactRuntimeDraft, buildRuntimeControllerReview, queueRuntimeControllerReview, invalidateRuntimeControllerReview, normalizedCollisionDraft, collisionDestinationEvidence, collisionDestinationCandidates, collisionExistingFieldId, collisionExistingStateDestination, projectCollisionExistingFields, buildCollisionExistingPropertyReview, buildCollisionDestinationReview, queueCollisionDestinationReview, revokeCollisionDestinationApply, invalidateCollisionDestinationContext, browserCollisionBinding, rebuildCollisionApplyReview, applyCollisionDestinationReview, exactCollisionApplyEnvelope, openCollisionSourceRoute, exactAssignedConstants, currentSourceSnapshot, buildCharacterCollisionContext, validateCharacterContextRoute, openCharacterContextRoute, recordUsesFile, refreshRecord, refreshAffected, invalidateRemovedAirRecords, handleDeletedFiles, handleRenamedFiles, refreshCapabilityReferences, failClosedRecord, completeBrowserReady, safeAirBrowserRetainedState, captureAirBrowserRetainedState, invalidateAirBrowserAuthorities, rebindAirBrowserRecord, suspendAirBrowserRecord, createAirBrowserRetargetAdapter, attach };
 module.exports.forgetSourceHandoffs = forgetSourceHandoffs;
 module.exports.openPushCatalogSource = openPushCatalogSource;
 module.exports.reopenActionsBrowser = reopenActionsBrowser;
 module.exports.browseLists = browseLists;
 module.exports.browserSnapshot = browserSnapshot;
+module.exports.toggleRightBrowser = toggleRightBrowser;
+module.exports.sectionCommand = sectionCommand;
+module.exports.sectionSettled = sectionSettled;
+module.exports.openFromAirViewer = openFromAirViewer;
 
 module.exports.showInspector = showInspector;
+module.exports.returnToBrowserViewer = returnToBrowserViewer;
 module.exports.verifiedSpriteHandoff = verifiedSpriteHandoff;
+module.exports.completeExactSourceOpen = completeExactSourceOpen;
+module.exports.withViewerSourceHandoff = withViewerSourceHandoff;
+module.exports.focusSourceViewer = focusSourceViewer;

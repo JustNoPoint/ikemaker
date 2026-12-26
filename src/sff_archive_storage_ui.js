@@ -15,8 +15,9 @@ async function run(vscode,filename,archive,message,hooks) {
     {label:'Link exact images in selected sprites',description:'Only exact index/RGBA planes; independent assigned palettes retained',operation:'link'},
     {label:'Unlink selected sprite images',description:'Give each selected sprite independent image data',operation:'unlink'},
     {label:'Unlink all sprite images',description:'Entire archive; give every linked sprite its own exact image data',operation:'unlink-all'}
-  ],{title:'SFF archive order and image storage',placeHolder:'Review every physical-row change before saving. SFF v2 only.'});
+  ],{title:'SFF archive order and image storage',placeHolder:'Physical sprite order and stored image data. Display order and palette links are separate. SFF v2 only.'});
   if(!pick)return;
+  if(!current())throw new Error('The archive changed while choosing storage or order. Refresh and review again.');
   if(pick.operation==='manual-link')return require('./sff_manual_image_link_ui').run(vscode,filename,archive,message,hooks);
   const indices=Array.isArray(message.selectedIndices)&&message.selectedIndices.length?message.selectedIndices:[message.selectedIndex];
   const plan=planStorage(archive,pick.operation,indices,pick.options||{});
@@ -26,7 +27,10 @@ async function run(vscode,filename,archive,message,hooks) {
     ...plan.changes.map(change=>`${change.group},${change.number} [physical ${change.index}]: ${change.action}`)].join('\n');
   const answer=await require('./sff_readonly_review').review(vscode,{
     title:'SFF Archive Order and Storage Review',content:detail,
-    confirm:()=>vscode.window.showWarningMessage('Save these reviewed archive order/storage changes?',{modal:true,detail},'Apply Reviewed Changes')
+    confirm:()=>{
+      if(!current())throw new Error('The archive changed before confirmation. Refresh and review again.');
+      return vscode.window.showWarningMessage('Save these reviewed archive order/storage changes?',{modal:true,detail},'Apply Reviewed Changes');
+    }
   });
   if(answer!=='Apply Reviewed Changes')return;
   if(!current())throw new Error('The archive changed or the originating viewer closed during review. Nothing was written.');

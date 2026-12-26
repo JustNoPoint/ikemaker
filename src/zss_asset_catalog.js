@@ -97,6 +97,20 @@ function kindModel(kind, filename, values, limitation = '') {
   return { kind, filename: filename || '', complete: Boolean(filename) && !limitation, limitation, entries, ids };
 }
 
+// SFF and SND identities are kept until the file's size or times change, so typing does not re-read whole archives.
+// Only the identity list is held, never the archive. Injected readers are never cached.
+const archiveIds = new Map(), ARCHIVE_IDS = 32;
+function archiveEntries(kind, filename, read) {
+  const stamp = () => { const stat = fs.statSync(filename); return `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`; };
+  const key = `${kind}\0${normalized(filename)}`, before = stamp(), held = archiveIds.get(key);
+  if (held?.stamp === before) return held.entries.map(item => ({ ...item }));
+  const entries = read(filename);
+  archiveIds.delete(key);
+  if (stamp() === before) archiveIds.set(key, { stamp: before, entries });
+  while (archiveIds.size > ARCHIVE_IDS) archiveIds.delete(archiveIds.keys().next().value);
+  return entries.map(item => ({ ...item }));
+}
+
 async function buildZssAssetCatalog(vscode, seed, service = require('./map_registry_service').current(), adapters = {}) {
   const filename = seed?.fsPath || seed?.fileName || (typeof seed === 'string' ? seed : '') || '';
   if (!service) return { complete: false, owner: '', limitations: ['Project ownership service is unavailable.'], kinds: {} };
@@ -128,9 +142,13 @@ async function buildZssAssetCatalog(vscode, seed, service = require('./map_regis
     try { return kindModel(kind, asset, await reader(asset)); }
     catch (error) { return kindModel(kind, asset, [], `The assigned ${kind.toUpperCase()} file could not be read: ${error.message}`); }
   };
+  const sffEntries = file => (adapters.readSff || require('./sff_reader').readSff)(file).sprites.map(sprite => ({ group: sprite.group, number: sprite.number }));
+  const sndEntries = file => (adapters.readSnd || require('./snd_reader').readSnd)(file).entries.map(entry => ({ group: entry.group, number: entry.index }));
+  const readSffIds = file => adapters.readSff ? sffEntries(file) : archiveEntries('sff', file, sffEntries);
+  const readSndIds = file => adapters.readSnd ? sndEntries(file) : archiveEntries('snd', file, sndEntries);
   const air = await load('air', assets.air, async asset => parseAir(await readText(asset)).map(action => ({ group: action.number, number: undefined, line: Math.max(0, Number(action.line || 1) - 1), frames: action.frames.length })), true);
-  const sff = await load('sff', assets.sff, async asset => (adapters.readSff || require('./sff_reader').readSff)(asset).sprites.map(sprite => ({ group: sprite.group, number: sprite.number })));
-  const snd = await load('snd', assets.snd, async asset => (adapters.readSnd || require('./snd_reader').readSnd)(asset).entries.map(entry => ({ group: entry.group, number: entry.index })));
+  const sff = await load('sff', assets.sff, async asset => readSffIds(asset));
+  const snd = await load('snd', assets.snd, async asset => readSndIds(asset));
   const sharedLimitations = [...limitations], archives = [];
   let registry = { candidates: [], fightPrefix: '', runtime: { complete: false, diagnostics: ['Runtime CommonFX discovery was not attempted.'], controlFiles: [] } };
   if (!sharedLimitations.length) {
@@ -147,7 +165,7 @@ async function buildZssAssetCatalog(vscode, seed, service = require('./map_regis
       const cacheKey = `${kind}\0${normalized(asset)}`; if (cache.has(cacheKey)) return cache.get(cacheKey);
       const value = kind === 'air'
         ? await load('air', asset, async file => parseAir(await readText(file)).map(action => ({ group: action.number, number: undefined, line: Math.max(0, Number(action.line || 1) - 1), frames: action.frames.length })), true)
-        : await load('snd', asset, async file => (adapters.readSnd || require('./snd_reader').readSnd)(file).entries.map(entry => ({ group: entry.group, number: entry.index })));
+        : await load('snd', asset, async file => readSndIds(file));
       cache.set(cacheKey, value); return value;
     };
     for (const candidate of (registry.candidates || []).filter(item => item.runtime)) archives.push({

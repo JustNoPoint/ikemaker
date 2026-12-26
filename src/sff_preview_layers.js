@@ -4,10 +4,12 @@ const {
   editPreviewLayers,orderedPreviewLayers,movePreviewLayer
 } = require('./preview_layers_model');
 
-function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, layerList, moveLayer, launcher, compactFields,sharedClient) {
+const { sffLayerEvidence } = require('./layer_sprite_evidence');
+
+function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, layerList, moveLayer, launcher, compactFields,sharedClient,describeEvidence) {
   let composition = normalizePreviewLayers(model.previewLayers),
     drag = null,
-    xHeld = false;
+    xHeld = false, spaceHeld = false;
   const supportedBlends = ['normal', 'add', 'subtract', 'multiply', 'screen'];
   globalThis.ikemenSffPreviewMode = true;
   const sourceRedraw = redraw,
@@ -34,6 +36,16 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
   list.setAttribute('role', 'group');
   list.setAttribute('aria-label', 'Select preview layers');
   pane.append(list);
+  const provenance = document.createElement('details'), evidenceSummary = document.createElement('summary');
+  evidenceSummary.textContent = 'Rendered layer sources';
+  const evidenceRows = document.createElement('ul');
+  evidenceRows.style.cssText = 'padding-inline-start:16px;font-size:11px;overflow-wrap:anywhere';
+  provenance.append(evidenceSummary, evidenceRows);
+  pane.append(provenance);
+  const imageEvidence = new WeakMap();
+  globalThis.ikemenRecordSffLayerImage = (image, evidence) => {
+    if (image && evidence) imageEvidence.set(image, evidence);
+  };
   const tools = document.createElement('div');
   tools.className = 'toolbar';
   pane.append(tools);
@@ -330,13 +342,41 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
           layerFor: selected.index
         }, selected, item.followBasePalette)
       }
+    if (!model.transfer) {
+      document.getElementById('layerStatus').textContent = selected ?
+        layerSprites.size + ' matching layer sprite(s) for ' + selected.group + ',' + selected.number + '.' :
+        'Select a sprite to preview linked layers.';
+    }
     redraw()
   };
   const drawableLayers = () => composition.layers.filter(item => item.enabled && item.visible).map(item => ({
     item,
     sprite: item.id === 'base' ? selected : layerSprites.get(Number(item.id.slice(5))),
-    image: item.id === 'base' ? image : layerImages.get(Number(item.id.slice(5)))
+    image: item.id === 'base' ? currentBasePreviewImage() : layerImages.get(Number(item.id.slice(5)))
   })).filter(item => item.sprite && item.image).sort((a, b) => shared.order().indexOf(a.item.id) - shared.order().indexOf(b.item.id));
+
+  let shownEvidence = '';
+  function showDrawnEvidence(draws) {
+    if (!provenance.open) return;
+    const rows = draws.filter(({item}) => item.opacity > 0).map(({item,sprite,image}) =>
+      item.label + ' · ' + describeEvidence(sprite, item, imageEvidence.get(image), dirtyAxes.has(sprite.index)));
+    const key = JSON.stringify(rows);
+    if (key === shownEvidence) return;
+    shownEvidence = key;
+    evidenceRows.replaceChildren(...(rows.length ? rows : ['No sprite layers are being drawn.']).map(value => {
+      const row = document.createElement('li');
+      row.textContent = value;
+      return row;
+    }));
+  }
+  function showCurrentEvidence() {
+    if (globalThis.ikemenSffPreviewMode !== false) {
+      showDrawnEvidence(drawableLayers());
+      return;
+    }
+    const base = selected && image ? {item:{...layer('base'),x:0,y:0,opacity:1},sprite:selected,image:currentBasePreviewImage()} : null;
+    showDrawnEvidence(base ? [base] : []);
+  }
 
   function layerTransformMatrix(item) {
     const angle = item.angle * Math.PI / 180,
@@ -403,11 +443,15 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
   redraw = () => {
     if (globalThis.ikemenSffPreviewMode === false) {
       sourceRedraw();
+      showCurrentEvidence();
       return
     }
     resetSpriteScrollbars();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (document.getElementById('proofBackground')?.value === 'configured') paintConfiguredBackground();
+    paintSffBackdrop();
+    coverage = canvasAppearance?.pads() ? [] : null;
+    let basePlacement;
+    const outlined = [];
     if (document.getElementById('axisLayer').value === 'behind') drawAxis();
     if (onionImage && onionSprite && document.getElementById('onionSkin').checked) {
       ctx.save();
@@ -415,7 +459,9 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
       drawSpriteImage(onionImage, onionSprite, zoomScale);
       ctx.restore()
     }
-    for (const draw of drawableLayers()) {
+    const draws = drawableLayers();
+    showDrawnEvidence(draws);
+    for (const draw of draws) {
       const item = draw.item,
         m = layerTransformMatrix(item);
       ctx.save();
@@ -435,10 +481,17 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
           [0, draw.image.height]
         ].map(([x, y]) => imagePointOnCanvas(draw, x, y));
       for (const point of points) spriteScrollbars.point(point.x - canvas.width / 2 - viewOffsetX, point.y - canvas.height / 2 - viewOffsetY);
+      if (canvasAppearance && (coverage || canvasAppearance.bounds()) && item.opacity > 0) {
+        const matrix = ctx.getTransform().scale(zoomScale);
+        const placement = { image: draw.image, matrix, x: -draw.sprite.axisX, y: -draw.sprite.axisY };
+        if (item.id === 'base') basePlacement = placement;
+        if (coverage) coverage.push(placement);
+        if (canvasAppearance.bounds() && composition.selected.includes(item.id)) outlined.push({ placement, primary: item.id === composition.primary });
+      }
       if (item.blend === 'subtract') subtractSprite(draw, points);
       else ctx.drawImage(draw.image, -draw.sprite.axisX * zoomScale, -draw.sprite.axisY * zoomScale, draw.image.width * zoomScale, draw.image.height * zoomScale);
       ctx.restore();
-      if (composition.selected.includes(item.id)) {
+      if (!canvasAppearance && composition.selected.includes(item.id)) {
         ctx.save();
         ctx.strokeStyle = item.id === composition.primary ? '#f0c94d' : '#42a5f5';
         ctx.setLineDash([4, 3]);
@@ -449,10 +502,15 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
         ctx.restore()
       }
     }
+    if (coverage && basePlacement) canvasAppearance.paintPadding(ctx, basePlacement, coverage);
+    coverage = null;
+    for (const { placement, primary } of outlined) appearanceTools.drawBounds(ctx, placement, canvasAppearance.outline(), primary);
     if (document.getElementById('axisLayer').value === 'front') drawAxis();
+    if (!studioExport) previewGuides?.paint();
     drawPixelRulers();
     spriteScrollbars.update(viewOffsetX, viewOffsetY);
   };
+  provenance.ontoggle = () => { if (provenance.open) showCurrentEvidence(); };
   const canvasPoint = event => {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -463,6 +521,7 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
   const sourceDoubleClick = canvas.ondblclick;
   canvas.ondblclick = event => {
     if (globalThis.ikemenSffPreviewMode === false) return sourceDoubleClick?.(event);
+    if (!xHeld && !spaceHeld && previewGuides?.hit(event)) { event.preventDefault(); return; }
     const target = drawableLayers().reverse().find(draw => draw.item.opacity > 0 && layerContainsPoint(draw, canvasPoint(event)));
     if (target?.item.id === 'base' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
@@ -471,10 +530,11 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
     } else if (!target || event.shiftKey) centerView();
   };
   canvas.onpointerdown = event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || previewGuides?.active()) return;
+    if (!drag && !xHeld && !spaceHeld && previewGuides?.begin(event)) return;
     const p = canvasPoint(event),
       target = drawableLayers().reverse().find(item => item.item.opacity > 0 && layerContainsPoint(item, p));
-    if ((xHeld || !pane.hidden) && target) {
+    if (!(spaceHeld && previewGuides?.visible()) && (xHeld || !pane.hidden) && target) {
       if (!composition.selected.includes(target.item.id)) {
         composition.selected = event.ctrlKey ? [...composition.selected, target.item.id] : [target.item.id];
         composition.primary = target.item.id;
@@ -497,7 +557,12 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
     canvas.setPointerCapture(event.pointerId)
   };
   canvas.onpointermove = event => {
-    if (!drag || drag.pointer !== event.pointerId) return;
+    if (previewGuides?.active()) { previewGuides.move(event); return; }
+    if (!drag || drag.pointer !== event.pointerId) {
+      const hit = !xHeld && !spaceHeld && previewGuides?.hit(event);
+      if (previewGuides?.visible()) canvas.style.cursor = hit === 'x' ? 'ew-resize' : hit === 'y' ? 'ns-resize' : 'move';
+      return;
+    }
     const p = canvasPoint(event);
     if (drag.move) {
       composition = normalizePreviewLayers({
@@ -513,12 +578,14 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
     } else setViewOffset(drag.viewX + p.x - drag.p.x, drag.viewY + p.y - drag.p.y, false)
   };
   canvas.onpointerup = event => {
+    if (previewGuides?.end(event)) return;
     if (!drag || drag.pointer !== event.pointerId) return;
     if (drag.move) persistComposition();
     drag = null;
     saveViewState()
   };
-  canvas.onpointercancel = () => {
+  canvas.onpointercancel = event => {
+    if (event && previewGuides?.end(event,true)) return;
     if (drag?.move) {
       composition = normalizePreviewLayers({
         ...composition,
@@ -533,6 +600,7 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
     if (globalThis.ikemenSffPreviewMode === false) return;
     if (event.target.matches('input,textarea,select,[contenteditable="true"]')) return;
     if (event.key.toLowerCase() === 'x') xHeld = true;
+    if (event.code === 'Space' && event.target === canvas && previewGuides?.visible()) { spaceHeld=true; event.preventDefault(); }
     if (event.key === 'Escape' && drag) {
       canvas.onpointercancel();
       return
@@ -553,8 +621,10 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
     }
   });
   addEventListener('keyup', event => {
-    if (event.key.toLowerCase() === 'x') xHeld = false
+    if (event.key.toLowerCase() === 'x') xHeld = false;
+    if (event.code === 'Space') spaceHeld = false;
   });
+  if (previewGuides) window.addEventListener('blur', () => { xHeld = false; spaceHeld = false; });
   for (let slot = 1; slot <= 4; slot++) {
     document.getElementById('layerEnabled' + slot).onchange = event => {
       layer('layer' + slot).enabled = event.target.checked;
@@ -585,9 +655,48 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
       requestLayers()
     }
   }
-  // Legacy axis controls remain in the Sprite inspector for explicit native edits.
-  document.getElementById('axisMoveTarget').closest('.options').hidden = true;
-  document.getElementById('moveTargetStatus').textContent = 'Use Preview layers beside the canvas. Preview movement never edits saved SFF axes.';
+  const target = document.getElementById('axisMoveTarget');
+  const targetStatus = document.getElementById('moveTargetStatus');
+  let nativeFields = target.closest('.options');
+  let panelMode;
+  if (!model.transfer) {
+    const legacyFields = nativeFields;
+    nativeFields = document.createElement('div');
+    nativeFields.id = 'sffNativeAxisFields';
+    nativeFields.className = 'options';
+    legacyFields.before(nativeFields);
+    const targetGroup = target.closest('span');
+    nativeFields.append(targetGroup.previousElementSibling, targetGroup);
+    for (const id of ['moveTargetAxisX', 'moveTargetAxisY']) {
+      const input = document.getElementById(id);
+      nativeFields.append(input.previousElementSibling, input);
+    }
+    panelMode = document.createElement('button');
+    panelMode.type = 'button';
+    panelMode.className = 'tool';
+    panelMode.id = 'sffLayerAxisMode';
+    panelMode.setAttribute('aria-controls', nativeFields.id);
+    panelMode.setAttribute('aria-describedby', targetStatus.id);
+    nativeFields.before(panelMode);
+    panelMode.onclick = () => mode.click();
+  }
+  const synchronizeMode = () => {
+    const preview = globalThis.ikemenSffPreviewMode;
+    nativeFields.hidden = preview;
+    if (panelMode) {
+      // The options grid declares an explicit display mode.
+      nativeFields.style.display = preview ? 'none' : '';
+      mode.title = preview ? 'Switch to native SFF axis editing; writes follow Save / Auto Save' :
+        'Return to project-only preview movement';
+      panelMode.textContent = mode.textContent;
+      panelMode.setAttribute('aria-label', mode.textContent);
+      panelMode.title = mode.title;
+      panelMode.setAttribute('aria-expanded', String(!preview));
+      if (preview) targetStatus.textContent = 'Project preview mode. Preview movement does not edit saved SFF axes.';
+    }
+  };
+  if (model.transfer) targetStatus.textContent = 'Use Preview layers beside the canvas. Preview movement never edits saved SFF axes.';
+  synchronizeMode();
   canvas.addEventListener('keydown', event => {
     if (globalThis.ikemenSffPreviewMode !== false && event.key === 'Delete') {
       event.preventDefault();
@@ -618,11 +727,12 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
   });
   const previewHandlers = Object.fromEntries(['onpointerdown', 'onpointermove', 'onpointerup', 'onpointercancel', 'oncontextmenu'].map(key => [key, canvas[key]]));
   mode.onclick = () => {
+    previewGuides?.cancel();
     globalThis.ikemenSffPreviewMode = !globalThis.ikemenSffPreviewMode;
     Object.assign(canvas, globalThis.ikemenSffPreviewMode ? previewHandlers : sourceHandlers);
     fields.hidden = !globalThis.ikemenSffPreviewMode;
-    document.getElementById('axisMoveTarget').closest('.options').hidden = globalThis.ikemenSffPreviewMode;
     mode.textContent = globalThis.ikemenSffPreviewMode ? 'Edit saved sprite axes' : 'Return to preview layers';
+    synchronizeMode();
     syncNativeLayerOrder();
     status.textContent = globalThis.ikemenSffPreviewMode ? 'Project preview only. Drag to move selected layers.' : 'Native SFF axis editing. Hold X and drag; use the source context menu to choose saved sprites. Save / Auto Save applies.';
     redraw()
@@ -652,14 +762,16 @@ function installSffPreviewLayers(normalizePreviewLayers, editPreviewLayers, laye
   });
   addEventListener('message', event => {
     if (event.data.type === 'previewLayersSaveFailed') status.textContent = 'Preview metadata could not be saved: ' + event.data.message
+    if (['axisApplied', 'axesApplied', 'saveComplete'].includes(event.data.type)) showCurrentEvidence();
   });
 }
 
 function clientScript() {
   // The serialized editor closes over the normalizer; bind it in the webview
   // realm rather than relying on the extension host's CommonJS scope.
-  return '(' + installSffPreviewLayers.toString() + ')(' + normalizePreviewLayers.toString() + ',(normalizePreviewLayers=>(' + editPreviewLayers.toString() + '))(' + normalizePreviewLayers.toString() + '),' + require('./preview_layer_list').clientSource() + ',((normalizePreviewLayers,orderedPreviewLayers)=>(' + movePreviewLayer.toString() + '))(' + normalizePreviewLayers.toString() + ',' + orderedPreviewLayers.toString() + '),' + require('./preview_layer_list').launcherSource() + ',' + require('./preview_layer_list').compactSource() + ',' + require('./shared_layer_client').sharedLayerClient.toString() + ');';
+  const evidence = '(paletteEvidenceLabel=>(' + sffLayerEvidence.toString() + '))(' + require('./layer_sprite_evidence').paletteEvidenceLabel.toString() + ')';
+  return '(' + installSffPreviewLayers.toString() + ')(' + normalizePreviewLayers.toString() + ',(normalizePreviewLayers=>(' + editPreviewLayers.toString() + '))(' + normalizePreviewLayers.toString() + '),' + require('./preview_layer_list').clientSource() + ',((normalizePreviewLayers,orderedPreviewLayers)=>(' + movePreviewLayer.toString() + '))(' + normalizePreviewLayers.toString() + ',' + orderedPreviewLayers.toString() + '),' + require('./preview_layer_list').launcherSource() + ',' + require('./preview_layer_list').compactSource() + ',' + require('./shared_layer_client').sharedLayerClient.toString() + ',' + evidence + ');';
 }
 module.exports = {
-  clientScript
+  clientScript, paletteEvidence: require('./layer_sprite_evidence').paletteEvidence
 };

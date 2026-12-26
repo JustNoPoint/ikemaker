@@ -20,10 +20,20 @@ function createMinimumWidthController(panel, commands, minimumWidth = MINIMUM_BR
   const savedWidth = Number(preferenceKey && storage?.get?.(preferenceKey));
   let target = Number.isFinite(savedWidth) ? Math.max(minimum, Math.min(1600, Math.round(savedWidth))) : minimum;
   let attempts = 0, lastWidth = null, unchanged = 0, pending = false, opening = false, floating = false, settledWidth = null;
-  const request = async () => panel?.webview?.postMessage?.({ type: 'companionBrowserMeasure' });
+  let inFlight = null, returning = false;
+  const request = async () => {
+    if (!returning) return panel?.webview?.postMessage?.({ type: 'companionBrowserMeasure' });
+  };
+  // A return can reparent the webview before the VS Code command resolves.
+  // Ignore the main window's viewport and finish any outstanding native resize first.
+  const beforeReturn = async () => {
+    returning = true;
+    if (inFlight) await inFlight;
+  };
+  const resumeFloating = () => { returning = false; };
   const reset = () => { attempts = 0; lastWidth = null; unchanged = 0; pending = false; };
-  const beginOpening = () => { reset(); const remembered = Number(preferenceKey && storage?.get?.(preferenceKey)); target = Number.isFinite(remembered) ? Math.max(minimum, Math.min(1600, Math.round(remembered))) : minimum; floating = true; opening = true; settledWidth = null; };
-  const endFloating = () => { reset(); floating = false; opening = false; settledWidth = null; };
+  const beginOpening = () => { returning = false; reset(); const remembered = Number(preferenceKey && storage?.get?.(preferenceKey)); target = Number.isFinite(remembered) ? Math.max(minimum, Math.min(1600, Math.round(remembered))) : minimum; floating = true; opening = true; settledWidth = null; };
+  const endFloating = () => { returning = false; reset(); floating = false; opening = false; settledWidth = null; };
   const remember = async width => { const value = Math.max(minimum, Math.min(1600, Math.round(width))); target = value; if (preferenceKey && storage?.update) try { await storage.update(preferenceKey, value); } catch (_) {} };
   const resize = async command => {
     pending = true; attempts += 1;
@@ -40,9 +50,16 @@ function createMinimumWidthController(panel, commands, minimumWidth = MINIMUM_BR
   const resizeToward = async width => {
     if (resizeNative) {
       pending = true; attempts += 1;
-      try { await resizeNative(target - width); }
-      catch (_) { attempts = MAX_RESIZE_ATTEMPTS; }
-      finally { pending = false; await request(); }
+      try {
+        inFlight = Promise.resolve(resizeNative(target - width, { title: panel?.title }));
+        if (await inFlight === false) {
+          // No verified native window. Avoid repeated attempts and keep the last known size.
+          opening = false;
+          settledWidth = null;
+          attempts = MAX_RESIZE_ATTEMPTS;
+        }
+      } catch (_) { attempts = MAX_RESIZE_ATTEMPTS; }
+      finally { inFlight = null; pending = false; await request(); }
       return;
     }
     await resize(width > target ? 'workbench.action.decreaseViewWidth' : 'workbench.action.increaseViewWidth');
@@ -51,7 +68,7 @@ function createMinimumWidthController(panel, commands, minimumWidth = MINIMUM_BR
     if (!message || message.type !== 'companionBrowserViewport') return false;
     const width = Number(message.width), requestedMinimum = Number(message.minimum);
     if (!Number.isFinite(width) || width < 0 || requestedMinimum !== minimum) return true;
-    if (floatingOnly && !floating) return true;
+    if (returning || (floatingOnly && !floating)) return true;
     if (opening) {
       unchanged = lastWidth !== null && Math.abs(width - lastWidth) <= 2 ? unchanged + 1 : 0;
       lastWidth = width;
@@ -61,6 +78,7 @@ function createMinimumWidthController(panel, commands, minimumWidth = MINIMUM_BR
       return true;
     }
     if (floating) {
+      if (attempts >= MAX_RESIZE_ATTEMPTS) return true;
       if (width < minimum && !pending) { target = minimum; opening = true; reset(); await resizeToward(width); return true; }
       if (settledWidth === null) { settledWidth = width; return true; }
       if (Math.abs(width - settledWidth) >= 8) { settledWidth = width; await remember(width); }
@@ -73,7 +91,7 @@ function createMinimumWidthController(panel, commands, minimumWidth = MINIMUM_BR
     await resize('workbench.action.increaseViewWidth');
     return true;
   };
-  return Object.freeze({ minimum, handle, request, reset, beginOpening, endFloating, target: () => target });
+  return Object.freeze({ minimum, handle, request, reset, beginOpening, beforeReturn, resumeFloating, endFloating, target: () => target });
 }
 
 module.exports = { MINIMUM_BROWSER_WIDTH, MAX_RESIZE_ATTEMPTS, WIDTH_TOLERANCE, style, clientScript, createMinimumWidthController };

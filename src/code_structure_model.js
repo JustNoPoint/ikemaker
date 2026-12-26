@@ -1,5 +1,7 @@
 'use strict';
 
+const { maskCommentsAndStrings } = require('./unused_let_analysis');
+
 function lineText(text) { return String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/); }
 function label(value, fallback) { const text = String(value || '').trim(); return text || fallback; }
 function node(kind, title, startLine, depth = 0, extra = {}) {
@@ -35,39 +37,71 @@ function closeTo(stack, depth, endLine) {
   }
 }
 
+// One ZSS line without its comment, twice over and character for character: `code` as written, for names, and `shape`
+// with quoted text filled with q, for braces.
+function zssLine(raw) {
+  // No character starts a comment in this first pass, so it finds quoted text only and a # left over is a real one.
+  const unquoted = maskCommentsAndStrings(raw, '\0'), hash = unquoted.indexOf('#'), end = hash < 0 ? raw.length : hash;
+  const lead = raw.length - raw.trimStart().length, code = raw.slice(lead, end).trimEnd();
+  // q and not a space, so that a match on the shape cannot trim a quoted word off the end of a title.
+  const shape = code.split('').map((character, at) => unquoted[lead + at] === character ? character : 'q').join('');
+  return { code, shape };
+}
+
+// The next line holding code, comments and blank lines skipped.
+function nextZssCode(lines, after) {
+  for (let index = after + 1; index < lines.length; index += 1) {
+    const { shape } = zssLine(lines[index]);
+    if (shape.trim()) return shape.trim();
+  }
+  return '';
+}
+
 function parseZssStructure(text) {
   const lines = lineText(text), root = node('root', 'File', 0, -1, { language: 'zss' }), stack = [root];
   let braceDepth = 0;
   for (let index = 0; index < lines.length; index += 1) {
-    const raw = lines[index], code = raw.replace(/#.*/, '').trim();
+    const { code, shape } = zssLine(lines[index]);
     if (!code) continue;
-    const leadingCloses = (code.match(/^\}+/) || [''])[0].length;
-    if (leadingCloses) { braceDepth = Math.max(0, braceDepth - leadingCloses); closeTo(stack, braceDepth + 1, index - 1); }
+    const leadingCloses = (shape.match(/^\}+/) || [''])[0].length;
+    // 1 when this line leaves a block open for the else on a following line.
+    let held = 0;
+    if (leadingCloses) {
+      braceDepth = Math.max(0, braceDepth - leadingCloses);
+      // A block stays open over an else branch that gets no row of its own. An else if starting its own line does get
+      // one. A line that only closes belongs to the block it closes.
+      const rest = shape.slice(leadingCloses).trim(), closesOnly = /^[};\s]*$/.test(rest);
+      const chained = closesOnly ? /^else\b(?!\s+if\b)/i.test(nextZssCode(lines, index)) : /^else\b/i.test(rest);
+      if (chained && closesOnly) held = 1;
+      closeTo(stack, braceDepth + (chained ? 2 : 1), closesOnly ? index : index - 1);
+    }
     let item = null;
     const state = code.match(/^\[\s*StateDef\s+([^;\]]+)/i);
     const fn = code.match(/^\[\s*Function\s+([^;\]]+)/i);
-    const conditional = code.match(/^(ignoreHitPause\s+)?(?:persistent\([^\)]*\)\s+)?(?:else\s+)?if\s+(.+?)\s*\{/i);
-    const loop = code.match(/^(?:for|while)\b\s*(.*?)\s*\{/i);
+    // Matched on the shape, so a quoted brace cannot end a title; the title itself is cut from the code as written.
+    const conditional = shape.match(/^(ignoreHitPause\s+)?(?:persistent\([^\)]*\)\s+)?(?:else\s+)?if\s+(.+?)\s*\{/di);
+    const loop = shape.match(/^(?:for|while)\b\s*(.*?)\s*\{/di);
+    const written = (match, group) => code.slice(...match.indices[group]);
     if (state) item = node('state', `State ${state[1].trim()}`, index, 0, { signature: state[1].trim() });
     else if (fn) item = node('function', label(fn[1], 'Function'), index, 0, { signature: fn[1].trim() });
-    else if (conditional) item = node('condition', label(conditional[2], 'if'), index, braceDepth, { signature: code.replace(/\s*\{\s*$/, '') });
-    else if (loop) item = node('loop', label(loop[1], code.split(/\s+/)[0]), index, braceDepth, { signature: code.replace(/\s*\{\s*$/, '') });
+    else if (conditional) item = node('condition', label(written(conditional, 2), 'if'), index, braceDepth + 1, { signature: code.replace(/\s*\{\s*$/, '') });
+    else if (loop) item = node('loop', label(written(loop, 1), code.split(/\s+/)[0]), index, braceDepth + 1, { signature: code.replace(/\s*\{\s*$/, '') });
     else {
       const call = code.match(/^call\s+([A-Za-z_][A-Za-z0-9_.]*)\s*(?:\(|;|$)/i);
       const controller = code.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\{/);
       const assignment = code.match(/^(.+?)(?::=|(?<![<>=!])=(?!=))\s*(.+?);?$/);
-      if(call)item=node('call',call[1],index,braceDepth,{signature:code.replace(/;\s*$/,'')});
-      else if (controller && !/^(if|else|for|while|switch)$/i.test(controller[1])) item = node('controller', controller[1], index, braceDepth, { signature: code.replace(/\s*\{.*$/, '') });
-      else if (assignment) item = node('assignment', assignment[1].trim(), index, braceDepth, { signature: code.replace(/;\s*$/, '') });
+      if(call)item=node('call',call[1],index,braceDepth+1,{signature:code.replace(/;\s*$/,'')});
+      else if (controller && !/^(if|else|for|while|switch)$/i.test(controller[1])) item = node('controller', controller[1], index, braceDepth + 1, { signature: code.replace(/\s*\{.*$/, '') });
+      else if (assignment) item = node('assignment', assignment[1].trim(), index, braceDepth + 1, { signature: code.replace(/;\s*$/, '') });
     }
     if (item) {
       item.doc = docFor('zss', item.kind);
       if (item.kind === 'state' || item.kind === 'function') { while (stack.length > 1) stack.pop().endLine = index - 1; root.children.push(item); stack.push(item); braceDepth = 0; }
-      else { while (stack.length > 1 && stack[stack.length - 1].depth >= item.depth + 1) stack.pop().endLine = index - 1; stack[stack.length - 1].children.push(item); if (code.includes('{')) stack.push(item); }
+      else { while (stack.length > 1 && stack[stack.length - 1].depth >= item.depth + 1) stack.pop().endLine = index - 1; stack[stack.length - 1].children.push(item); if (shape.includes('{')) stack.push(item); }
     }
-    const opens = (code.match(/\{/g) || []).length, closes = Math.max(0, (code.match(/\}/g) || []).length - leadingCloses);
+    const opens = (shape.match(/\{/g) || []).length, closes = Math.max(0, (shape.match(/\}/g) || []).length - leadingCloses);
     braceDepth = Math.max(0, braceDepth + opens - closes);
-    closeTo(stack, braceDepth + 1, index);
+    closeTo(stack, braceDepth + 1 + held, index);
   }
   while (stack.length > 1) stack.pop().endLine = lines.length - 1;
   root.endLine = Math.max(0, lines.length - 1);

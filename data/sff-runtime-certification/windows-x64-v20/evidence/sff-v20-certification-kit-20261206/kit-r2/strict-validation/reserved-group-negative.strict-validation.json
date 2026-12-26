@@ -1,0 +1,52 @@
+{
+  "kind": "ikemaker-sff-v20-raw8-strict-validation",
+  "validatorId": "ikemaker-sff-v20-raw8-strict",
+  "validatorVersion": 1,
+  "profile": "sff-v2.0-raw8-strict-v1",
+  "compatibilityProfile": "canonical",
+  "ok": true,
+  "errors": [],
+  "primaryVersion": "2.0.1.0",
+  "compatibleVersion": "2.0.0.0",
+  "header": {
+    "primaryVersion": "2.0.1.0",
+    "compatibleVersion": "2.0.0.0",
+    "firstSpriteHeaderOffset": 528,
+    "numberOfSprites": 1,
+    "firstPaletteHeaderOffset": 512,
+    "numberOfPalettes": 1,
+    "literalDataOffset": 556,
+    "literalDataLength": 1030,
+    "translatedDataOffset": 1586,
+    "translatedDataLength": 0
+  },
+  "sprites": [
+    {
+      "index": 0,
+      "group": 65535,
+      "number": 65535,
+      "width": 3,
+      "height": 2,
+      "axisX": 0,
+      "axisY": 0,
+      "link": 0,
+      "format": 0,
+      "colorDepth": 8,
+      "dataSize": 6,
+      "paletteIndex": 0,
+      "flags": 0,
+      "decodedIndexHash": "9861d5a58b6c5064d5c8e35191f717b37f8bc59de0a711df4e6eeeb02ce2f3c8"
+    }
+  ],
+  "palettes": [
+    {
+      "index": 0,
+      "group": 1,
+      "number": 1,
+      "colors": 256,
+      "link": 0,
+      "dataSize": 1024,
+      "rgbaHash": "9c328e33856621ab5055b3a980fad89d5e496c3eeb7434081a7a7a6675e57ad6"
+    }
+  ]
+}

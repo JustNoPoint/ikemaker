@@ -2,8 +2,8 @@
 const vscode = require('vscode');
 const model = require('./palette_merge_archive');
 
-async function open({ archive, mode, apply, protectedMaster = false }) {
-    const selected = await vscode.window.showQuickPick(archive.palettes.map(palette => ({ label: `${palette.group},${palette.number}`, description: palette.dataSize ? `${palette.colors} stored colors` : `Linked to physical palette ${palette.link}`, index: palette.index })), { canPickMany: true, title: mode === 'combine' ? 'Combine Into New: choose palettes' : 'Merge and Update Sprites: choose palettes' });
+async function open({ archive, mode, apply, protectedMaster = false, preselected = [] }) {
+    const selected = await vscode.window.showQuickPick(archive.palettes.map(palette => ({ label: `${palette.group},${palette.number}`, description: palette.dataSize ? `${palette.colors} stored colors` : `Linked to physical palette ${palette.link}`, index: palette.index, picked: preselected.includes(palette.index) })), { canPickMany: true, title: mode === 'combine' ? 'Combine Into New: choose palettes' : 'Merge and Update Sprites: choose palettes' });
     if (!selected) return;
     if (selected.length < 2) throw new Error('Choose at least two palettes.');
     if (protectedMaster && mode !== 'combine' && selected.some(item => require('./sff_reader').usesFullCsMaster(archive,item.index)))

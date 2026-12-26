@@ -1,0 +1,123 @@
+{
+  "fixtureManifestSha256": "450c56d86f965b600c9fbdaf8c96572bd82102d2b82c54884667b33075502041",
+  "fixtureSha256": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+  "stageSha256": "fdb06a7b9d3881885545ec3b512e777c8208109a5c7d3b9710f9202f42b0b6de",
+  "controlArchiveSha256": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+  "controlStageSha256": "c64219c29df033557db7784551af05f8bac4d14ca44ab10e31b0de6f63357d00",
+  "geometry": {
+    "layer": 1,
+    "backgroundRgb": [
+      255,
+      0,
+      255
+    ],
+    "stageLocalCoord": [
+      320,
+      240
+    ],
+    "mask": 1,
+    "topLeftRule": "stage element start minus stored sprite axis",
+    "tile": [
+      5,
+      4
+    ],
+    "tileSpacing": [
+      0,
+      0
+    ],
+    "fixedCamera": true
+  },
+  "mappings": [
+    {
+      "expectedTileSize": [
+        3,
+        2
+      ],
+      "role": "reserved probe",
+      "logicalTopLeft": [
+        0,
+        75
+      ],
+      "expectedPngByteHash": "db071e29768fc126f2c3ee4707c64cca2ee84e05f4537923e692cd8004fbef7a",
+      "identity": [
+        65535,
+        65535
+      ],
+      "stageStart": [
+        0,
+        75
+      ],
+      "storedAxis": [
+        0,
+        0
+      ],
+      "expectedStoredPng": "expected/reserved-group-negative-p00000-g65535-i65535.png"
+    },
+    {
+      "expectedTileSize": [
+        3,
+        2
+      ],
+      "role": "addressable positive control",
+      "logicalTopLeft": [
+        0,
+        75
+      ],
+      "expectedPngByteHash": "db071e29768fc126f2c3ee4707c64cca2ee84e05f4537923e692cd8004fbef7a",
+      "identity": [
+        30,
+        0
+      ],
+      "stageStart": [
+        -12,
+        119
+      ],
+      "storedAxis": [
+        -12,
+        44
+      ],
+      "expectedStoredPng": "expected/direct-links-p00000-g00030-i00000.png"
+    }
+  ],
+  "mugen": {
+    "differentPixelsBetweenControlAndEitherReservedRun": 0,
+    "regionSize": [
+      60,
+      32
+    ],
+    "visiblePixelsPerRun": 1600,
+    "framebufferSize": [
+      1280,
+      720
+    ],
+    "engineGraphicsMode": "1280x720x16",
+    "maskedPixelsPerRun": 320,
+    "maxOpaqueChannelDeltaFromSealedPng": 6,
+    "finding": "Reserved identity draws in this stock MUGEN stage context",
+    "regionTopLeft": [
+      640,
+      172
+    ]
+  },
+  "ikemen": {
+    "regionTopLeftApproximately": [
+      641,
+      256
+    ],
+    "captureSize": [
+      1282,
+      752
+    ],
+    "source": "Native window JPEG; no lossless color readback in this row",
+    "finding": "Positive control draws; the reserved test remains entirely the visible magenta backing in both unobstructed native windows",
+    "regionSizeApproximately": [
+      45,
+      24
+    ]
+  },
+  "phaseNote": "Draw conclusions use post-intro images with active timers below 99. Timing-neutral MUGEN startup captures and IKEMEN intro/banner captures are preserved only as launch context; they were not absence evidence.",
+  "ikemenPinnedSource": [
+    "https://github.com/ikemen-engine/Ikemen-GO/blob/81c6da71d689625e20db79586815b695da00dd6d/src/anim.go#L649-L655",
+    "https://github.com/ikemen-engine/Ikemen-GO/blob/81c6da71d689625e20db79586815b695da00dd6d/src/image.go#L2147-L2152"
+  ]
+}

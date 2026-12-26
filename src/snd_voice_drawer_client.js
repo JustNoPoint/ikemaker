@@ -1,7 +1,18 @@
 'use strict';
 
 function installDrawer({post, client, cutLibrary, model, presentationCss = '', installHelp}) {
-  let current = null, soundHome = null;
+  let current = null, soundHome = null, handledClose = null, returningFocus = null, interacted = false;
+  const acknowledgeFocus = id => post({type:'voiceDrawerFocusHandled',id});
+  function onInteraction(event) {
+    if (!event.isTrusted) return;
+    interacted = true;
+    if (returningFocus) {
+      acknowledgeFocus(returningFocus);
+      returningFocus = null;
+    }
+  }
+  document.addEventListener('keydown',onInteraction,true);
+  document.addEventListener('pointerdown',onInteraction,true);
   const nonce = document.querySelector('script[nonce]')?.nonce || '';
   const style = document.createElement('style');
   style.nonce = nonce;
@@ -21,10 +32,34 @@ function installDrawer({post, client, cutLibrary, model, presentationCss = '', i
     document.body.classList.remove('voiceDrawerOpen');
   }
 
+  function finishClose({id, returnToBottomVoice}) {
+    if (handledClose===id || current && current.drawerId!==id) return;
+    const active=document.activeElement;
+    const canFocus=current ? active===current || active===document.body : !interacted && active===document.body;
+    handledClose=id;
+    if (current) close();
+    if (!returnToBottomVoice) return;
+    if (!canFocus) { acknowledgeFocus(id); return; }
+    queueMicrotask(() => {
+      // The Sound list observer unhides the launcher after moving the list home.
+      const launcher=document.querySelector('.snd-sound-bottom #splitVoiceWav');
+      if (current || ![document.body,launcher].includes(document.activeElement)) {
+        acknowledgeFocus(id);
+        return;
+      }
+      if (launcher?.getClientRects().length && !launcher.disabled) {
+        launcher.focus();
+        // Resource-root restoration may still replace this renderer. Consume
+        // the return after the next actual interaction, not this focus call.
+        if (document.activeElement===launcher) returningFocus=id;
+      }
+    });
+  }
+
   addEventListener('message', event => {
     const message = event.data;
     if (message?.type === 'voiceDrawerClose') {
-      if (current?.drawerId === message.id) close();
+      finishClose(message);
       return;
     }
     if (message?.type === 'voiceDrawerMessage') {

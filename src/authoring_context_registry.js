@@ -10,6 +10,17 @@ const closingContexts = new Set();
 const sharedContexts = new Map();
 const registryListeners = new Set();
 let current = null;
+// The viewer that was used last, with or without a character. "current" knows only characters, so it stays on an earlier
+// character while an unassigned archive is in front.
+let front = null;
+const inFront = panel => { if (front && front.panel !== panel) front = null; };
+function trackFront(entry) {
+  const { panel } = entry;
+  if (panel.active) front = entry;
+  panel.onDidChangeViewState?.(event => { if (event.webviewPanel.active) front = entry; });
+  panel.onDidDispose?.(() => { if (front === entry) front = null; });
+}
+function frontViewer() { return front; }
 
 function registrySnapshot(){return Object.freeze(openContexts().map(entry=>Object.freeze({...entry,files:Object.freeze([...(entry.files||[])])})));}
 function publishRegistry(){const snapshot=registrySnapshot();for(const listener of [...registryListeners]){try{listener(snapshot);}catch{}}return snapshot;}
@@ -75,7 +86,7 @@ function registerAuthoringPanel(panel, context, options = {}) {
       recomputeFiles(existing.record);
     }
     panels.add(existing.entry);
-    if (panel.active) current = existing.entry;
+    if (panel.active) { current = existing.entry; inFront(panel); }
     publishRegistry();
     return existing.entry;
   }
@@ -83,8 +94,8 @@ function registerAuthoringPanel(panel, context, options = {}) {
   attachBinding(binding, context);
   bindings.set(panel, binding);
   panels.add(entry);
-  if (panel.active) current = entry;
-  panel.onDidChangeViewState((event) => { if (event.webviewPanel.active && panels.has(entry)) {current = entry;publishRegistry();} });
+  if (panel.active) { current = entry; inFront(panel); }
+  panel.onDidChangeViewState((event) => { if (event.webviewPanel.active && panels.has(entry)) {current = entry;inFront(panel);publishRegistry();} });
   panel.onDidDispose(() => {
     panels.delete(entry); bindings.delete(panel); detachBinding(binding);
     if (current === entry) current = [...panels].reverse().find((candidate) => candidate.panel?.active) || [...panels].at(-1) || null;
@@ -155,4 +166,4 @@ function updateContext(context, changes) { const model = contextModel(context); 
 function setContextSelection(context, selection) { return updateContext(context, { selection }); }
 function setContextActiveSurface(context, activeSurfaceId) { return updateContext(context, { activeSurfaceId }); }
 
-module.exports = { normalized, inside, registerAuthoringPanel, registerCharacterToolPanel, openContexts, subscribeRegistry, currentContext, contextOwnsFile, matchingPanels, hasPanel, disposeContextPanels, beginContextClose, isClosingFile, isClosingOwner, contextSnapshot, getContextModel, acquireContextDraftLease, releaseContextDraftLease, subscribeContext, updateContext, setContextSelection, setContextActiveSurface };
+module.exports = { trackFront, frontViewer, normalized, inside, registerAuthoringPanel, registerCharacterToolPanel, openContexts, subscribeRegistry, currentContext, contextOwnsFile, matchingPanels, hasPanel, disposeContextPanels, beginContextClose, isClosingFile, isClosingOwner, contextSnapshot, getContextModel, acquireContextDraftLease, releaseContextDraftLease, subscribeContext, updateContext, setContextSelection, setContextActiveSurface };

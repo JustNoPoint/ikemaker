@@ -418,7 +418,7 @@ The 0.79.109 SFF certification gate additionally limits aggregate decoded pixels
 
 The reviewed 0.78.0 source was imported after its immutable prerelease as an honestly labeled baseline. The existing `v0.78.0` tag still identifies the original release commit and was not moved or rewritten. That baseline import removed personal path/name metadata and excluded the large prebuilt LuaLS VSIX from Git. Versions 0.78.1 through 0.78.4 are separate normal source commits; future release tags should identify their actual source commits.
 
-Version 0.79.109 completes another reviewed Phase 1 SFF slice. The SFF viewer's Change Image action now enters the shared Creator as an exact replacement plan, preserving identity, axis, palette, physical order and provenance instead of maintaining a second mutation path. Removing the final explicitly owned placeholder can delete its temporary palette and lifecycle record in the same validated atomic adoption, while remaining sprite/link/code references or changed review evidence keep it. Link indexes are bounds-checked, actual target-SFF sprites can serve as sealed automatic-axis references, and the runtime certification corpus now covers a deterministic empty archive, both reviewed crop orders, multihop image/palette links, all PNG filters, split image data and partial alpha. Axis-before-Crop now seals the exact cropped PNG and crop-origin axis delta before either backend runs; the bundled SprMake2 and built-in outputs are semantically golden-compared. A lossless SprMake2 adapter canonicalizes supported nonstandard PNG8 containers before its private build while retaining the exact approved original snapshot; partial palette alpha remains exact and clearly disables SprMake2 Build/Compare because that backend cannot preserve it. A fixed-seed 32-archive property matrix adds broad deterministic strict-validation coverage and a sealed aggregate corpus hash without weakening the remaining runtime/platform gate. Temporary ACT/PNG palettes now require an explicit Index or Reversed Photoshop table-order interpretation, which is reviewed, provenance-bound, and normalized identically for both backends. Creator Sources now has a bounded List / Contact Sheet switch with 48 hash-checked host-generated thumbnails per page; both modes share filters, marks and ordering, while exact numeric overrides remain in List mode. Its PNG/BMP/PCX preparation flow now previews the ordered old-to-new map, preserves originals, validates every copied or converted PNG before an atomic write, retains source/output hashes and format provenance, and cleans temporary conversion files. Standard indexed/RLE8 BMP, indexed PCX, 24/32-bit BMP and three-plane PCX conversion is in-house; configurable ImageMagick is only a fallback for uncommon variants. PNG-folder intake now explicitly chooses top-level or recursive scope, deterministically natural-sorts contained paths, skips links, fails whole batches at safety limits, and retains validated immutable working copies for restart recovery; no Creator intake route silently slices an over-limit batch. Missing rows remain visible, and imported plans open only explicit contained project-relative hints; one exact-hash relink action repairs unresolved rows without losing identity or reviewed overrides. Exact duplicate groups can be reviewed together or overridden per source. Mixed independent/share choices remain exact in the backend-neutral specification, while the package deliberately emits no runnable SprMake2 files because its one global duplicate switch cannot represent that plan. Portable SprMake2 CSV manifests and DEF packages can enter that same Creator review while preserving physical row order, identities, signed axes, autocrop, duplicate policy and source provenance. DEF intake supports both indexed-PNG-owned palettes and arbitrary per-row stored ACT assignments: every used table must be a contained, full `0,255` row with explicit `pal.reverseact`, exact hashes and a declared `sprite.usepal`; unused palette rows remain ignored. Creator List mode exposes those per-row palette assignments, and both its contact sheet and full axis/crop preview render the effective stored table rather than misleadingly showing the PNG's embedded colors. The built-in writer now treats the explicit stored palette as authoritative even when the PNG PLTE differs, matching physical SprMake2 semantics; deterministic goldens and the runtime-certification corpus cover that case. Partial ranges, missing tables, changed bytes, duplicate IDs, collisions and unknown table order fail closed. Creator's pre-release default builds and canonically validates the in-house test archive first, then runs and validates SprMake2 against the identical reviewed specification, requires semantic equivalence, records both hashes and the comparison report, and asks once more before atomically applying the exact SprMake2 candidate to the normal target. Only the built-in test result receives a separate IKEMaker/backend-and-hash-labelled filename. A mismatch, backend failure, cancellation or target change updates nothing. The direct SprMake2 build and legacy editable-text route remain available. IKEMaker and the separately packaged IkeMiner now each expose their own dropdown/actions plus one compact, failure-safe switch to the other extension.
+Version 0.79.109 completes another reviewed Phase 1 SFF slice. The SFF viewer's Change Image action now enters the shared Creator as an exact replacement plan, preserving identity, axis, palette, physical order and provenance instead of maintaining a second mutation path. Removing the final explicitly owned placeholder can delete its temporary palette and lifecycle record in the same validated atomic adoption, while remaining sprite/link/code references or changed review evidence keep it. Link indexes are bounds-checked, actual target-SFF sprites can serve as sealed automatic-axis references, and the runtime certification corpus now covers a deterministic empty archive, both reviewed crop orders, multihop image/palette links, all PNG filters, split image data and partial alpha. Axis-before-Crop now seals the exact cropped PNG and crop-origin axis delta before either backend runs; the bundled SprMake2 and built-in outputs are semantically golden-compared. A lossless SprMake2 adapter canonicalizes supported nonstandard PNG8 containers before its staged build while retaining the exact approved original snapshot; partial palette alpha remains exact and clearly disables SprMake2 Build/Compare because that backend cannot preserve it. A fixed-seed 32-archive property matrix adds broad deterministic strict-validation coverage and a sealed aggregate corpus hash without weakening the remaining runtime/platform gate. Temporary ACT/PNG palettes now require an explicit Index or Reversed Photoshop table-order interpretation, which is reviewed, provenance-bound, and normalized identically for both backends. Creator Sources now has a bounded List / Contact Sheet switch with 48 hash-checked host-generated thumbnails per page; both modes share filters, marks and ordering, while exact numeric overrides remain in List mode. Its PNG/BMP/PCX preparation flow now previews the ordered old-to-new map, preserves originals, validates every copied or converted PNG before an atomic write, retains source/output hashes and format provenance, and cleans temporary conversion files. Standard indexed/RLE8 BMP, indexed PCX, 24/32-bit BMP and three-plane PCX conversion is in-house; configurable ImageMagick is only a fallback for uncommon variants. PNG-folder intake now explicitly chooses top-level or recursive scope, deterministically natural-sorts contained paths, skips links, fails whole batches at safety limits, and retains validated immutable working copies for restart recovery; no Creator intake route silently slices an over-limit batch. Missing rows remain visible, and imported plans open only explicit contained project-relative hints; one exact-hash relink action repairs unresolved rows without losing identity or reviewed overrides. Exact duplicate groups can be reviewed together or overridden per source. Mixed independent/share choices remain exact in the backend-neutral specification, while the package deliberately emits no runnable SprMake2 files because its one global duplicate switch cannot represent that plan. Portable SprMake2 CSV manifests and DEF packages can enter that same Creator review while preserving physical row order, identities, signed axes, autocrop, duplicate policy and source provenance. DEF intake supports both indexed-PNG-owned palettes and arbitrary per-row stored ACT assignments: every used table must be a contained, full `0,255` row with explicit `pal.reverseact`, exact hashes and a declared `sprite.usepal`; unused palette rows remain ignored. Creator List mode exposes those per-row palette assignments, and both its contact sheet and full axis/crop preview render the effective stored table rather than misleadingly showing the PNG's embedded colors. The built-in writer now treats the explicit stored palette as authoritative even when the PNG PLTE differs, matching physical SprMake2 semantics; deterministic goldens and the runtime-certification corpus cover that case. Partial ranges, missing tables, changed bytes, duplicate IDs, collisions and unknown table order fail closed. Creator's pre-release default builds and canonically validates the in-house test archive first, then runs and validates SprMake2 against the identical reviewed specification, requires semantic equivalence, records both hashes and the comparison report, and asks once more before atomically applying the exact SprMake2 candidate to the normal target. Only the built-in test result receives a separate IKEMaker/backend-and-hash-labelled filename. A mismatch, backend failure, cancellation or target change updates nothing. The direct SprMake2 build and legacy editable-text route remain available. IKEMaker and the separately packaged IkeMiner now each expose their own dropdown/actions plus one compact, failure-safe switch to the other extension.
 
 Version 0.79.108 deepens the Phase 1 SFF safety path. The runtime-certification fixture kit now emits a sealed, manifest-bound result ledger and runbook for Windows/Linux IKEMEN checks without enabling the built-in writer. SFF Creator also offers explicit, per-source automatic-axis review using silhouette anchors, a trusted reference, or reference consensus. Suggestions use the final crop coordinate space, low-confidence rows are opt-in, every accepted result requires visual preview approval, and a sealed evidence sidecar is bound to the immutable build specification and receipt.
 
@@ -514,7 +514,7 @@ Version 0.78.7 adds a nested **Source / Visual Editor** for displayed movelists.
 
 Version 0.78.6 expands **Command & Movelist** authoring without imposing an input style. The editable input timeline now has a selected step, prominent add/insert controls, duplicate, remove, and accessible left/right reordering while preserving custom native syntax as authored. Its picker distinguishes absolute L/R from facing-relative B/F and changes only newly inserted steps. Built-in command presets now open as complete editable drafts—including paired definitions—before an explicit Apply, warn about existing command names, reject stale target files, and can be saved as workspace-scoped custom presets without writing support files into character or game folders.
 
-Version 0.78.5 adds a focused **Palette Workshop** to Player mode for people who customize characters primarily through palettes. It can preview and safely add or replace an ACT/indexed-PNG palette, open the palette-only create/edit/export organizer, or browse the current character's palette folder. It reuses the existing reviewed write confirmations and deliberately does not expose the full SFF viewer, general sprite import, code editing, or other character-authoring tools.
+Version 0.78.5 adds the **Palette Workshop** for people who customize characters primarily through palettes. It can preview and safely add or replace an ACT/indexed-PNG palette, open the palette-only create/edit/export organizer, or browse the current character's palette folder. It reuses the existing reviewed write confirmations and deliberately does not expose the full SFF viewer, general sprite import, code editing, or other character-authoring tools.
 
 Version 0.78.4 makes ACT palette table order explicit instead of guessing which application wrote an unmarked file. ACT import/compare/replace and export in the SFF viewer now ask for file order (0 → 255) or the Reversed Photoshop method (255 → 0), visibly include the active convention, separate one-time overrides from remembered changes, and apply the same choice in both directions. Safe Palette Placement starts ACT files from the remembered choice, retains its generic per-operation table reversal for ACT and indexed PNG, and only shows preference remembering for ACT. The SFF palette editor now labels its existing safe staging route **Add Palette(s) from Project Library**, exposes **Add One Palette…**, and honestly directs multiple additions through repeated reviewed staging plus **Review Staged**; batch selection is not claimed. Existing files are never rewritten merely by previewing or changing the preference.
 
@@ -629,19 +629,20 @@ runtime. The action is explicit, transactional, refreshable, and project-local.
 IKEMaker's own Lua completion, hover help, structure, and offline documentation
 remain available when LuaLS is absent.
 
-## Learning and Advanced experience
+## Project engine target and authoring guidance
 
-Use **IKEMEN: Configure Learning / Advanced Experience** to choose how much
-guidance the extension presents for each area. ZSS, Lua, CNS, asset tools, and
+Use **IKEMaker: Choose Project Engine Target** or the shared header to set an
+unassigned project's Stable IKEMEN GO 1.0 or exact registered Nightly target.
+Existing project pins, including custom builds, are kept. Compatibility depends
+on the exact target. Review shows which project registry will be updated.
+
+Use **IKEMEN: Configure Expanded / Compact Explanations** to choose how much guidance the extension presents for each area. ZSS, Lua, CNS, asset tools, and
 stage/screenpack tools can be configured independently.
 
 The **CNS Veteran / Learning ZSS and Lua** preset keeps CNS and asset work
 compact while expanding explanations for the two languages still being
-learned. Learning and Advanced modes use the same underlying tools and files;
-they change presentation, not project behavior. Explanations remain available
-on demand in Advanced mode.
-
-Advanced mode preserves validation, backups, stale-file checks, and online-safety guidance.
+learned. Expanded and compact guidance both retain authoring, validation, backups
+and stale-file checks.
 
 SFF, AIR, SND, stage, screenpack/fight UI, and command/movelist workspaces now
 show their active experience. Learning opens a nearby `What am I editing?`
@@ -662,12 +663,10 @@ operation, manifest control, or save control. These links do not create a
 second write path: the destination control retains its normal review,
 confirmation, stale-file, backup, and transaction behavior.
 
-Advanced mode also exposes a compact shortcut bar for high-frequency and
-bulk-oriented work. Depending on the workspace, this includes unresolved
+The shared Tools menu includes shortcuts for high-frequency and bulk-oriented work. Depending on the workspace, this includes unresolved
 sprite review, batch axes, batch Clsn2, marked sound export, split-contract
 auditing, manifests/rebuilds, diagnostics, position application, command
-filters, and movelist access. The bar is hidden in Learning mode to preserve a
-guided reading order.
+filters, and movelist access.
 
 ## Native language intelligence
 
@@ -680,7 +679,7 @@ from the bundled IKEMEN 1.0 references. The editor can:
 - complete and explain 158 official IKEMEN trigger additions and expansions;
 - complete and explain 338 documented IKEMEN Lua functions and hook entries;
 - show fuller teaching notes in Learning mode and concise reference material
-  in Advanced mode.
+  with compact explanations.
 
 The trigger and Lua API catalogs are generated from locally archived official
 IKEMEN wiki sources. Hover summaries work offline; the optional link opens the
@@ -990,10 +989,7 @@ artwork.
 
 Use **IKEMEN: Open Player Menu & Mode Recipes** for the small, player-facing
 surface or **IKEMEN: Open Complete Menu & Modes Editor** for creator access.
-Both views read the same `system.def` and `select.def`; Player Mode limits the
-presentation, while Creator Mode retains the complete menu tree, built-in
-action catalog, native submenus, source navigation, mode orders, and roster
-length settings.
+Both views read the same `system.def` and `select.def`. Play Setup shows common in-game settings. The Complete Menu Editor contains the full menu tree, built-in action catalog, native submenus, source navigation, mode orders, and roster length settings.
 
 The editor verifies built-in leaf actions against the current game's
 `external/script/main.lua` when available. Screenpack `menu.itemname.*`
@@ -1036,8 +1032,7 @@ existing slot or preparing a new one. Existing colors receive a before/after
 character preview plus an exact replacement summary before any write. Empty
 color numbers receive the same visual preview and are prepared as a pending
 safe update; the character SFF remains unchanged until the update is finished.
-Technical rebuild choices stay out of Player Mode and remain available in the
-SFF creator workspace when inspection is needed.
+Technical rebuild choices are available in the SFF Creator workspace.
 
 ## JNP move constants editor
 

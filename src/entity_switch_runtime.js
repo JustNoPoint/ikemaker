@@ -167,10 +167,10 @@ class EntitySwitchRuntime{
     return{status:'closed',identity};
   }
 
-  async restoreEntity({identity}={}){
+  checkClosedEntity(identity){
     const entity=(this.coordinator.snapshot().closedEntities||[]).find(item=>item.identity===identity);
     if(!entity)return{status:'unchanged',reason:'That entity is not in Restore Closed Entity.'};
-    const fail=message=>{try{this.coordinator.update(identity,{supported:false,unavailableReason:message});}catch{}return{status:'unavailable',reason:message};};
+    const fail=reason=>({status:'unavailable',reason,entity});
     try{
       if(!path.isAbsolute(entity.ownerFile))return fail('The closed entity owner is no longer an absolute path.');
       const ownerStat=fs.statSync(entity.ownerFile);if(!ownerStat.isFile())return fail('The closed entity owner is no longer a file.');
@@ -180,6 +180,15 @@ class EntitySwitchRuntime{
       }
       for(const filename of this.closedResources.get(identity)||[entity.ownerFile]){const stat=fs.statSync(filename);if(!stat.isFile())return fail(`A retained entity resource is no longer a file: ${path.basename(filename)}`);}
     }catch(error){return fail(`The closed entity cannot be restored because an owner or retained resource is unavailable: ${error.message}`);}
+    return{status:'available',entity};
+  }
+
+  async restoreEntity({identity}={}){
+    const {status,reason,entity}=this.checkClosedEntity(identity);
+    if(status!=='available'){
+      if(entity)try{this.coordinator.update(identity,{supported:false,unavailableReason:reason});}catch{}
+      return{status,reason};
+    }
     if(entity.supported===false)this.coordinator.update(identity,{supported:true,unavailableReason:''});
     this.coordinator.restoreClosed(identity);
     return{status:'restored',identity};

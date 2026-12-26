@@ -10,8 +10,7 @@ const codeNavigatorAssignments = require('./code_navigator_assignments');
 const { documentOutline } = require('./zss_document_outline');
 const controllerCatalog = require('../data/sctrl.json');
 const stageDefCatalog = require('../data/stage-def-catalog.json');
-const luaApiCatalog = require('../data/lua-api.json');
-const { luaAuthoringInsert } = require('./language_intelligence');
+const { createLuaInsert } = require('./lua_insert_target');
 const { parseLuaFunctions } = require('./lua_function_catalog');
 const { controllerAuthoringPlan, controllerAuthoringText, cnsControllerAuthoringText } = require('./controller_authoring');
 const { leadingWhitespace, wrapText } = require('./wrappers');
@@ -67,6 +66,7 @@ const { registerStoryboardWorkspace } = require('./storyboard_workspace');
 const { registerPaletteIndexOrganizer } = require('./palette_index_organizer_workspace');
 const { registerMoveConstantsWorkspace } = require('./move_constants_workspace');
 const { registerMoveLab } = require('./move_lab_workspace');
+const { registerViewerCodeWorkspace } = require('./viewer_code_workspace');
 const { registerHitDefWorkspace } = require('./hitdef_workspace');
 const { registerThrowCreator } = require('./throw_creator_workspace');
 const { registerSpatialComposer } = require('./spatial_composer_workspace');
@@ -213,11 +213,12 @@ function assignedLegacyText(document) {
     Boolean(diagnosticAssignments?.ownersOf(document.fileName).length);
 }
 
-function analyzeDocument(document) {
+// publish:false computes diagnostics for a virtual document (a viewer draft) with NO writes to the Problems collection or tracking sets.
+function analyzeDocument(document, { publish = true } = {}) {
   const assigned=assignedLegacyText(document);
   const defDocument=!assigned && Boolean(document&&/\.def$/i.test(document.fileName || document.uri?.fsPath || ''));
-  if (assigned) analyzedAssignedDocuments.add(document);
-  else if (document && analyzedAssignedDocuments.delete(document)) diagnosticCollection.delete(document.uri);
+  if (publish) { if (assigned) analyzedAssignedDocuments.add(document);
+  else if (document && analyzedAssignedDocuments.delete(document)) diagnosticCollection.delete(document.uri); }
   const filename=document?.fileName||document?.uri?.fsPath||'',languageId=document?.languageId==='zss'?'zss':assigned?'ikemen-cns':/\.zss$/i.test(filename)?'zss':/\.(?:cns|st)$/i.test(filename)?'ikemen-cns':document?.languageId;
   if (!document || !['zss', 'ikemen-cns'].includes(languageId) && !defDocument) return { issues: [], records: {} };
   const options = analyzerOptions(document.uri), result = defDocument
@@ -225,6 +226,10 @@ function analyzeDocument(document) {
     : languageId === 'zss'
     ? analyzeZss(document.getText(), options)
     : { issues: [...cnsCatalogCapabilityIssues(document.getText(),options.capabilities),...analyzeCommandReferences(document.getText(), options.commandNames, { semicolonComments: true }),...typedConstantIssues(document.getText(),options.capabilities,{legacy:true})], records: {} };
+  if (defDocument) result.issues.push(...require('./motif_presentation_catalog').motifIssues(document.getText(), options.capabilities));
+  else { const speech = require('./speech_text_assistance'); speech.addSpeechIssues(result.issues, speech.speechIssues(document.getText(), languageId, options.capabilities)); }
+  if (!defDocument) result.issues.push(...require('./camera_diagnostics').cameraIssues(document.getText(),languageId,options.capabilities));
+  if (!defDocument) require('./engine_names').addIssues(result.issues, require('./engine_names').issues(document.getText(), languageId, options.capabilities));
   if (!defDocument) result.issues.push(...basicSyntaxIssues(document.getText(), languageId, options.syntaxDiagnostics));
   if (require('./command_sequence_syntax').isCommandFile(document.fileName || document.uri?.fsPath || '')) result.issues.push(...require('./command_sequence_syntax').commandSequenceIssues(document.getText()), ...commandDocumentTargetDiagnostics(document.getText(), { capabilities: options.capabilities }, document.fileName || document.uri?.fsPath || ''));
   const settings = validationSettings(document.uri), diagnostics = result.issues.filter((entry) => validationLevels.enabled({ ...entry, level: validationLevel(entry) }, settings)).map((entry) => {
@@ -239,6 +244,7 @@ function analyzeDocument(document) {
     )];
     return diagnostic;
   });
+  if (!publish) return { ...result, diagnostics };
   const retained = (diagnosticCollection.get(document.uri) || [])
     .filter((diagnostic) =>
       diagnostic.code === 'first-active-element-mismatch' ||
@@ -548,6 +554,7 @@ class ZssControllerProvider {
   constructor(catalog = controllerCatalog, getCapabilities = () => ({}), reviewStore = null, reviewAuthority = null) {
     this.catalog = catalog;
     this.getCapabilities = getCapabilities;
+    this.luaInsert = createLuaInsert(vscode, uri => this.getCapabilities(uri));
     this.reviewStore = reviewStore;
     this.reviewAuthority = reviewAuthority;
     this.filter = '';
@@ -662,14 +669,15 @@ class ZssControllerProvider {
     return {};
   }
 
-  async reviewControllerFor(controller, context, expectedSnapshotId = '', isCurrent = () => true, dialect) {
+  async reviewControllerFor(controller, context, expectedSnapshotId = '', isCurrent = () => true, dialect, { reviewOnly = false } = {}) {
     const contextIdentity = this.reviewContext(context), capabilities = this.getCapabilities(context || vscode.window.activeTextEditor?.document?.uri), review = this.reviewProjectionFor(capabilities, contextIdentity), marked = this.markerFor(controller, review);
     if (!marked) return false;
     if (expectedSnapshotId && review.snapshotId !== expectedSnapshotId) throw new Error('Controller review context changed; refresh Coding Assistance before acknowledging.');
     const issued = this.reviewAuthority.issueDetails(contextIdentity, review, controller.name), options = issued.details.options.map((item) => `${item.name}${item.required ? ' (required)' : ''}: ${item.placeholder || 'value'}${item.description ? ` — ${item.description}` : ''}`).join('\n');
-    const actions = this.reviewStore?.available ? ['Acknowledge Reviewed', 'Insert Controller'] : ['Insert Controller'];
+    const actions = this.reviewStore?.available ? ['Acknowledge Reviewed'] : [];
+    if (!reviewOnly) actions.push('Insert Controller');
     const answer = await vscode.window.showInformationMessage(`${issued.details.controller} — ${issued.details.markerText}`, { modal: true, detail: `${issued.details.description || 'State controller'}\n\nCurrent effective options:\n${options || '(no documented options)'}\n\nTarget: ${issued.details.target}${this.reviewStore?.available ? '' : '\n\nAcknowledgement storage is unavailable; this marker remains read-only.'}` }, ...actions);
-    if (answer === 'Insert Controller') return insertController(controller, this.catalog, this.getCapabilities, dialect);
+    if (!reviewOnly && answer === 'Insert Controller') return insertController(controller, this.catalog, this.getCapabilities, dialect);
     if (answer !== 'Acknowledge Reviewed') return false;
     if (!isCurrent()) throw new Error('Coding Assistance changed context before controller acknowledgement. Refresh and review again.');
     const currentCapabilities = this.getCapabilities(context || vscode.window.activeTextEditor?.document?.uri), current = this.reviewProjectionFor(currentCapabilities, contextIdentity), records = this.reviewAuthority.consume(issued.receipt, contextIdentity, current);
@@ -766,7 +774,7 @@ class ZssControllerProvider {
         structures.tooltip = 'Valid starting structures for conditions, selection, loops, functions, assignments, states, and common safety patterns.';
         controllerGroups.push(structures);
       }
-      const luaApiCount = luaApiCatalog.filter((entry) => this.matchesLua(entry)).length;
+      const luaApiCount = this.luaInsert.view().catalog.filter((entry) => this.matchesLua(entry)).length;
       const luaProjectCount = this.luaProjectFunctions().length;
       if (luaApiCount || luaProjectCount) {
         const lua = new NavigatorItem(
@@ -818,8 +826,8 @@ class ZssControllerProvider {
 
     if (element.nodeType === 'authoringQuickRoot') {
       const sections = [];
-      const favoriteCount = authoringLibrary.favorites().length;
-      const recentCount = authoringLibrary.recents().length;
+      const favoriteCount = (this.viewerLibrary?.favorites || authoringLibrary.favorites()).length;
+      const recentCount = (this.viewerLibrary?.recents || authoringLibrary.recents()).length;
       if (favoriteCount) sections.push(new NavigatorItem(`Favorites (${favoriteCount})`, vscode.TreeItemCollapsibleState.Expanded, { nodeType: 'authoringFavorites', contextValue: 'authoringFavorites' }));
       if (recentCount) sections.push(new NavigatorItem(`Recent (${recentCount})`, vscode.TreeItemCollapsibleState.Collapsed, { nodeType: 'authoringRecents', contextValue: 'authoringRecents' }));
       const shortcuts = [
@@ -883,7 +891,9 @@ class ZssControllerProvider {
     }
 
     if (element.nodeType === 'authoringFavorites' || element.nodeType === 'authoringRecents') {
-      const entries = element.nodeType === 'authoringFavorites' ? authoringLibrary.favorites() : authoringLibrary.recents();
+      const entries = element.nodeType === 'authoringFavorites'
+        ? this.viewerLibrary?.favorites || authoringLibrary.favorites()
+        : this.viewerLibrary?.recents || authoringLibrary.recents();
       return entries.slice(0, 10).map((entry) => {
         const item = new NavigatorItem(entry.label, vscode.TreeItemCollapsibleState.None, { nodeType: 'authoringCatalogItem', entry, contextValue: 'authoringCatalogItem' });
         item.description = `${entry.kind} · ${entry.source}`;
@@ -959,9 +969,10 @@ class ZssControllerProvider {
         item.tooltip = 'Top-level functions authored in the active Lua file. Select one to reveal its definition.';
         nodes.push(item);
       }
-      const categories = [...new Set(luaApiCatalog.filter((entry) => this.matchesLua(entry)).map((entry) => entry.category))];
+      const entries = this.luaInsert.view().catalog.filter((entry) => this.matchesLua(entry));
+      const categories = [...new Set(entries.map((entry) => entry.category))];
       for (const category of categories) {
-        const count = luaApiCatalog.filter((entry) => entry.category === category && this.matchesLua(entry)).length;
+        const count = entries.filter((entry) => entry.category === category).length;
         const item = new NavigatorItem(`${category} (${count})`, this.filter ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed,
           { nodeType: 'luaApiGroup', category, contextValue: 'ikemenLuaApiGroup' });
         item.iconPath = new vscode.ThemeIcon(/hook/i.test(category) ? 'plug' : 'library');
@@ -984,7 +995,8 @@ class ZssControllerProvider {
     }
 
     if (element.nodeType === 'luaApiGroup') {
-      return luaApiCatalog.filter((entry) => entry.category === element.category && this.matchesLua(entry)).map((entry) => {
+      const { catalog, ticket } = this.luaInsert.view();
+      return catalog.filter((entry) => entry.category === element.category && this.matchesLua(entry)).map((entry) => {
         const item = new NavigatorItem(entry.signature || entry.name, vscode.TreeItemCollapsibleState.None,
           { nodeType: 'luaApi', entry, contextValue: 'ikemenLuaApi' });
         item.description = entry.kind === 'hook' ? 'hook' : 'IKEMEN API';
@@ -996,7 +1008,7 @@ class ZssControllerProvider {
         if (entry.returns) tooltip.appendMarkdown(`\n\n**Returns:** ${entry.returns}`);
         if (entry.url) tooltip.appendMarkdown(`\n\n[Open Lua documentation](${entry.url})`);
         item.tooltip = tooltip;
-        item.command = { command: 'ikemen.lua.insertApi', title: 'Insert IKEMEN Lua API', arguments: [entry] };
+        item.command = { command: 'ikemen.lua.insertApi', title: 'Insert IKEMEN Lua API', arguments: [entry, ticket] };
         return item;
       });
     }
@@ -1045,35 +1057,10 @@ async function insertController(controller, catalog = controllerCatalog, getCapa
     return vscode.window.showWarningMessage('The selected state controller is not supported by this project engine target. Nothing was inserted.');
   }
   controller = filterAvailable([controller], getCapabilities(editor.document.uri))[0];
-  const required = (controller.params || []).filter((parameter) => parameter.required);
-  const optional = (controller.params || []).filter((parameter) => !parameter.required);
-  const pickedOptional = optional.length ? await vscode.window.showQuickPick(optional.map((parameter) => ({
-    label: parameter.name,
-    description: `Optional · ${parameter.placeholder || 'value'}`,
-    parameter
-  })), {
-    title: `${controller.name} options`,
-    placeHolder: `Required: ${required.map((parameter) => parameter.name).join(', ') || 'none'}. Select only optional fields needed by this use.`,
-    canPickMany: true
-  }) : [];
-  if (pickedOptional === undefined) return;
-  const plan = controllerAuthoringPlan(controller, pickedOptional.map((item) => item.parameter.name));
-  const values = {};
-  for (const parameter of plan.parameters) {
-    const value = await vscode.window.showInputBox({
-      title: `${controller.name}.${parameter.name}`,
-      prompt: `${parameter.required ? 'Required' : 'Selected optional'} IKEMEN option`,
-      placeHolder: parameter.placeholder || 'value',
-      validateInput: (input) => input.trim() ? undefined : `Enter a reviewed value for ${parameter.name}.`
-    });
-    if (value === undefined) return;
-    values[parameter.name] = value;
-  }
   const experienceKey = language === 'ikemen-cns' ? 'experience.cns' : 'experience.zss';
   const experience = vscode.workspace.getConfiguration('ikemenZss', editor.document.uri).get(experienceKey, 'learning');
-  const text = language === 'ikemen-cns'
-    ? cnsControllerAuthoringText(plan, values, experience)
-    : controllerAuthoringText(plan, values, experience);
+  const text = await require('./controller_options').controllerTextWithOptions(vscode, controller, language, experience);
+  if (text === undefined) return;
   await editor.edit((builder) => builder.insert(editor.selection.active, text));
 }
 
@@ -1109,23 +1096,6 @@ async function filterControllers(provider) {
   if (value !== undefined) provider.setFilter(value);
 }
 
-async function insertLuaApi(entry) {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor || editor.document.languageId !== 'lua') return vscode.window.showWarningMessage('Open a Lua file before inserting an IKEMEN Lua function or hook.');
-  if (!entry?.name) {
-    const picked = await vscode.window.showQuickPick(luaApiCatalog.map((candidate) => ({ label: candidate.signature || candidate.name, description: candidate.description || candidate.category || 'IKEMEN Lua API', entry: candidate })), {
-      title: 'Insert IKEMEN Lua API',
-      placeHolder: 'Choose the exact function or hook to insert.'
-    });
-    if (!picked) return false;
-    entry = picked.entry;
-  }
-  const value = luaAuthoringInsert(entry);
-  if (!value) return false;
-  await editor.insertSnippet(new vscode.SnippetString(value), editor.selection.active);
-  return true;
-}
-
 async function goToLuaFunction(entry) {
   if (!entry?.filename || !Number.isInteger(entry.line)) {
     const active = vscode.window.activeTextEditor?.document;
@@ -1159,19 +1129,6 @@ async function openControllerDocs(item) {
     controller = picked.controller;
   }
   await vscode.env.openExternal(vscode.Uri.parse(controller.url));
-  return true;
-}
-
-async function openLuaApiDocs(item) {
-  let entry = item?.entry || item;
-  if (!entry?.url) {
-    const choices = luaApiCatalog.filter((candidate) => candidate.url).map((candidate) => ({ label: candidate.signature || candidate.name, description: candidate.description || candidate.category || 'IKEMEN Lua API', entry: candidate }));
-    if (!choices.length) return vscode.window.showInformationMessage('No Lua API documentation links are available in the bundled catalog.');
-    const picked = await vscode.window.showQuickPick(choices, { title: 'Open IKEMEN Lua API Documentation', placeHolder: 'Choose the exact function or hook documentation to open.' });
-    if (!picked) return false;
-    entry = picked.entry;
-  }
-  await vscode.env.openExternal(vscode.Uri.parse(entry.url));
   return true;
 }
 
@@ -1709,11 +1666,11 @@ function activate(context) {
   // bound, so activation does not create panels or write project assets.
   require('./entity_switch_runtime').initializeEntitySwitchRuntime(vscode, context);
   companionSwitch.register(vscode, context);
-  textEditorToolbar.register(vscode, context, assignedLegacyText);
+  const nativeTextTools = textEditorToolbar.register(vscode, context, assignedLegacyText);
   airClsn2BatchService = createAirClsn2BatchService(vscode, context);
   require('./pending_changes_ui').register(vscode, context);
-  const modeExistingKeys=context.globalState.keys?.()||[];
-  require('./interface_mode').register(vscode,context);
+  require('./ikemaker_home').register(vscode, context);
+  const engineTarget = require('./project_engine_target').register(vscode, context);
   require('./workspace_setup').register(vscode,context);
   require('./asset_workspace').configure(vscode);
   require('./asset_workspace').register(context);
@@ -1767,10 +1724,19 @@ function activate(context) {
   codingCatalog.apply(persistedControllerCatalog, context.globalState.get('ikemenZss.triggerCatalog.v1'));
   const savedControllerCatalog = codingCatalog.controllers;
   const { RUNTIME_CAPABILITY_IDS: capabilityIds } = require('./runtime_capability_ids');
+  // Which engine builds the open work uses, asked again each time so a changed selection is followed.
+  const engineTargetSources=new Map();
+  const engineTargetsInUse=()=>{
+    try{runtimeStringCapability();}catch(_){/* No game is open. */}
+    const targets=[...engineTargetSources.values()].slice(-24).flatMap(([root,source])=>{try{return[engineRuntime.targetFor(root,source).target];}catch(_){return[];}});
+    for(const folder of vscode.workspace.workspaceFolders||[]){try{const loaded=require('./project_context_ui').readRegistry(folder.uri.fsPath);if(loaded.exists)for(const project of loaded.registry.projects)if(project.engineTarget)targets.push(project.engineTarget);}catch(_){/* An unreadable registry names no build. */}}
+    return targets;
+  };
   const runtimeStringCapability=(input={})=>{
     const source=input?.fsPath||input?.fileName||input?.files?.[0]||input?.connectedFiles?.[0]||vscode.window.activeTextEditor?.document?.fileName||'';
     const root=input?.root||require('./character_context').gameRoot(source)||vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath||path.dirname(source||'.');
     const binding=engineRuntime.targetFor(root,source),catalog=readEngineCatalog(context);
+    engineTargetSources.set(`${root}\0${binding.project?.id||''}`,[root,source]);
     const capabilities=engineCapabilityPolicy.decisions(catalog,binding.target,capabilityIds);
     const enabledCapabilities=capabilityIds.filter(id=>capabilities[id].enabled);
     return {nightlyStringsEnabled:capabilities['zss.runtime-strings'].enabled,target:binding.target,status:capabilities['zss.runtime-strings'].status,enabledCapabilities,capabilities};
@@ -1787,16 +1753,28 @@ function activate(context) {
   const zssIndex = new WorkspaceZssIndex(vscode);
   const functionCatalogModel = require('./zss_function_catalog');
   const {FunctionCatalogQueryCache}=require('./function_catalog_query_cache'),functionCatalogCache=new FunctionCatalogQueryCache(document=>functionCatalogModel.buildZssFunctionCatalog(vscode,document.uri),catalog=>functionCatalogModel.catalogStillCurrent(vscode,catalog));
-  const functionCatalog = document => functionCatalogCache.get(document);
+  // A Viewer draft is catalogued uncached from a view where its text stands in for the file.
+  const viewerView = document => require('./viewer_language_service').overlayVscode(vscode, document);
+  const functionCatalog = document => document.viewerDraft ? functionCatalogModel.buildZssFunctionCatalog(viewerView(document),document.uri) : functionCatalogCache.get(document);
   const invalidateFunctionCatalog=()=>{functionCatalogCache.invalidate();functionCatalogModel.invalidateFunctionOwnerCache();};
   context.subscriptions.push(require('./engine_capability_events').onDidChangeEngineCapabilities(invalidateFunctionCatalog));
   const stateCatalogModel = require('./state_transfer_catalog');
   const stateCatalog = async document => {
-    const service = require('./map_registry_service').current(), catalog = await stateCatalogModel.buildStateTransferCatalog(vscode, document.uri, service, { capabilities: runtimeStringCapability(document.uri) });
-    return catalog.complete && await stateCatalogModel.stateCatalogStillCurrent(vscode, catalog, service) ? catalog : { ...catalog, complete: false };
+    const api = document.viewerDraft ? viewerView(document) : vscode;
+    const service = require('./map_registry_service').current(), catalog = await stateCatalogModel.buildStateTransferCatalog(api, document.uri, service, { capabilities: runtimeStringCapability(document.uri) });
+    return catalog.complete && await stateCatalogModel.stateCatalogStillCurrent(api, catalog, service) ? catalog : { ...catalog, complete: false };
   };
   require('./statedef_authoring_workspace').register(vscode, context, { getCatalog: () => controllers.catalog, getCapabilities: runtimeStringCapability, getStateCatalog: stateCatalog });
   const assetCatalog = document => require('./zss_asset_catalog').buildZssAssetCatalog(vscode, document.uri);
+  require('./viewer_language_service').publishDiagnosticsAnalyzer(document => analyzeDocument(document, { publish: false }));
+  require('./viewer_language_service').publishDraftDiagnostics(require('./viewer_draft_diagnostics').createDraftDiagnostics({
+    vscode, getFunctionCatalog: functionCatalog, getStateCatalog: stateCatalog, getCapabilities: runtimeStringCapability,
+    getAssetCatalog: document => require('./zss_asset_catalog').buildZssAssetCatalog(viewerView(document), document.uri),
+    getFunctionOptions: document => ({ ownedPrefixes: analyzerOptions(document.uri).functionPrefixes, capabilities: runtimeStringCapability(document.uri) }),
+    validateFunctionCatalog: (catalog, document) => functionCatalogModel.catalogStillCurrent(viewerView(document), catalog),
+    validateStateCatalog: (catalog, document) => stateCatalogModel.stateCatalogStillCurrent(viewerView(document), catalog, require('./map_registry_service').current())
+  }));
+  require('./motif_presentation_catalog').register(vscode, context, runtimeStringCapability);
   registerLanguageProviders(vscode, context, () => controllers.catalog, document => analyzerOptions(document.uri).commandCatalog, functionCatalog, assetCatalog, stateCatalog, runtimeStringCapability, async document => {const model=require('./lua_function_catalog'),catalog=await model.buildLuaFunctionCatalog(vscode,document);return model.luaCatalogStillCurrent(vscode,catalog,document)?catalog:{complete:false,definitions:[],limitations:['Lua source or a required module changed before assistance publication.']};});
   registerZssAssetDiagnostics(vscode, context, assetCatalog);
   registerLuaSupport(context,runtimeStringCapability);
@@ -1867,7 +1845,7 @@ function activate(context) {
     codingCatalog.apply(catalog, triggers);
     controllers.setCatalog(codingCatalog.controllers);
     for (const document of vscode.workspace.textDocuments || []) analyzeDocument(document);
-  });
+  }, { getTargets: engineTargetsInUse, getTarget: filename => runtimeStringCapability({ fsPath: filename }).target });
   registerSffCommands(context);
   registerSffViewer(context);
   context.subscriptions.push(vscode.commands.registerCommand('ikemen.quickTransfer',async()=>{
@@ -1891,8 +1869,8 @@ function activate(context) {
   registerCharacterDependencyWorkspace(context);
   registerCharacterHealthWorkspace(context);
   registerCnsConverter(context);
-  registerProjectContext(context);
-  registerProjectManagerWorkspace(context);
+  registerProjectContext(context, engineTarget);
+  registerProjectManagerWorkspace(context, engineTarget);
   registerProjectBible(vscode, context);
   registerEngineMigration(context);
   registerWorkspacePresets(context);
@@ -1912,6 +1890,7 @@ function activate(context) {
   registerMoveConstantsWorkspace(context, { getCapabilities: runtimeStringCapability });
   registerCharacterScaleReview(vscode, context);
   registerMoveLab(context);
+  registerViewerCodeWorkspace(vscode, context, { provider: controllers, prepareViewerHeader: nativeTextTools.prepareViewerHeader });
   registerHitDefWorkspace(context);
   registerThrowCreator(context);
   registerSpatialComposer(context);
@@ -1925,6 +1904,9 @@ function activate(context) {
   require('./sff_sheet_drafts').configure(context.globalStorageUri?.fsPath);
   require('./sff_creator_workspace').register(context);
   require('./sff_add_sprites_workspace').register(context);
+  const quickAddDevPanel = require('./sff_dev_tools_gate').panel();
+  if (quickAddDevPanel) setTimeout(() => Promise.resolve(vscode.commands.executeCommand('sff.openAddSprites', vscode.Uri.file(quickAddDevPanel.basePath('clear')))).catch(error => console.error('Quick Add dev panel did not open: ' + error.message)), 1500);
+  require('./gif_video_conversion_workspace').register(context);
   context.subscriptions.push(vscode.commands.registerCommand('ikemen.fontLab.open', options => require('./font_lab').createFontLabPanel(vscode, context.extensionUri, options?.fsPath ? {} : options || {})));
   require('./shader_workshop_host').registerShaderWorkshop(context);
   registerProductionWorkflow(context);
@@ -1935,14 +1917,13 @@ function activate(context) {
   require('./viewer_native_shortcuts').register(context, vscode);
   require('./viewer_sources').registerSources(context);
   require('./viewer_comparison').registerComparison(context);
-  registerOfflineDocs(vscode, context, updates.refreshCodingCatalogs);
+  const offlineDocs = registerOfflineDocs(vscode, context, updates.refreshCodingCatalogs);
   registerHelpWorkspace(context);
   registerExperience(context);
   registerAuthoringBridge(context);
   require('./def_workspace').registerDefWorkspace(context);
   require('./ikemen_hub').registerIkemenHub(context, { getCapabilities: runtimeStringCapability });
-  registerExtensionUpdater(vscode, context);
-  registerUpdateCenter(vscode, context);
+  registerUpdateCenter(vscode, context, { coding: updates, docs: offlineDocs, app: registerExtensionUpdater(vscode, context) });
   let analysisTimer;
   let commandReferenceTimer;
   let frameSyncTimer;
@@ -1984,9 +1965,10 @@ function activate(context) {
     vscode.commands.registerCommand('zssControllers.clearFilter', () => controllers.setFilter('')),
     vscode.commands.registerCommand('zssControllers.insert', (controller, dialect) => insertController(controller, controllers.catalog, runtimeStringCapability, dialect)),
     vscode.commands.registerCommand('zssControllers.openDocs', openControllerDocs),
-    vscode.commands.registerCommand('ikemen.lua.insertApi', insertLuaApi),
+    controllers.luaInsert.watch(),
+    vscode.commands.registerCommand('ikemen.lua.insertApi', (entry, ticket) => controllers.luaInsert.insert(entry, ticket)),
     vscode.commands.registerCommand('ikemen.lua.goToFunction', goToLuaFunction),
-    vscode.commands.registerCommand('ikemen.lua.openApiDocs', openLuaApiDocs),
+    vscode.commands.registerCommand('ikemen.lua.openApiDocs', (item, ticket) => controllers.luaInsert.openDocs(item, ticket)),
     vscode.commands.registerCommand('zssControllers.reviewChange', (controller, dialect) => controllers.reviewController(controller, dialect)),
     vscode.commands.registerCommand('zssControllers.reviewChangeByName', (name) => controllers.reviewController(controllers.catalog.find((item) => String(item.name).toLowerCase() === String(name).toLowerCase()))),
     vscode.commands.registerCommand('zssControllers.clearChangeGroup', (group) => controllers.clearReviewGroup(group)),
@@ -2080,7 +2062,7 @@ function activate(context) {
   for (const document of vscode.workspace.textDocuments) analyzeDocument(document);
   scheduleFrameSync(vscode.window.activeTextEditor?.document);
   updates.schedule();
-  void require('./interface_mode').onboard(modeExistingKeys).catch(error=>vscode.window.showErrorMessage('IKEMaker mode setup: '+error.message));
+  void require('./ikemaker_home').startup(engineTarget.onboard());
 }
 
 function deactivate() {}

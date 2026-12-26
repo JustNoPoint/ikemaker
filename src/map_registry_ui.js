@@ -344,30 +344,51 @@ async function openVisibleBrowser(vscode, context, service, requested, options =
   return (options.openBrowser || openBrowser)(vscode, context, resolution.seed, target);
 }
 
+// The registry's completion and hover, over whichever service view they are given.
+function languageProviders(vscode, context, service) {
+  return { completion: { provideCompletionItems: async (document, position) => { const language = textGrammar(document, context); if (!language || language === 'ikemen-def') return; const before = document.lineAt(position.line).text.slice(0, position.character); if (!mapNamePosition(before, language)) return; const registry = await service.scan(document.uri), assigned = filterEntries(registry.entries, registry.defaultScope || 'assigned'); return assigned.map((entry, index) => { const item = new vscode.CompletionItem(entry.name, vscode.CompletionItemKind.Variable); item.detail = `Assigned project map · ${entry.displayWrites} writes / ${entry.displayReads} reads${entry.valueKinds?.length?` · default-slot observations ${entry.valueKinds.join('/')}`:''}`; item.documentation = new vscode.MarkdownString(entry.notes[0]?.text || 'No clearly associated source contract note was observed.'); item.sortText = String(index).padStart(6, '0'); return item; }); } }, hover: {
+    provideHover: async (document, position) => {
+      if (!textGrammar(document, context)) return undefined;
+      const word = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_.]*/);
+      if (!word) return undefined;
+      const entry = await service.entry(document.getText(word), document.uri, 'assigned');
+      if (!entry) return undefined;
+      const body = [
+        '**' + entry.name + '**', '',
+        entry.displayWrites + ' writer(s) observed · ' + entry.displayReads + ' reader(s) observed · ' + entry.occurrences.length + ' use(s)', '',
+        entry.notes[0]?.text || '_No clearly associated source contract note was observed._', '',
+        'Suggested family: ' + entry.family + ' (name-derived)',
+        'Source ownership: ' + entry.ownership + ' · Runtime receiver: ' + entry.runtimeReceiver
+      ].join('\n');
+      return new vscode.Hover(new vscode.MarkdownString(body), word);
+    }
+  } };
+}
+
+// The same providers for one Text Editor Viewer draft: scanned from the draft's exact owner DEF (never the nearest one)
+// with the draft text standing in for its file. No owner match means no map results.
+function draftProviders(vscode, context, service, document) {
+  const ownerDef = document.viewerDraft?.ownerDef;
+  if (!ownerDef) return null;
+  const seed = vscode.Uri.file(ownerDef), scope = service.scope(seed), same = filename => path.resolve(filename).toLowerCase();
+  if (!scope?.def || same(scope.def) !== same(ownerDef) || !(scope.dependencies || []).some(item => same(item) === same(document.fileName))) return null;
+  const overlaid = require('./viewer_language_service').overlayVscode(vscode, document);
+  // Own cache and documents, so unsaved draft text never enters the shared registry.
+  const bound = Object.create(service, { vscode: { value: overlaid }, cache: { value: new Map() } });
+  bound.scan = (_seed, scanOptions) => service.scan.call(bound, seed, scanOptions);
+  return languageProviders(vscode, context, bound);
+}
+
 function register(vscode, context, options = {}) {
   const service = initialize(vscode, context, options), selector = [{ language: 'zss', scheme: 'file' }, { language: 'ikemen-cns', scheme: 'file' }, { language: 'plaintext', scheme: 'file' }];
+  const native = languageProviders(vscode, context, service);
+  require('./viewer_language_service').publishMapProviders(document => draftProviders(vscode, context, service, document));
   context.subscriptions.push(
     vscode.commands.registerCommand('ikemen.maps.openBrowser', (uri) => openVisibleBrowser(vscode, context, service, uri)),
     vscode.commands.registerCommand('ikemen.maps.insert', async (uri) => { let target = editorTarget(vscode, context); if (!target && path.extname(vscode.window.activeTextEditor?.document?.fileName || '').toLowerCase() === '.txt') target = await configureTextGrammar(vscode, context); return pickInsert(vscode, context, { seed: uri, target }); }),
     vscode.commands.registerCommand('ikemen.maps.configureTextGrammar', () => configureTextGrammar(vscode, context, true)),
-    vscode.languages.registerCompletionItemProvider(selector, { provideCompletionItems: async (document, position) => { const language = textGrammar(document, context); if (!language || language === 'ikemen-def') return; const before = document.lineAt(position.line).text.slice(0, position.character); if (!mapNamePosition(before, language)) return; const registry = await service.scan(document.uri), assigned = filterEntries(registry.entries, registry.defaultScope || 'assigned'); return assigned.map((entry, index) => { const item = new vscode.CompletionItem(entry.name, vscode.CompletionItemKind.Variable); item.detail = `Assigned project map · ${entry.displayWrites} writes / ${entry.displayReads} reads${entry.valueKinds?.length?` · default-slot observations ${entry.valueKinds.join('/')}`:''}`; item.documentation = new vscode.MarkdownString(entry.notes[0]?.text || 'No clearly associated source contract note was observed.'); item.sortText = String(index).padStart(6, '0'); return item; }); } }, '(', '_', '.'),
-    vscode.languages.registerHoverProvider(selector, {
-      provideHover: async (document, position) => {
-        if (!textGrammar(document, context)) return undefined;
-        const word = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_.]*/);
-        if (!word) return undefined;
-        const entry = await service.entry(document.getText(word), document.uri, 'assigned');
-        if (!entry) return undefined;
-        const body = [
-          '**' + entry.name + '**', '',
-          entry.displayWrites + ' writer(s) observed · ' + entry.displayReads + ' reader(s) observed · ' + entry.occurrences.length + ' use(s)', '',
-          entry.notes[0]?.text || '_No clearly associated source contract note was observed._', '',
-          'Suggested family: ' + entry.family + ' (name-derived)',
-          'Source ownership: ' + entry.ownership + ' · Runtime receiver: ' + entry.runtimeReceiver
-        ].join('\n');
-        return new vscode.Hover(new vscode.MarkdownString(body), word);
-      }
-    }),
+    vscode.languages.registerCompletionItemProvider(selector, native.completion, '(', '_', '.'),
+    vscode.languages.registerHoverProvider(selector, native.hover),
     vscode.workspace.onDidChangeTextDocument((event) => { if (/\.def$/i.test(event.document.fileName) || textGrammar(event.document, context)) service.invalidate(event.document.uri); }),
     vscode.workspace.onDidCreateFiles((event) => event.files.some((uri) => /\.(?:zss|cns|cmd|st|inp|jnp|def)$/i.test(uri.fsPath) || textGrammar({ fileName: uri.fsPath, uri, languageId: '' }, context)) && service.invalidate()),
     vscode.workspace.onDidDeleteFiles((event) => event.files.some((uri) => /\.(?:zss|cns|cmd|st|inp|jnp|def)$/i.test(uri.fsPath) || textGrammar({ fileName: uri.fsPath, uri, languageId: '' }, context)) && service.invalidate())

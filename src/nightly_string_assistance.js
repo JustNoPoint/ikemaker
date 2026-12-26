@@ -25,7 +25,7 @@ function dynamicMapKeySites(text) {
         :quoted?`quoted key literal · ${Math.max(0,key.length-2)} source character(s)`
         :/^call\b/i.test(key)?'function-call key expression'
         :/^ifelse\b/i.test(key)?'conditional key expression':'runtime key expression';
-      return {line,start,callStart:site.callStart,length:key.length,access,summary,quoted,literal:site.literalName!==null};
+      return {line,start,callStart:site.callStart,mapSlot:site.slot,indexSource:site.indexSource,length:key.length,access,summary,quoted,literal:site.literalName!==null};
     }));
 }
 
@@ -64,13 +64,99 @@ function dynamicStateTypeIssues(text, capabilities) {
   return findings;
 }
 
+function releasedArithmeticIssues(source, line, finding) {
+  const issues = [];
+  if (typeof source !== 'string' || typeof finding !== 'function') return issues;
+
+  // Mask quoted-string interiors with spaces (quotes and offsets preserved).
+  // Handles escaped quotes and unterminated strings; linear, no nested quantifiers.
+  const masked = source.replace(/"(?:\\.|[^"\\])*"?/g, (s) => {
+    const closed = s.length > 1 && s.endsWith('"');
+    return '"' + ' '.repeat(s.length - (closed ? 2 : 1)) + (closed ? '"' : '');
+  });
+
+  const word = (c) => /[A-Za-z0-9_]/.test(c);
+  const wsBack = (i) => { while (i >= 0 && /\s/.test(masked[i])) i--; return i; };
+  const wsFwd = (i) => { while (i < masked.length && /\s/.test(masked[i])) i++; return i; };
+
+  // Provable type of the operand immediately left of operator at p, else null.
+  function leftType(p) {
+    const j = wsBack(p - 1);
+    if (j < 0) return null;
+    const c = masked[j];
+    if (c === '"') return 'string';
+    if (c === ')') { // possibly a String(...) call
+      let depth = 0, k = j;
+      for (; k >= 0; k--) {
+        if (masked[k] === ')') depth++;
+        else if (masked[k] === '(' && --depth === 0) break;
+      }
+      if (k < 0) return null;
+      let e = wsBack(k - 1), s = e;
+      while (s >= 0 && word(masked[s])) s--;
+      return /^string$/i.test(masked.slice(s + 1, e + 1)) ? 'string' : null;
+    }
+    let b = j;
+    while (b >= 0 && /[\w.]/.test(masked[b])) b--;
+    if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(masked.slice(b + 1,j + 1))) return 'number';
+    return null;
+  }
+
+  // Provable type of the operand immediately right of operator at p, else null.
+  function rightType(p) {
+    const j = wsFwd(p + 1);
+    if (j >= masked.length) return null;
+    if (masked[j] === '"') return 'string';
+    const rest = masked.slice(j);
+    if (/^string\s*\(/i.test(rest)) return 'string';
+    const m = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)/.exec(rest);
+    if (m) {
+      const a = j + m[0].length;
+      if (a >= masked.length || !/[\w.]/.test(masked[a])) return 'number';
+    }
+    return null;
+  }
+
+  // Nightly #4281: string + numeric literal (either order, incl. String(...)) is Undefined.
+  let m;
+  const plus = /\+/g;
+  while ((m = plus.exec(masked)) !== null) {
+    const p = m.index;
+    if (masked[p + 1] === '=') continue; // compound assignment, not addition
+    const l = leftType(p), r = rightType(p);
+    if ((l === 'string' && r === 'number') || (l === 'number' && r === 'string')) {
+      issues.push(finding(line, p, 1, 'warning', 'mixed-string-add',
+        'Adding a number to a string literal or String(...) yields Undefined in either order (nightly #4281).',
+        'Only string + string concatenates; convert the number first, e.g. "a" + String(5).'));
+    }
+  }
+
+  // Legacy: string literal adjacent to a non-plus arithmetic/comparison operator.
+  const other = /[-*\/%<>]/g;
+  while ((m = other.exec(masked)) !== null) {
+    const p = m.index;
+    const l = wsBack(p - 1), r = wsFwd(p + 1);
+    if ((l >= 0 && masked[l] === '"') || (r < masked.length && masked[r] === '"')) {
+      issues.push(finding(line, p, 1, 'warning', 'string-numeric-coercion',
+        'This numeric operator expects a number, not a quoted string.',
+        'For numeric text, use Int() or Float() before performing arithmetic.'));
+    }
+  }
+
+  return issues;
+}
+
 function runtimeStringSemanticsIssues(text, capabilities) {
   if (!capabilities || !enabledCapabilityIds(capabilities).has('zss.runtime-strings')) return [];
   const lines = String(text || '').split(/\r?\n/), findings = [], quoted = '"(?:\\\\.|[^"\\\\])*"';
   for (let line = 0; line < lines.length; line += 1) {
     const source = withoutComment(lines[line]); let match;
-    const arithmetic = new RegExp(`(${quoted})\\s*(\\+|-|\\*|/|%|\\*\\*|<=?|>=?)|(?:\\+|-|\\*|/|%|\\*\\*|<=?|>=?)\\s*(${quoted})`, 'g');
-    while ((match = arithmetic.exec(source))) findings.push(finding(line, match.index, match[0].length, 'warning', 'string-numeric-coercion', 'A runtime string used by arithmetic or ordering is converted to numeric zero; IKEMEN does not concatenate strings or perform lexical ordering.', 'Use an explicit numeric expression, or compare strings with = or !=. IKEMaker will not guess a conversion.'));
+    if (require('./released_string_catalog').eligible(capabilities)) {
+      findings.push(...releasedArithmeticIssues(source, line, finding));
+    } else {
+      const arithmetic = new RegExp(`(${quoted})\\s*(\\+|-|\\*|/|%|\\*\\*|<=?|>=?)|(?:\\+|-|\\*|/|%|\\*\\*|<=?|>=?)\\s*(${quoted})`, 'g');
+      while ((match = arithmetic.exec(source))) findings.push(finding(line, match.index, match[0].length, 'warning', 'string-numeric-coercion', 'A runtime string used by arithmetic or ordering is converted to numeric zero; IKEMEN does not concatenate strings or perform lexical ordering.', 'Use an explicit numeric expression, or compare strings with = or !=. IKEMaker will not guess a conversion.'));
+    }
     const condition = new RegExp(`\\b(if|while)\\s+(${quoted})\\s*(?=\\{|$)`, 'g');
     while ((match = condition.exec(source))) findings.push(finding(line, match.index + match[0].indexOf(match[2]), match[2].length, 'warning', 'string-boolean-coercion', 'A runtime string used directly as a condition becomes false because strings coerce to numeric zero.', 'Use an explicit string comparison. String equality is case-insensitive on this engine target.'));
     const comparison = new RegExp(`(${quoted})\\s*(!=|==|=)\\s*(${quoted}|[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))`, 'g');
