@@ -3,6 +3,23 @@
   "productId": "ikemaker",
   "releases": [
     {
+      "version": "1.0.88",
+      "channel": "beta",
+      "publishedAt": "2026-12-26T20:32:08Z",
+      "compatibleEditor": {
+        "min": "1.85.0",
+        "max": ""
+      },
+      "notes": [
+        "Open and create characters directly in the Text Editor Viewer. Open character DEFs from Home, choose code files in Code Structure, and create text files with custom extensions."
+      ],
+      "package": {
+        "url": "https://github.com/JustNoPoint/ikemaker/releases/download/v1.0.88/ikemen-zss-tools-1.0.88.vsix",
+        "sha256": "4a03632cadfb7f0a046843a2ecd61a4b175089bb5df5c007d2bc5f770891952f",
+        "bytes": 30607261
+      }
+    },
+    {
       "version": "1.0.86",
       "channel": "beta",
       "publishedAt": "2026-12-26T19:25:18Z",
