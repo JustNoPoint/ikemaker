@@ -1,0 +1,21 @@
+{
+  "run": "load",
+  "key": "mugen",
+  "pid": 28992,
+  "start": "2026-12-10T07:39:23.4380163-06:00",
+  "exe": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\mugen.exe",
+  "exeSha256": "887d00a04e94cd8df394304822b2a36f956516aa60c113576fd8ba9d3f9a06c4",
+  "workdir": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen",
+  "args": [
+    "kfm",
+    "kfm",
+    "-s",
+    "quickadd-signed-boundaries-r2",
+    "-rounds",
+    "1"
+  ],
+  "fixture": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\stages\\quickadd-signed-boundaries-r2.sff",
+  "sha256": "0f72241a1983a60b9cc1aecfa4160ea40cf49b6dde9a562141db5a04747bb5a9",
+  "stage": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\stages\\quickadd-signed-boundaries-r2.def",
+  "stageSha256": "f4d34315eb971180619e0d385ad934516c212d61fd6445ef26f15970c954996a"
+}

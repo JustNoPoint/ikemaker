@@ -1,0 +1,4741 @@
+{
+  "name": "ikemen-zss-tools",
+  "displayName": "IKEMaker",
+  "description": "A cohesive visual creation, project, team, testing, and release workspace for IKEMEN GO.",
+  "version": "1.0.88",
+  "publisher": "justnopoint",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": true,
+      "description": "Browser and virtual workspaces receive portable text-language tools, documentation, capability reporting, and honest SFF/SND placeholders. Archive parsing and native executables remain disabled until separately implemented and verified."
+    },
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Text navigation and inspection remain available; native builders, launchers, and external applications require a trusted local workspace."
+    }
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "ikemen",
+    "mugen",
+    "zss",
+    "fighter"
+  ],
+  "activationEvents": [
+    "onWebviewPanel:ikemenSffViewer",
+    "onWebviewPanel:ikemenSndViewer",
+    "onWebviewPanel:ikemenAirWorkspace",
+    "onWebviewPanel:ikemenAirDockingExperimental",
+    "onWebviewPanel:ikemenSffBrowser",
+    "onWebviewPanel:ikemenPaletteCompanion",
+    "onWebviewPanel:ikemenComparison",
+    "onWebviewPanel:ikemenMoveConstants",
+    "onWebviewPanel:ikemenAuthoringWorkspace",
+    "onWebviewPanel:ikemenTextCompanion",
+    "onStartupFinished",
+    "onCustomEditor:ikemen.sffWorkspace",
+    "onCustomEditor:ikemen.sndWorkspace",
+    "onLanguage:zss",
+    "onLanguage:ikemen-air",
+    "onLanguage:ikemen-cns",
+    "onLanguage:ikemen-def",
+    "onLanguage:lua",
+    "onView:zssNavigator",
+    "onView:ikemen.characterWorkbenches",
+    "onView:zssStateControllers",
+    "onView:zssRegistry",
+    "onCommand:air.batchApplyClsn2",
+    "onCommand:air.generateGuardProximityHelper",
+    "onCommand:air.assignClsn2HitReactionRegion",
+    "onCommand:air.openAnimationPreview",
+    "onCommand:air.openDockingWorkspaceExperimental",
+    "onCommand:air.toggleBrowser",
+    "onCommand:air.browseLists",
+    "onCommand:ikemen.textViewers.open",
+    "onCommand:ikemen.textToolbar.openPrimary",
+    "onCommand:ikemen.authoringWorkspace.open",
+    "onCommand:ikemen.authoringBrowser.open",
+    "onCommand:ikemen.authoring.explainCurrentBlock",
+    "onCommand:ikemen.authoring.saveScenario",
+    "onCommand:ikemen.authoring.recordScenarioResult",
+    "onCommand:ikemen.authoring.launchScenario",
+    "onCommand:ikemen.authoring.setConditionValues",
+    "onCommand:cns.scaleSelectedSizebox",
+    "onCommand:ikemen.scaleReview.run",
+    "onCommand:ikemen.scaleReview.toggleMonitoring",
+    "onCommand:ikemen.scaleReview.configureConventions",
+    "onCommand:ikemen.scaleReview.exportConventions",
+    "onCommand:ikemen.scaleReview.importConventions",
+    "onCommand:sff.generateBuildFiles",
+    "onCommand:sff.applyProjectIndexing",
+    "onCommand:sff.openProjectBuildProfile",
+    "onCommand:sff.createProjectBuildProfile",
+    "onCommand:sff.openGroupLog",
+    "onCommand:air.openActionLog",
+    "onCommand:sff.openSprMakerText",
+    "onCommand:snd.openMakerText",
+    "onCommand:snd.openBatchIntake",
+    "onCommand:sff.openViewer",
+    "onCommand:sff.saveProject",
+    "onCommand:sff.saveCopy",
+    "onCommand:sff.openBrowser",
+    "onCommand:sff.toggleBrowser",
+    "onCommand:sff.browseLists",
+    "onCommand:snd.browseLists",
+    "onCommand:ikemen.palette.toggleBrowser",
+    "onCommand:ikemen.palette.openCompanion",
+    "onCommand:ikemen.palette.reviewUnusedPalettes",
+    "onCommand:ikemen.visualBrowser.open",
+    "onCommand:ikemen.palette.focusWorkshopTool",
+    "onCommand:sff.openAssembly",
+    "onCommand:sff.openAddSprites",
+    "onCommand:ikemen.video.openConversion",
+    "onCommand:sff.openCreator",
+    "onCommand:ikemen.artistIntake.open",
+    "onCommand:sff.createNew",
+    "onCommand:air.createNew",
+    "onCommand:snd.createNew",
+    "onCommand:snd.openViewer",
+    "onCommand:snd.splitVoiceWav",
+    "onCommand:snd.selectPreviousVisible",
+    "onCommand:snd.selectNextVisible",
+    "onCommand:sff.buildApprovedManifest",
+    "onCommand:sff.compareSprMake2WithBuiltIn",
+    "onCommand:sff.cropArchive",
+    "onCommand:sff.suggestAxes",
+    "onCommand:sff.importLayerFolder",
+    "onCommand:sff.reviewLayerParts",
+    "onCommand:sff.reviewRedundantLayers",
+    "onCommand:sff.reviewDismissedLayerWarnings",
+    "onCommand:sff.showNamingStandard",
+    "onCommand:sff.showArtistHandoffGuide",
+    "onCommand:sff.openAliasRegistry",
+    "onView:ikemen.tools",
+    "onView:ikemen.dockingPrototype.knowledge",
+    "onView:ikemen.dockingPrototype.controllers",
+    "onView:ikemen.dockingPrototype.source",
+    "onView:ikemen.dockingPrototype.qa",
+    "onWebviewPanel:ikemenDockingPrototypeEditor",
+    "onCommand:ikemen.openTools",
+    "onCommand:ikemen.showVersion",
+    "onCommand:ikemen.windowsFileAssociations.configure",
+    "onCommand:ikemen.chooseOpeningSidebar",
+    "onCommand:inp.createNew",
+    "onCommand:ikemen.openLauncherSettings",
+    "onCommand:ikemen.openExtensionSettings",
+    "onCommand:ikemen.extensionUpdates.check",
+    "onCommand:ikemen.extensionUpdates.settings",
+    "onCommand:ikemen.extensionUpdates.restoreBackup",
+    "onCommand:ikemen.updates.checkAll",
+    "onCommand:ikemen.updates.configureFrequency",
+    "onCommand:ikemen.showPlatformCapabilities",
+    "onCommand:ikemen.showBundledToolchain",
+    "onCommand:ikemen.luaSupport.status",
+    "onCommand:ikemen.luaSupport.installDefinitions",
+    "onCommand:ikemen.lua.insertApi",
+    "onCommand:ikemen.lua.goToFunction",
+    "onCommand:ikemen.lua.openApiDocs",
+    "onCommand:ikemen.openMobileFeatureMatrix",
+    "onCommand:ikemen.openStageScreenpackSpec",
+    "onCommand:ikemen.authoringBridge.install",
+    "onCommand:ikemen.animationStandards.open",
+    "onCommand:ikemen.authoringBridge.openGuide",
+    "onCommand:ikemen.codeStructure.openWorkspace",
+    "onCommand:ikemen.viewerCode.open",
+    "onCommand:ikemen.viewerCode.new",
+    "onCustomEditor:ikemen.viewerCode.editor",
+    "onCommand:ikemen.codeStructure.focusCurrent",
+    "onCommand:ikemen.authoring.openCurrentSymbol",
+    "onCommand:ikemen.functions.browseInsert",
+    "onCommand:ikemen.statedef.create",
+    "onCommand:ikemen.triggers.browseInsert",
+    "onCommand:ikemen.triggers.editArguments",
+    "onCommand:zss.contextualRecommendations",
+    "onCommand:ikemen.selectDef.openWorkspace",
+    "onCommand:ikemen.selectDef.openLayoutBuilder",
+    "onCommand:ikemen.menuModes.openPlayer",
+    "onCommand:ikemen.menuModes.openCreator",
+    "onCommand:ikemen.switchToIkeMiner",
+    "onCommand:ikemen.switchSuite",
+    "onCommand:ikemen.openIKeMeter",
+    "onCommand:ikemen.importIKeMeterTelemetry",
+    "onCommand:ikemen.importIKeMeterWatchLog",
+    "onCommand:ikemen.importIKeMeterFindings",
+    "onCommand:ikemen.reopenIKeMeterFindings",
+    "onCommand:ikemen.configureIKeMeter",
+    "onCommand:ikemen.closeIKeMeter",
+    "onCommand:ikemen.storyDialogue.openPlayer",
+    "onCommand:ikemen.storyDialogue.openCreator",
+    "onCommand:ikemen.storyboard.create",
+    "onCommand:ikemen.storyboard.createOpening",
+    "onCommand:ikemen.storyboard.createEnding",
+    "onCommand:ikemen.storyboard.open",
+    "onCommand:ikemen.paletteOrganizer.open",
+    "onCommand:ikemen.moveConstants.open",
+    "onCommand:ikemen.moveLab.open",
+    "onCommand:ikemen.moveLab.commandTriggerRecipes",
+    "onCommand:ikemen.hitDef.openEditor",
+    "onCommand:ikemen.throwCreator.open",
+    "onCommand:ikemen.throwCreator.openGuide",
+    "onCommand:ikemen.explodComposer.open",
+    "onCommand:ikemen.positionCamera.open",
+    "onCommand:ikemen.trajectory.openAssist",
+    "onCommand:ikemen.helperLab.open",
+    "onCommand:ikemen.paletteImport.open",
+    "onCommand:ikemen.palette.openWorkspace",
+    "onCommand:ikemen.palette.createTemplate",
+    "onCommand:ikemen.palette.createScratch",
+    "onCommand:ikemen.palette.resumeScratch",
+    "onCommand:ikemen.palettePlayer.open",
+    "onCommand:ikemen.palettePlayer.organize",
+    "onCommand:ikemen.palettePlayer.finishStaged",
+    "onCommand:ikemen.fontLab.open",
+    "onCommand:ikemen.shader.openWorkshop",
+    "onCommand:ikemen.productionWorkflow.open",
+    "onCommand:ikemen.productionWorkflow.editProfile",
+    "onCommand:ikemen.productionWorkflow.openGuide",
+    "onCommand:ikemen.testSessions.open",
+    "onCommand:ikemen.release.captureDefaults",
+    "onCommand:ikemen.release.openProfile",
+    "onCommand:ikemen.release.audit",
+    "onCommand:ikemen.release.complete",
+    "onCommand:ikemen.docs.openOffline",
+    "onCommand:ikemen.docs.updateOffline",
+    "onCommand:ikemen.help.open",
+    "onCommand:ikemen.help.credits",
+    "onCommand:ikemen.experience.configure",
+    "onCommand:ikemen.character.createNew",
+    "onCommand:ikemen.character.firstPlayableAttack",
+    "onCommand:ikemen.character.open",
+    "onCommand:ikemen.character.close",
+    "onCommand:ikemen.stage.close",
+    "onCommand:ikemen.context.closeCurrent",
+    "onCommand:ikemen.characterDependencies.open",
+    "onCommand:ikemen.characterHealth.open",
+    "onCommand:ikemen.cnsConverter.open",
+    "onCommand:ikemen.cnsConverter.character",
+    "onCommand:ikemen.navigation.openDefinition",
+    "onCommand:ikemen.context.show",
+    "onCommand:ikemen.context.openRegistry",
+    "onCommand:ikemen.context.migrateRegistry",
+    "onCommand:ikemen.context.indexMetadata",
+    "onCommand:ikemen.projectProfile.create",
+    "onCommand:ikemen.projectManager.open",
+    "onCommand:ikemen.projectBible.open",
+    "onWebviewPanel:ikemenProjectBible",
+    "onCommand:ikemen.engineRegistry.open",
+    "onCommand:ikemen.engineMigration.review",
+    "onCommand:ikemen.engineMigration.installRetained",
+    "onCommand:ikemen.workspacePreset.save",
+    "onCommand:ikemen.workspacePreset.restore",
+    "onCommand:ikemen.workspacePreset.delete",
+    "onCommand:ikemen.impact.preview",
+    "onCommand:ikemen.ownership.auditDef",
+    "onCommand:ikemen.mutations.openHistory",
+    "onCommand:ikemen.stage.openWorkspace",
+    "onCommand:ikemen.stage.openCode",
+    "onCommand:ikemen.stage.launchRig",
+    "onCommand:ikemen.stage.createNew",
+    "onCommand:ikemen.stage.createFromPngLayers",
+    "onCommand:ikemen.def.openVisualWorkspace",
+    "onCommand:ikemen.stage.createInteraction",
+    "onCommand:ikemen.ui.openWorkspace",
+    "onCommand:ikemen.ui.openLuaModule",
+    "onCommand:ikemen.ui.createNew",
+    "onCommand:ikemen.ui.generateCharacterBridge",
+    "onCommand:ikemen.ui.createPreviewProfile",
+    "onCommand:ikemen.launchTrainingCurrent",
+    "onCommand:ikemen.launchTrainingConfigured",
+    "onCommand:ikemen.quickLaunch.openSetup",
+    "onCommand:ikemen.launchGame",
+    "onCommand:ikemen.launchMirrorCurrent",
+    "onCommand:ikemen.restartRunning",
+    "workspaceContains:**/*.air",
+    "onCommand:zss.audit.workspace",
+    "onCommand:zss.updates.checkNow",
+    "onCommand:zss.updates.checkDefNow",
+    "onCommand:zss.updates.showLastReport",
+    "onCommand:ikemen.stage.openStart",
+    "onCommand:ikemen.ui.openStart",
+    "onCommand:ikemen.storyboard.openStart"
+  ],
+  "main": "./src/extension.js",
+  "browser": "./src/web_extension.js",
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "ikemen.sffWorkspace",
+        "displayName": "IKEMEN SFF Workspace",
+        "selector": [
+          {
+            "filenamePattern": "*.sff"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "ikemen.sndWorkspace",
+        "displayName": "IKEMEN SND Workspace",
+        "selector": [
+          {
+            "filenamePattern": "*.snd"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "ikemen.viewerCode.editor",
+        "displayName": "IKEMEN Text Editor Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.zss"
+          },
+          {
+            "filenamePattern": "*.cns"
+          },
+          {
+            "filenamePattern": "*"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "languages": [
+      {
+        "id": "zss",
+        "aliases": [
+          "IKEMEN ZSS",
+          "ZSS"
+        ],
+        "extensions": [
+          ".zss"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "ikemen-air",
+        "aliases": [
+          "IKEMEN AIR",
+          "AIR"
+        ],
+        "extensions": [
+          ".air"
+        ],
+        "configuration": "./air-language-configuration.json"
+      },
+      {
+        "id": "ikemen-cns",
+        "aliases": [
+          "IKEMEN Constants",
+          "MUGEN Constants",
+          "CNS"
+        ],
+        "extensions": [
+          ".cns",
+          ".mfg"
+        ],
+        "configuration": "./cns-language-configuration.json"
+      },
+      {
+        "id": "ikemen-def",
+        "aliases": [
+          "IKEMEN DEF",
+          "MUGEN DEF",
+          "DEF"
+        ],
+        "extensions": [
+          ".def"
+        ],
+        "configuration": "./def-language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zss",
+        "scopeName": "source.zss",
+        "path": "./syntaxes/zss.tmLanguage.json"
+      },
+      {
+        "language": "ikemen-air",
+        "scopeName": "source.ikemen-air",
+        "path": "./syntaxes/air.tmLanguage.json"
+      },
+      {
+        "language": "ikemen-cns",
+        "scopeName": "source.ikemen-cns",
+        "path": "./syntaxes/cns.tmLanguage.json"
+      },
+      {
+        "language": "ikemen-def",
+        "scopeName": "source.ikemen-def",
+        "path": "./syntaxes/def.tmLanguage.json"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "scopes": {
+          "ikemenCharacterReference": [
+            "string.unquoted.path.character.ikemen-def"
+          ],
+          "ikemenCommonReference": [
+            "string.unquoted.path.common.ikemen-def"
+          ]
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "files.associations": {
+        "*.zss": "zss",
+        "*.air": "ikemen-air",
+        "*.cns": "ikemen-cns",
+        "*.inp": "ikemen-cns",
+        "*.cmd": "ikemen-cns",
+        "*.st": "ikemen-cns",
+        "*.jnp": "ikemen-cns",
+        "*.def": "ikemen-def"
+      },
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          {
+            "scope": "support.type.hitbox.clsn1.ikemen-air",
+            "settings": {
+              "foreground": "#FF4040"
+            }
+          },
+          {
+            "scope": "support.type.hurtbox.clsn2.ikemen-air",
+            "settings": {
+              "foreground": "#4080FF"
+            }
+          },
+          {
+            "scope": "entity.name.section.ikemen-def",
+            "settings": {
+              "foreground": "#7EE787",
+              "fontStyle": "bold"
+            }
+          },
+          {
+            "scope": "variable.other.property.ikemen-def",
+            "settings": {
+              "foreground": "#4495A4"
+            }
+          },
+          {
+            "scope": "string.unquoted.path.character.ikemen-def",
+            "settings": {
+              "foreground": "#58A6FF"
+            }
+          },
+          {
+            "scope": "string.unquoted.path.common.ikemen-def",
+            "settings": {
+              "foreground": "#E3B341",
+              "fontStyle": "italic"
+            }
+          },
+          {
+            "scope": "entity.name.section.ikemen-cns, punctuation.definition.section.ikemen-cns",
+            "settings": {
+              "foreground": "#00FF00",
+              "fontStyle": "bold"
+            }
+          },
+          {
+            "scope": "comment.line.semicolon.ikemen-cns",
+            "settings": {
+              "foreground": "#808080",
+              "fontStyle": "italic"
+            }
+          },
+          {
+            "scope": "variable.other.constant.ikemen-cns, keyword.operator.assignment.ikemen-cns",
+            "settings": {
+              "foreground": "#F0F0F0",
+              "fontStyle": "bold"
+            }
+          },
+          {
+            "scope": "constant.numeric.ikemen-cns",
+            "settings": {
+              "foreground": "#FF2020"
+            }
+          },
+          {
+            "scope": "constant.numeric.ikemen-def",
+            "settings": {
+              "foreground": "#A77F38"
+            }
+          },
+          {
+            "scope": "comment.line.semicolon.ikemen-def",
+            "settings": {
+              "foreground": "#808080"
+            }
+          },
+          {
+            "scope": "comment.line.semicolon.ikemen-def.heading",
+            "settings": {
+              "foreground": "#929292",
+              "fontStyle": "bold"
+            }
+          }
+        ]
+      }
+    },
+    "snippets": [
+      {
+        "language": "zss",
+        "path": "./snippets/zss.json"
+      },
+      {
+        "language": "ikemen-cns",
+        "path": "./snippets/cns.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ikemen.cns.renumberSelectedTriggers",
+        "title": "Renumber CNS Triggers",
+        "enablement": "!isWeb && !editorReadonly && editorHasSelection"
+      },
+      {
+        "command": "ikemen.cns.fillTriggerNumbersDown",
+        "title": "Fill Trigger Numbers Down",
+        "enablement": "!isWeb && !editorReadonly && editorHasSelection"
+      },
+      {
+        "command": "ikemen.relatedWork.open",
+        "title": "IKEMEN: Open Related Work"
+      },
+      {
+        "command": "air.deleteSelectedFromViewer",
+        "title": "Delete Selected Animations"
+      },
+      {
+        "command": "sff.deleteSelectedFromViewer",
+        "title": "Delete Selected Sprites"
+      },
+      {
+        "command": "sff.toggleOrganizer",
+        "title": "SFF: Toggle Sprite Organizer"
+      },
+      {
+        "command": "sff.toggleLeftPanel",
+        "title": "SFF: Toggle Left Panel"
+      },
+      {
+        "command": "sff.toggleRightPanel",
+        "title": "SFF: Toggle Right Panel"
+      },
+      {
+        "command": "snd.deleteSelectedFromViewer",
+        "title": "Delete Selected Sounds"
+      },
+      {
+        "command": "ikemen.ownership.auditDef",
+        "title": "IKEMEN: Audit DEF Ownership Dependencies",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "ikemen.impact.preview",
+        "title": "IKEMEN: Preview Cross-File Change Impact",
+        "icon": "$(references)"
+      },
+      {
+        "command": "ikemen.projectProfile.create",
+        "title": "IKEMEN: Create New Game Profile…",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "ikemen.projectManager.open",
+        "title": "IKEMEN: Open Project & Team Manager…",
+        "icon": "$(organization)"
+      },
+      {
+        "command": "ikemen.projectBible.open",
+        "title": "IKEMEN: Open Project & Team Bible…",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.engineRegistry.open",
+        "title": "IKEMEN: Manage Engine Targets & Compatibility…",
+        "icon": "$(versions)"
+      },
+      {
+        "command": "ikemen.engineMigration.review",
+        "title": "IKEMEN: Review & Safely Install Exact Nightly…",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "ikemen.engineMigration.installRetained",
+        "title": "IKEMEN: Install Retained or Custom Exact Build…",
+        "icon": "$(file-zip)"
+      },
+      {
+        "command": "ikemen.context.show",
+        "title": "IKEMEN: Show Current Project Context",
+        "icon": "$(layers-active)"
+      },
+      {
+        "command": "ikemen.context.openRegistry",
+        "title": "IKEMEN: Open Complete Game / Project Registry",
+        "icon": "$(json)"
+      },
+      {
+        "command": "ikemen.context.migrateRegistry",
+        "title": "IKEMEN: Validate / Migrate Project Metadata",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "ikemen.context.indexMetadata",
+        "title": "IKEMEN: Index Existing Metadata Sources",
+        "icon": "$(references)"
+      },
+      {
+        "command": "ikemen.workspacePreset.save",
+        "title": "IKEMEN: Save Workspace Preset",
+        "icon": "$(save)"
+      },
+      {
+        "command": "ikemen.workspacePreset.restore",
+        "title": "IKEMEN: Restore Workspace Preset",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "ikemen.workspacePreset.delete",
+        "title": "IKEMEN: Delete Workspace Preset",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "ikemen.dockingPrototype.open",
+        "title": "IKEMaker: Open Docking Panel Prototype",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "ikemen.dockingPrototype.openEditor",
+        "title": "IKEMaker: Open Docking Floating-Window Probe",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "ikemen.moveConstants.open",
+        "title": "IKEMEN: Open Move Lab — Constants Integration",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "ikemen.scaleReview.run",
+        "title": "IKEMEN: Run Character Scale Review",
+        "icon": "$(scale)"
+      },
+      {
+        "command": "ikemen.scaleReview.toggleMonitoring",
+        "title": "IKEMEN: Toggle Character Scale Monitoring",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "ikemen.scaleReview.configureConventions",
+        "title": "IKEMEN: Configure New-Effect Scale Conventions",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "ikemen.scaleReview.exportConventions",
+        "title": "IKEMEN: Export Scale Review Conventions"
+      },
+      {
+        "command": "ikemen.scaleReview.importConventions",
+        "title": "IKEMEN: Import Scale Review Conventions"
+      },
+      {
+        "command": "ikemen.moveLab.commandTriggerRecipes",
+        "title": "IKEMEN: Move Lab Command Trigger Recipes"
+      },
+      {
+        "command": "ikemen.moveLab.open",
+        "title": "IKEMEN: Open Move Lab",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "ikemen.hitDef.openEditor",
+        "title": "IKEMEN: Open Universal HitDef Editor",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "ikemen.throwCreator.open",
+        "title": "IKEMEN: Open Throw Creator",
+        "icon": "$(combine)"
+      },
+      {
+        "command": "ikemen.throwCreator.openGuide",
+        "title": "IKEMEN: Open Throw Creator Guide",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.explodComposer.open",
+        "title": "IKEMEN: Open Explod Composer",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "ikemen.positionCamera.open",
+        "title": "IKEMEN: Open Position & Camera Editor",
+        "icon": "$(move)"
+      },
+      {
+        "command": "ikemen.trajectory.openAssist",
+        "title": "IKEMEN: Open Orbit / Trajectory Assist",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "ikemen.helperLab.open",
+        "title": "IKEMEN: Open Helper Lab",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "ikemen.showVersion",
+        "title": "IKEMaker: Show Installed Version",
+        "icon": "$(versions)"
+      },
+      {
+        "command": "ikemen.switchToIkeMiner",
+        "title": "IKEMaker: Switch to IkeMiner",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "ikemen.switchSuite",
+        "title": "IKEMaker: Switch Suite",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "ikemen.openIKeMeter",
+        "title": "IKEMaker: Open IKeMeter",
+        "icon": "$(dashboard)",
+        "enablement": "isWorkspaceTrusted && !virtualWorkspace"
+      },
+      {
+        "command": "ikemen.importIKeMeterTelemetry",
+        "title": "IKEMaker: Import IKeMeter Telemetry",
+        "icon": "$(graph)",
+        "enablement": "isWorkspaceTrusted && !virtualWorkspace"
+      },
+      {
+        "command": "ikemen.importIKeMeterWatchLog",
+        "title": "IKEMaker: Import IKeMeter Watch Log",
+        "icon": "$(list-flat)",
+        "enablement": "isWorkspaceTrusted && !virtualWorkspace"
+      },
+      {
+        "command": "ikemen.importIKeMeterFindings",
+        "title": "IKEMaker: Import IKeMeter Findings",
+        "icon": "$(file-add)",
+        "enablement": "isWorkspaceTrusted && !virtualWorkspace"
+      },
+      {
+        "command": "ikemen.reopenIKeMeterFindings",
+        "title": "IKEMaker: Reopen IKeMeter Findings",
+        "icon": "$(list-selection)",
+        "enablement": "isWorkspaceTrusted && !virtualWorkspace"
+      },
+      {
+        "command": "ikemen.configureIKeMeter",
+        "title": "IKEMaker: Choose IKeMeter Launcher",
+        "icon": "$(folder-open)"
+      },
+      {
+        "command": "ikemen.closeIKeMeter",
+        "title": "IKEMaker: Stop IKeMeter",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "ikemen.windowsFileAssociations.configure",
+        "title": "IKEMaker: Set .SFF, .AIR, .SND, and Code File Opening",
+        "icon": "$(file-symlink-file)"
+      },
+      {
+        "command": "ikemen.chooseOpeningSidebar",
+        "title": "IKEMaker: Choose Opening Sidebar",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "ikemen.paletteImport.open",
+        "title": "IKEMEN: Open Sprite & Palette Import Assistant",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "ikemen.palette.openWorkspace",
+        "title": "IKEMaker: Open Palette Workspace",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "ikemen.palette.createTemplate",
+        "title": "IKEMaker: Create Standalone Palette Template Image",
+        "icon": "$(file-media)"
+      },
+      {
+        "command": "ikemen.palette.reviewUnusedPalettes",
+        "title": "IKEMaker: Review Unused Embedded Palettes…",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "ikemen.palette.openCompanion",
+        "title": "IKEMaker: Open Palette Workshop Browser",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "ikemen.visualBrowser.open",
+        "title": "IKEMaker: Open Visual Browser",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "ikemen.palette.createScratch",
+        "title": "IKEMaker: Create New Palette",
+        "icon": "$(add)"
+      },
+      {
+        "command": "ikemen.palette.resumeScratch",
+        "title": "IKEMaker: Resume Retained Palette Draft",
+        "icon": "$(history)"
+      },
+      {
+        "command": "ikemen.fontLab.open",
+        "title": "IKEMaker: Open Font Lab",
+        "icon": "$(symbol-text)"
+      },
+      {
+        "command": "ikemen.shader.openWorkshop",
+        "title": "IKEMaker: Open Shader Workshop",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "ikemen.palettePlayer.open",
+        "title": "IKEMaker: Open Player Palette Workshop",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "ikemen.palettePlayer.organize",
+        "title": "IKEMaker: Create, Edit, or Export a Palette",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "ikemen.palettePlayer.finishStaged",
+        "title": "IKEMaker: Finish Staged Palette Update",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "ikemen.artistIntake.open",
+        "title": "IKEMEN: Open Artist Intake / Temporary SFF",
+        "icon": "$(file-media)"
+      },
+      {
+        "command": "ikemen.quickTransfer",
+        "title": "IKEMaker: Quick Transfer (SFF, AIR, SND)",
+        "enablement": "!isWeb"
+      },
+      {
+        "command": "sff.quickTransfer",
+        "title": "SFF: Quick Transfer Sprites",
+        "enablement": "!isWeb"
+      },
+      {
+        "command": "air.quickTransfer",
+        "title": "AIR: Quick Transfer Animations",
+        "enablement": "!isWeb"
+      },
+      {
+        "command": "snd.quickTransfer",
+        "title": "SND: Quick Transfer Sounds",
+        "enablement": "!isWeb"
+      },
+      {
+        "command": "sff.openAssembly",
+        "title": "SFF: Assemble or Replace Between Two SFFs",
+        "icon": "$(combine)"
+      },
+      {
+        "command": "sff.openAddSprites",
+        "title": "SFF: Add Sprites",
+        "icon": "$(add)"
+      },
+      {
+        "command": "ikemen.video.openConversion",
+        "title": "IKEMEN: Convert GIF to Video…",
+        "icon": "$(file-media)",
+        "enablement": "!isWeb"
+      },
+      {
+        "command": "sff.openCreator",
+        "title": "SFF: Open Advanced Creator",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "ikemen.mutations.openHistory",
+        "title": "IKEMEN: Open Recovery Center",
+        "icon": "$(history)"
+      },
+      {
+        "command": "ikemen.character.firstPlayableAttack",
+        "title": "IKEMEN: First Playable Attack…"
+      },
+      {
+        "command": "ikemen.character.createNew",
+        "title": "IKEMEN: Create New Character…",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "sff.createNew",
+        "title": "SFF: Create New SFF 2.1…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "air.createNew",
+        "title": "AIR: Create New Animation File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "snd.createNew",
+        "title": "SND: Create New Sound Archive…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.file.createNew",
+        "title": "IKEMEN: Create Code, Stage, or UI…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "zss.createNew",
+        "title": "ZSS: Create New Source File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "cns.createNew",
+        "title": "CNS: Create New Source File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "inp.createNew",
+        "title": "IKEMEN: Create New Input File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "cmd.createNew",
+        "title": "CMD: Create Legacy Command File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.def.createNew",
+        "title": "IKEMEN: Create New DEF File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.lua.createNew",
+        "title": "IKEMEN: Create New Lua File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.lua.insertApi",
+        "title": "IKEMaker Lua: Insert API Function or Hook",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "ikemen.lua.goToFunction",
+        "title": "IKEMaker Lua: Go to Authored Function",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "ikemen.lua.openApiDocs",
+        "title": "IKEMaker Lua: Open API Documentation",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.text.createNew",
+        "title": "IKEMEN: Create New Text Data File…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "zss.goToLine",
+        "title": "Go to Line…",
+        "category": "IKEMaker",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "zss.toggleLineComment",
+        "title": "Comment / Uncomment Lines",
+        "category": "IKEMaker",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "ikemen.comments.assist",
+        "title": "IKEMaker: Comment Assistance…",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "ikemen.triggers.browseInsert",
+        "title": "IKEMaker: Browse / Insert Trigger or Expression…",
+        "icon": "$(symbol-function)"
+      },
+      {
+        "command": "ikemen.triggers.editArguments",
+        "title": "IKEMaker: Trigger Arguments…",
+        "icon": "$(symbol-parameter)"
+      },
+      {
+        "command": "ikemen.functions.browseInsert",
+        "title": "IKEMaker: Browse / Insert Authored Function Call…",
+        "icon": "$(references)"
+      },
+      {
+        "command": "ikemen.statedef.create",
+        "title": "IKEMaker: Create New StateDef…",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "ikemen.textActions.open",
+        "title": "IKEMaker: Text Editor Actions…",
+        "icon": "$(list-filter)"
+      },
+      {
+        "command": "ikemen.textViewers.open",
+        "title": "IKEMaker: Open Connected Viewer…",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "ikemen.textToolbar.openPrimary",
+        "title": "IKEMaker: Open Matching Tool",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "ikemen.textToolbar.toggleCompanion",
+        "title": "IKEMaker: Open / Close Code Navigation Browser",
+        "icon": "$(layout-sidebar-right)"
+      },
+      {
+        "command": "ikemen.textToolbar.restoreNativeLayout",
+        "title": "IKEMaker: Restore Native Editor Tabs & Scrollbars (Escape)",
+        "icon": "$(layout-panel)"
+      },
+      {
+        "command": "ikemen.textToolbar.disableNativeLayout",
+        "title": "IKEMaker: Disable Native Editor Tabs & Scrollbars (Use Header Only)",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "ikemen.textToolbar.toggleGroupedFiles",
+        "title": "IKEMaker: Toggle Grouped files (Workspace)",
+        "icon": "$(layout-panel)"
+      },
+      {
+        "command": "ikemen.textToolbar.toggleHeaderOnlyLayout",
+        "title": "IKEMaker: Toggle Header-Only Text Layout",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "ikemen.entity.previous",
+        "title": "IKEMaker: Switch to Previous Entity",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "ikemen.authoringWorkspace.open",
+        "title": "IKEMaker: Open Coding Viewer…",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "ikemen.authoringBrowser.open",
+        "title": "IKEMaker: Open Coding Assistance Browser…",
+        "icon": "$(library)"
+      },
+      {
+        "command": "ikemen.authoring.explainCurrentBlock",
+        "title": "IKEMaker: Explain Current Block / Why Might This Not Run?",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "ikemen.authoring.saveScenario",
+        "title": "IKEMaker: Save Manual Coding Scenario…",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "ikemen.authoring.recordScenarioResult",
+        "title": "IKEMaker: Record Manual Scenario Result…",
+        "icon": "$(pass-filled)"
+      },
+      {
+        "command": "ikemen.authoring.launchScenario",
+        "title": "IKEMaker: Launch / Review Saved Coding Scenario…",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "ikemen.authoring.setConditionValues",
+        "title": "IKEMaker: Supply Values to Condition Inspector…",
+        "icon": "$(symbol-boolean)"
+      },
+      {
+        "command": "zss.openProjectData",
+        "title": "ZSS: Show Project Data",
+        "icon": "$(symbol-namespace)"
+      },
+      {
+        "command": "zss.openControllers",
+        "title": "IKEMEN: Browse and Insert State Controllers",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "zss.openPalFxEditor",
+        "title": "ZSS: Open PalFX Editor",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "sff.saveProject",
+        "category": "SFF",
+        "title": "Save Project (Focused SFF)"
+      },
+      {
+        "command": "sff.saveCopy",
+        "category": "SFF",
+        "title": "Save Copy of Focused SFF"
+      },
+      {
+        "command": "sff.openViewer",
+        "title": "SFF: Open Sprite Viewer"
+      },
+      {
+        "command": "sff.openBrowser",
+        "title": "SFF: Open Sprite Browser (Comparison)",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "sff.toggleBrowser",
+        "title": "SFF: Open / Close Sprite Browser (Comparison)",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "sff.browseLists",
+        "title": "SFF: Browse Sprite Lists / Thumbnails",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "sff.chooseImageEditor",
+        "title": "SFF: Choose Image Editor…",
+        "enablement": "ikemen.capability.externalEditors"
+      },
+      {
+        "command": "snd.openViewer",
+        "title": "SND: Open Sound Archive Workspace"
+      },
+      {
+        "command": "snd.splitVoiceWav",
+        "title": "IKeMaker: Split Voice WAV into Clips"
+      },
+      {
+        "command": "snd.selectPreviousVisible",
+        "title": "SND: Select Previous Visible Sound"
+      },
+      {
+        "command": "snd.selectNextVisible",
+        "title": "SND: Select Next Visible Sound"
+      },
+      {
+        "command": "snd.browseLists",
+        "title": "SND: Browse Sound Lists / Waveforms",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "snd.chooseAudioEditor",
+        "title": "SND: Choose Audio Editor…",
+        "enablement": "ikemen.capability.externalEditors"
+      },
+      {
+        "command": "ikemen.character.open",
+        "title": "IKEMEN: Open Character…",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "ikemen.media.saveSession",
+        "title": "IKeMaker: Save Workspace..."
+      },
+      {
+        "command": "ikemen.media.loadSession",
+        "title": "IKeMaker: Restore Workspace..."
+      },
+      {
+        "command": "ikemen.assets.open",
+        "title": "IKEMEN: Open Asset in Current / New Tab…"
+      },
+      {
+        "command": "ikemen.character.close",
+        "title": "IKEMEN: Close Character…",
+        "icon": "$(close)"
+      },
+      {
+        "command": "ikemen.stage.close",
+        "title": "IKEMEN: Close Stage Workspace…",
+        "icon": "$(close)"
+      },
+      {
+        "command": "ikemen.context.closeCurrent",
+        "title": "IKEMEN: Close Current Authoring Context…",
+        "icon": "$(close-all)"
+      },
+      {
+        "command": "ikemen.workbench.create",
+        "title": "IKEMEN: Create Character Workbench…",
+        "icon": "$(add)"
+      },
+      {
+        "command": "ikemen.characterDependencies.open",
+        "title": "IKEMEN: Open Character Connection Tree…",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "ikemen.characterHealth.open",
+        "title": "IKEMEN: Open Character Health & Cleanup…",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "ikemen.cnsConverter.open",
+        "title": "IKEMEN: Convert CNS State Code to ZSS…",
+        "icon": "$(replace-all)"
+      },
+      {
+        "command": "ikemen.cnsConverter.character",
+        "title": "IKEMEN: Convert a Character’s CNS State Files to ZSS…",
+        "icon": "$(files)"
+      },
+      {
+        "command": "ikemen.navigation.openDefinition",
+        "title": "IKEMEN: Open Referenced Definition"
+      },
+      {
+        "command": "ikemen.workbench.open",
+        "title": "Open Character Workbench",
+        "icon": "$(window)"
+      },
+      {
+        "command": "ikemen.workbench.openTextOnly",
+        "title": "IKEMaker: Open Character Text Files Only…"
+      },
+      {
+        "command": "ikemen.workbench.openAllCode",
+        "title": "Open All Character Code"
+      },
+      {
+        "command": "ikemen.workbench.refresh",
+        "title": "Refresh Character Workbench",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ikemen.workbench.addCurrentFile",
+        "title": "Add Current File to Workbench"
+      },
+      {
+        "command": "ikemen.workbench.remove",
+        "title": "Remove Character Workbench"
+      },
+      {
+        "command": "sff.auditCharacterRequirements",
+        "title": "SFF: Audit Character Requirements"
+      },
+      {
+        "command": "sff.reviewUnassignedSprites",
+        "title": "SFF: Review Unassigned Sprites"
+      },
+      {
+        "command": "sff.createMissingAxisCopies",
+        "title": "SFF: Create Missing Axis Copies"
+      },
+      {
+        "command": "sff.addCharacterRequirement",
+        "title": "SFF: Add Required Sprite or Animation"
+      },
+      {
+        "command": "sff.openRequirementsProfile",
+        "title": "SFF: Open Character Requirements Rules"
+      },
+      {
+        "command": "ikemen.authoringBridge.install",
+        "title": "IKEMEN: Install Authoring Bridge into Character…",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "ikemen.animationStandards.open",
+        "title": "IKEMEN: Open Animation Standards Registry",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "ikemen.authoringBridge.openGuide",
+        "title": "IKEMEN: Open Authoring Bridge Guide",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.code.chooseLanguage",
+        "title": "IKEMaker: Set Coding Language",
+        "icon": "$(code)"
+      },
+      {
+        "command": "zssNavigator.refresh",
+        "title": "Code Navigator: Refresh"
+      },
+      {
+        "command": "zssNavigator.reveal",
+        "title": "Code Navigator: Reveal Symbol"
+      },
+      {
+        "command": "zssControllers.search",
+        "title": "ZSS Controllers: Filter"
+      },
+      {
+        "command": "zssControllers.clearFilter",
+        "title": "ZSS Controllers: Clear Filter"
+      },
+      {
+        "command": "zssControllers.insert",
+        "title": "IKEMEN: Insert State Controller with Options…"
+      },
+      {
+        "command": "zssControllers.openDocs",
+        "title": "ZSS Controllers: Open Documentation"
+      },
+      {
+        "command": "zssControllers.reviewChange",
+        "title": "ZSS Controllers: Review New or Changed Controller"
+      },
+      {
+        "command": "zssControllers.clearChangeGroup",
+        "title": "ZSS Controllers: Clear All Change Markers in This Group"
+      },
+      {
+        "command": "zssStructures.browse",
+        "title": "ZSS: Browse Structure & Logic…",
+        "icon": "$(symbol-structure)"
+      },
+      {
+        "command": "ikemen.zssLearning.open",
+        "title": "IKEMaker: Open ZSS Learning Criteria",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.authoring.openRecipes",
+        "title": "IKEMaker: Open Recipe Library…",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.authoring.openSymbols",
+        "title": "IKEMaker: Open Project Symbols & Contracts…",
+        "icon": "$(symbol-variable)"
+      },
+      {
+        "command": "ikemen.authoring.openCurrentSymbol",
+        "title": "IKEMaker: Open Current Symbol in Project Knowledge…",
+        "icon": "$(references)"
+      },
+      {
+        "command": "ikemen.authoring.browseFunctions",
+        "title": "IKEMaker ZSS: Browse Authored Functions & Calls…",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "ikemen.authoring.browseVariables",
+        "title": "IKEMaker ZSS: Browse Variables…",
+        "icon": "$(symbol-variable)"
+      },
+      {
+        "command": "ikemen.authoring.browseLocals",
+        "title": "IKEMaker ZSS: Browse Scoped Locals & Parameters…",
+        "icon": "$(symbol-field)"
+      },
+      {
+        "command": "ikemen.authoring.browseRedirects",
+        "title": "IKEMaker ZSS: Browse Redirects & Runtime Recipients…",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "ikemen.authoring.browseControllerUses",
+        "title": "IKEMaker: Browse State Controller Uses…",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "ikemen.authoring.browseTriggerUses",
+        "title": "IKEMaker: Browse Trigger & Expression Uses…",
+        "icon": "$(symbol-operator)"
+      },
+      {
+        "command": "ikemen.authoring.browseConstants",
+        "title": "IKEMaker ZSS: Browse Constants & Uses…",
+        "icon": "$(symbol-constant)"
+      },
+      {
+        "command": "ikemen.authoring.browseCommands",
+        "title": "IKEMaker: Browse Commands & Input Uses…",
+        "icon": "$(keyboard)"
+      },
+      {
+        "command": "ikemen.authoring.browseStates",
+        "title": "IKEMaker ZSS: Browse States & Transitions…",
+        "icon": "$(references)"
+      },
+      {
+        "command": "ikemen.authoring.browseHelpers",
+        "title": "IKEMaker ZSS: Browse Helpers…",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "ikemen.authoring.browseResources",
+        "title": "IKEMaker ZSS: Browse Explods & Projectiles…",
+        "icon": "$(symbol-event)"
+      },
+      {
+        "command": "ikemen.authoring.openExamples",
+        "title": "IKEMaker: Open Example Templates…",
+        "icon": "$(references)"
+      },
+      {
+        "command": "ikemen.authoring.openFavorites",
+        "title": "IKEMaker: Manage Authoring Favorites…",
+        "icon": "$(star-full)"
+      },
+      {
+        "command": "zss.contextualRecommendations",
+        "title": "IKEMaker ZSS: Contextual Recommendations…",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "zssStructures.insert",
+        "title": "ZSS: Insert or Wrap with Structure"
+      },
+      {
+        "command": "zss.wrap.if",
+        "title": "ZSS: Wrap Selection in if"
+      },
+      {
+        "command": "zss.wrap.ifElse",
+        "title": "ZSS: Wrap Selection in if / else"
+      },
+      {
+        "command": "zss.wrap.for",
+        "title": "ZSS: Wrap Selection in for Loop"
+      },
+      {
+        "command": "zss.wrap.targetGuard",
+        "title": "ZSS: Wrap Selection in Target Check"
+      },
+      {
+        "command": "zss.wrap.ignoreHitPause",
+        "title": "ZSS: Wrap with ignoreHitPause"
+      },
+      {
+        "command": "zss.wrap.persistent",
+        "title": "ZSS: Wrap with persistent…"
+      },
+      {
+        "command": "zss.wrap.ignoreHitPausePersistent",
+        "title": "ZSS: Wrap with ignoreHitPause + persistent…"
+      },
+      {
+        "command": "zss.audit.currentFile",
+        "title": "ZSS: Audit Current File"
+      },
+      {
+        "command": "zss.audit.workspace",
+        "title": "ZSS: Audit Workspace for Frame and Entity Safety"
+      },
+      {
+        "command": "zssRegistry.refresh",
+        "title": "ZSS Registry: Refresh"
+      },
+      {
+        "command": "ikemen.maps.openBrowser",
+        "title": "IKEMaker: Browse Project Maps…",
+        "icon": "$(symbol-variable)"
+      },
+      {
+        "command": "ikemen.maps.insert",
+        "title": "IKEMaker: Insert Project Map…",
+        "icon": "$(insert)"
+      },
+      {
+        "command": "ikemen.maps.configureTextGrammar",
+        "title": "IKEMaker: Configure Map Coding Grammar for .txt…"
+      },
+      {
+        "command": "zss.updates.checkNow",
+        "title": "IKEMEN: Check Release and Documentation Changes"
+      },
+      {
+        "command": "zss.updates.checkDefNow",
+        "title": "IKEMEN: Check Changes for This DEF"
+      },
+      {
+        "command": "zss.updates.showLastReport",
+        "title": "IKEMEN: Show Last Upstream Update Report"
+      },
+      {
+        "command": "air.batchApplyClsn2",
+        "title": "AIR: Batch Apply Selected Clsn2…"
+      },
+      {
+        "command": "air.generateGuardProximityHelper",
+        "title": "AIR: Generate Guard-Proximity Helper…"
+      },
+      {
+        "command": "air.assignClsn2HitReactionRegion",
+        "title": "AIR: Assign Selected Clsn2 Hit Reaction"
+      },
+      {
+        "command": "air.openAnimationPreview",
+        "title": "AIR: Open Animation Viewer"
+      },
+      {
+        "command": "air.openDockingWorkspaceExperimental",
+        "title": "AIR: Open Actions Browser (Compatibility Alias)",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "air.toggleBrowser",
+        "title": "AIR: Open / Close Actions Browser",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "air.browseLists",
+        "title": "AIR: Browse Animation Lists / Thumbnails",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "air.focusActionsBrowser",
+        "title": "AIR: Return to Actions Browser",
+        "icon": "$(arrow-left)"
+      },
+      {
+        "command": "air.focusSourceViewer",
+        "title": "AIR: Return to Source Viewer",
+        "icon": "$(arrow-left)"
+      },
+      {
+        "command": "air.closeSourceAndReturn",
+        "title": "AIR: Close Routed Source and Return",
+        "icon": "$(close)"
+      },
+      {
+        "command": "cns.scaleSelectedSizebox",
+        "title": "CNS: Scale Selected Sizebox to Character"
+      },
+      {
+        "command": "sff.generateBuildFiles",
+        "title": "SFF: Generate SprMaker2 Build Files"
+      },
+      {
+        "command": "sff.applyProjectIndexing",
+        "title": "SFF: Apply Project Get-Hit Indexing"
+      },
+      {
+        "command": "sff.openProjectBuildProfile",
+        "title": "SFF: Open Project Build and Animation Rules"
+      },
+      {
+        "command": "sff.createProjectBuildProfile",
+        "title": "SFF: Create Custom Build and Animation Rules"
+      },
+      {
+        "command": "sff.openGroupLog",
+        "title": "SFF: Open Group Log"
+      },
+      {
+        "command": "air.openActionLog",
+        "title": "AIR: Open Action Log"
+      },
+      {
+        "command": "sff.openSprMakerText",
+        "title": "SFF: Open SprMaker2 Build Text"
+      },
+      {
+        "command": "snd.openMakerText",
+        "title": "SND: Open SndMaker Build Text"
+      },
+      {
+        "command": "snd.openBatchIntake",
+        "title": "SND: Add Reviewed WAV Batch to SndMaker Manifest…"
+      },
+      {
+        "command": "sff.buildApprovedManifest",
+        "title": "SFF: Build Approved Manifest",
+        "enablement": "ikemen.capability.nativeBuilders"
+      },
+      {
+        "command": "sff.compareSprMake2WithBuiltIn",
+        "title": "SFF: Compare SprMaker2 with IKEMaker Built-in…",
+        "enablement": "ikemen.capability.nativeBuilders"
+      },
+      {
+        "command": "sff.cropArchive",
+        "title": "SFF: Crop Current Sprite, Group, or Archive…",
+        "enablement": "ikemen.capability.nativeBuilders"
+      },
+      {
+        "command": "sff.suggestAxes",
+        "title": "SFF: Suggest Sprite Axes from Images…"
+      },
+      {
+        "command": "ikemen.release.captureDefaults",
+        "title": "IKEMEN: Capture Public Release Defaults…",
+        "icon": "$(save-as)"
+      },
+      {
+        "command": "ikemen.release.openProfile",
+        "title": "IKEMEN: Open Public Release Profile",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "ikemen.release.audit",
+        "title": "IKEMEN: Audit Public Release",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "ikemen.release.complete",
+        "title": "IKEMEN: Complete Project into Public Copy…",
+        "icon": "$(package)",
+        "enablement": "ikemen.capability.nativeBuilders"
+      },
+      {
+        "command": "sff.importLayerFolder",
+        "title": "SFF: Import Folder as Layer"
+      },
+      {
+        "command": "sff.reviewLayerParts",
+        "title": "SFF: Review Interaction Part Ordering"
+      },
+      {
+        "command": "sff.reviewRedundantLayers",
+        "title": "SFF: Review Redundant Layer Frames"
+      },
+      {
+        "command": "sff.reviewDismissedLayerWarnings",
+        "title": "SFF: Review Dismissed Layer Warnings"
+      },
+      {
+        "command": "sff.showNamingStandard",
+        "title": "SFF: Open Coder Build & Numbering Standard"
+      },
+      {
+        "command": "sff.showArtistHandoffGuide",
+        "title": "SFF: Open Artist Handoff Guide"
+      },
+      {
+        "command": "sff.openAliasRegistry",
+        "title": "SFF: Open or Create Project Naming and Alias Rules"
+      },
+      {
+        "command": "ikemen.openTools",
+        "title": "IKEMEN: Open Tools Sidebar"
+      },
+      {
+        "command": "ikemen.showPlatformCapabilities",
+        "title": "IKEMEN: Show Platform Capabilities"
+      },
+      {
+        "command": "ikemen.showBundledToolchain",
+        "title": "IKEMEN: Show Bundled Build Toolchain"
+      },
+      {
+        "command": "ikemen.luaSupport.status",
+        "title": "IKEMEN: Check Lua Authoring Support"
+      },
+      {
+        "command": "ikemen.luaSupport.installDefinitions",
+        "title": "IKEMEN: Install LuaLS Definitions into Project"
+      },
+      {
+        "command": "ikemen.openMobileFeatureMatrix",
+        "title": "IKEMEN: Open Android / iPhone Feature Matrix"
+      },
+      {
+        "command": "ikemen.def.openVisualWorkspace",
+        "title": "IKEMEN: Open Visual DEF Workspace",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "ikemen.stage.createNew",
+        "title": "IKEMEN: Create New Stage and Visual Workspace"
+      },
+      {
+        "command": "ikemen.stage.createFromPngLayers",
+        "title": "IKEMEN: Create Stage from Ordered PNG Layers…"
+      },
+      {
+        "command": "ikemen.stage.openCode",
+        "title": "IKEMaker: Stage Code…"
+      },
+      {
+        "command": "ikemen.stage.openWorkspace",
+        "title": "IKEMEN: Open Stage Visual Workspace",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "ikemen.stage.launchRig",
+        "title": "IKEMEN: Launch Current Stage with Stage Rig",
+        "icon": "$(run-all)",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.stage.createInteraction",
+        "title": "IKEMEN: Create Project-Owned Stage Interaction Helper"
+      },
+      {
+        "command": "ikemen.ui.createNew",
+        "title": "IKEMEN: Create New Screenpack / Fight UI Workspace"
+      },
+      {
+        "command": "ikemen.ui.openWorkspace",
+        "title": "IKEMEN: Open Screenpack / Fight UI Workspace",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "ikemen.ui.openLuaModule",
+        "title": "IKEMEN: Open or Create Screenpack Lua Module",
+        "icon": "$(code)"
+      },
+      {
+        "command": "ikemen.ui.generateCharacterBridge",
+        "title": "IKEMEN: Generate Optional Character UI Bridge"
+      },
+      {
+        "command": "ikemen.ui.createPreviewProfile",
+        "title": "IKEMEN: Create Optional UI Preview Profile"
+      },
+      {
+        "command": "ikemen.openStageScreenpackSpec",
+        "title": "IKEMEN: Open Stage and Screenpack Workspace Specification"
+      },
+      {
+        "command": "ikemen.commandMovelist.openEditor",
+        "title": "IKEMEN: Open Command & Movelist Editor",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "ikemen.viewerCode.new",
+        "title": "IKEMaker: New ZSS or CNS File in Text Editor Viewer",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.viewerCode.open",
+        "title": "IKEMaker: Open Text Editor Viewer",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "ikemen.codeStructure.openWorkspace",
+        "title": "IKEMEN: Open Visual Code Structure",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "ikemen.codeStructure.focusCurrent",
+        "title": "IKEMEN: Focus Current Block in Visual Code Structure",
+        "icon": "$(focus-center)"
+      },
+      {
+        "command": "ikemen.selectDef.openWorkspace",
+        "title": "IKEMEN: Open Visual select.def Editor",
+        "icon": "$(organization)"
+      },
+      {
+        "command": "ikemen.selectDef.openLayoutBuilder",
+        "title": "IKEMEN: Open Character Select Layout Builder",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "ikemen.menuModes.openPlayer",
+        "title": "IKEMEN: Open Player Menu & Mode Recipes",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "ikemen.menuModes.openCreator",
+        "title": "IKEMEN: Open Complete Menu & Modes Editor",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "ikemen.storyDialogue.openPlayer",
+        "title": "IKEMEN: Open Story & Dialogue Builder",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.storyDialogue.openCreator",
+        "title": "IKEMEN: Open Advanced Story & Dialogue Builder",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "ikemen.storyboard.create",
+        "title": "IKEMEN: Create New Storyboard…",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ikemen.storyboard.createOpening",
+        "title": "IKEMEN: Create Character Opening Storyboard…"
+      },
+      {
+        "command": "ikemen.storyboard.createEnding",
+        "title": "IKEMEN: Create Character Ending Storyboard…"
+      },
+      {
+        "command": "ikemen.storyboard.open",
+        "title": "IKEMEN: Open Storyboard Visual Editor…",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "ikemen.paletteOrganizer.open",
+        "title": "IKEMEN: Open Palette Index Organizer…",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "ikemen.productionWorkflow.open",
+        "title": "IKEMEN: Open Production Workflow",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "ikemen.productionWorkflow.editProfile",
+        "title": "IKEMEN: Create or Edit Production Workflow Subprofile",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "ikemen.productionWorkflow.openGuide",
+        "title": "IKEMEN: Open Production Workflow Guide",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.help.credits",
+        "title": "IKEMaker: Credits",
+        "icon": "$(heart)"
+      },
+      {
+        "command": "ikemen.help.open",
+        "title": "IKEMaker: Open Help & Learning Center",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.docs.openOffline",
+        "title": "IKEMEN: Open Offline Documentation Library",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ikemen.docs.updateOffline",
+        "title": "IKEMEN: Update Offline Documentation Library",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "ikemen.experience.configure",
+        "title": "IKEMEN: Configure Expanded / Compact Explanations",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "ikemen.launchGame",
+        "title": "IKEMEN: Launch IKEMEN (Ctrl+Alt+F5)",
+        "icon": "$(play)",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.launchMirrorCurrent",
+        "title": "IKEMEN: Launch Infinite Quick VS Mirror (Ctrl+Alt+F6)",
+        "icon": "$(run-all)",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.launchTrainingCurrent",
+        "title": "IKEMEN: Launch Training Mirror Match (Ctrl+Alt+F7)",
+        "icon": "$(debug-start)",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.restartRunning",
+        "title": "IKEMEN: Restart Running Session / Apply Changes",
+        "icon": "$(refresh)",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.launchTrainingConfigured",
+        "title": "IKEMEN: Configure and Launch Training Match",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.quickLaunch.openSetup",
+        "title": "IKEMEN: Open Quick VS / Training Match Setup",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.setDefaultTrainingCharacter",
+        "title": "IKEMEN: Set Default Training Character"
+      },
+      {
+        "command": "ikemen.setDefaultTrainingStage",
+        "title": "IKEMEN: Set Default Training Stage"
+      },
+      {
+        "command": "ikemen.openControls",
+        "title": "IKEMEN: Open Controls Configuration"
+      },
+      {
+        "command": "ikemen.openLauncherSettings",
+        "title": "IKEMEN: Open Launcher Settings"
+      },
+      {
+        "command": "ikemen.reviewRetryLoadOnError",
+        "title": "IKEMEN: Review Nightly Retry on Load Error",
+        "enablement": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.openExtensionSettings",
+        "title": "IKEMEN: Open Extension Settings"
+      },
+      {
+        "command": "ikemen.extensionUpdates.check",
+        "title": "IKEMaker: Check for Updates"
+      },
+      {
+        "command": "ikemen.extensionUpdates.settings",
+        "title": "IKEMaker: Configure Update Channel"
+      },
+      {
+        "command": "ikemen.extensionUpdates.restoreBackup",
+        "title": "IKEMaker: Restore Previous Verified Build"
+      },
+      {
+        "command": "ikemen.updates.openCenter",
+        "title": "IKEMaker: Open Update Center"
+      },
+      {
+        "command": "ikemen.updates.checkAll",
+        "title": "IKEMaker: Check for All Updates"
+      },
+      {
+        "command": "ikemen.updates.configureFrequency",
+        "title": "IKEMaker: Configure Update Checks and Installation"
+      },
+      {
+        "command": "ikemen.testSessions.open",
+        "title": "IKEMEN: Open Test & Diagnostic Suite",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "ikemen.openPaletteFolder",
+        "title": "IKEMEN: Open Current Character Palette Folder"
+      },
+      {
+        "command": "ikemen.viewer.openReference",
+        "title": "IKEMEN: Open Referenced Animation / FX / Sound / Sprite"
+      },
+      {
+        "command": "ikemen.air.openSelectedAnimationReference",
+        "title": "IKEMaker: Open Selected Animation Reference in AIR"
+      },
+      {
+        "command": "ikemen.viewer.back",
+        "title": "IKEMaker: Viewer History Back"
+      },
+      {
+        "command": "ikemen.viewer.forward",
+        "title": "IKEMaker: Viewer History Forward"
+      },
+      {
+        "command": "ikemen.makeBackup",
+        "title": "Make Backup…",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "ikemen.toggleAutoSave",
+        "title": "Toggle Auto Save",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "ikemen.engineTarget.choose",
+        "title": "Choose Project Engine Target…",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "ikemen.palette.resumeImageSession",
+        "title": "IKEMaker: Resume Image Session…"
+      },
+      {
+        "command": "ikemen.openHome",
+        "title": "Open IKEMaker Home",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "ikemen.workspaceSetup.change",
+        "title": "Choose Project Focus and Team…",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "ikemen.workspaceSetup.pin",
+        "title": "Pin Tools to Home…",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "sff.refreshGroupLog",
+        "title": "SFF: Refresh Group Log…"
+      },
+      {
+        "command": "air.refreshActionLog",
+        "title": "AIR: Refresh Action Log…"
+      },
+      {
+        "command": "ikemen.stage.openStart",
+        "title": "IKEMaker: Stage Workspace — Start"
+      },
+      {
+        "command": "ikemen.ui.openStart",
+        "title": "IKEMaker: Screenpack Workspace — Start"
+      },
+      {
+        "command": "ikemen.storyboard.openStart",
+        "title": "IKEMaker: Storyboard Workspace — Start"
+      },
+      {
+        "command": "ikemen.viewer.actionsSearch",
+        "title": "IKEMaker: Action Search"
+      },
+      {
+        "command": "ikemen.viewer.toggleBrowser",
+        "title": "IKEMaker: Toggle Viewer Browser"
+      },
+      {
+        "command": "ikemen.viewer.focus",
+        "title": "IKEMaker: Focus Viewer"
+      },
+      {
+        "command": "ikemen.viewer.keyboardShortcuts",
+        "title": "IKEMaker: Keyboard shortcuts"
+      },
+      {
+        "command": "ikemen.links.show",
+        "title": "Show Linked Code…",
+        "category": "IKEMaker"
+      },
+      {
+        "command": "ikemen.links.selection",
+        "title": "Link Selected Code to IKeMaker…",
+        "category": "IKEMaker"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ikemen",
+          "title": "IKEMEN",
+          "icon": "media/ikemen.svg"
+        }
+      ]
+    },
+    "views": {
+      "ikemen": [
+        {
+          "id": "ikemen.characterWorkbenches",
+          "name": "Character Workbenches",
+          "visibility": "visible"
+        },
+        {
+          "id": "ikemen.tools",
+          "name": "IKEMaker Tools",
+          "visibility": "visible"
+        },
+        {
+          "id": "zssNavigator",
+          "name": "Code Navigator",
+          "visibility": "visible"
+        },
+        {
+          "id": "zssRegistry",
+          "name": "Project Data: Maps, Helpers, IDs & More",
+          "visibility": "visible"
+        },
+        {
+          "id": "zssStateControllers",
+          "name": "State Controllers & Lua",
+          "visibility": "visible"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "sff.toggleLeftPanel",
+        "key": "ctrl+alt+l",
+        "when": "ikemen.sffPanelShortcut && (activeWebviewPanelId =~ /^(mainThreadWebview-)?ikemenSffViewer$/ || activeCustomEditorId == ikemen.sffWorkspace) && !editorTextFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !terminalFocus && !inQuickOpen && !inQuickInput"
+      },
+      {
+        "command": "sff.toggleRightPanel",
+        "key": "ctrl+alt+r",
+        "when": "ikemen.sffPanelShortcut && (activeWebviewPanelId =~ /^(mainThreadWebview-)?ikemenSffViewer$/ || activeCustomEditorId == ikemen.sffWorkspace) && !editorTextFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !terminalFocus && !inQuickOpen && !inQuickInput"
+      },
+      {
+        "command": "sff.toggleOrganizer",
+        "key": "ctrl+alt+o",
+        "when": "ikemen.sffOrganizerShortcut && (activeWebviewPanelId =~ /^(mainThreadWebview-)?ikemenSffViewer$/ || activeCustomEditorId == ikemen.sffWorkspace) && !editorTextFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !terminalFocus && !inQuickOpen && !inQuickInput"
+      },
+      {
+        "command": "ikemen.launchGame",
+        "key": "ctrl+alt+f5",
+        "when": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.launchMirrorCurrent",
+        "key": "ctrl+alt+f6",
+        "when": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "ikemen.launchTrainingCurrent",
+        "key": "ctrl+alt+f7",
+        "when": "ikemen.capability.ikemenLaunch"
+      },
+      {
+        "command": "air.focusActionsBrowser",
+        "key": "escape",
+        "when": "editorTextFocus && ikemen.airSourceReturnAvailable && !suggestWidgetVisible && !renameInputVisible && !findInputFocussed && !inSnippetMode && !quickInputVisible"
+      },
+      {
+        "command": "air.focusSourceViewer",
+        "key": "escape",
+        "when": "editorTextFocus && ikemen.airViewerSourceReturnAvailable && !suggestWidgetVisible && !renameInputVisible && !findInputFocussed && !inSnippetMode && !quickInputVisible"
+      },
+      {
+        "command": "ikemen.entity.previous",
+        "key": "ctrl+alt+pageup",
+        "when": "ikemen.entitySwitchReady"
+      },
+      {
+        "command": "ikemen.viewer.actionsSearch",
+        "key": "alt+a",
+        "when": "ikemen.viewerShortcutAvailable && (editorTextFocus || (webviewFocus && activeWebviewPanelId =~ /^(mainThreadWebview-)?ikem(en|aker)/))"
+      },
+      {
+        "command": "ikemen.viewer.toggleBrowser",
+        "key": "alt+shift+b",
+        "when": "ikemen.viewerShortcutAvailable && (editorTextFocus || (webviewFocus && activeWebviewPanelId =~ /^(mainThreadWebview-)?ikem(en|aker)/))"
+      },
+      {
+        "command": "ikemen.viewer.focus",
+        "key": "alt+shift+v",
+        "when": "ikemen.viewerShortcutAvailable && (editorTextFocus || (webviewFocus && activeWebviewPanelId =~ /^(mainThreadWebview-)?ikem(en|aker)/))"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "ikemen.text.context",
+        "label": "IKEMaker"
+      },
+      {
+        "id": "ikemen.text.navigate",
+        "label": "Navigate"
+      },
+      {
+        "id": "ikemen.text.edit",
+        "label": "Edit & Insert"
+      },
+      {
+        "id": "ikemen.text.preview",
+        "label": "Preview & Visual Editors"
+      },
+      {
+        "id": "ikemen.text.safety",
+        "label": "Validate & Safety"
+      },
+      {
+        "id": "ikemen.text.tools",
+        "label": "Character / Stage / Screenpack"
+      },
+      {
+        "id": "ikemen.text.project",
+        "label": "Project & Run"
+      }
+    ],
+    "menus": {
+      "ikemen.text.context": [
+        {
+          "submenu": "ikemen.text.navigate",
+          "group": "1_navigate"
+        },
+        {
+          "submenu": "ikemen.text.edit",
+          "group": "2_edit"
+        },
+        {
+          "submenu": "ikemen.text.preview",
+          "group": "3_preview"
+        },
+        {
+          "submenu": "ikemen.text.safety",
+          "group": "4_safety"
+        },
+        {
+          "submenu": "ikemen.text.tools",
+          "group": "5_tools"
+        },
+        {
+          "submenu": "ikemen.text.project",
+          "group": "6_project"
+        }
+      ],
+      "ikemen.text.navigate": [
+        {
+          "command": "zss.goToLine",
+          "group": "1_navigation@1"
+        },
+        {
+          "command": "ikemen.air.openSelectedAnimationReference",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st",
+          "group": "1_navigation@2"
+        },
+        {
+          "command": "ikemen.viewer.openReference",
+          "when": "ikemen.activeTextKind != lua",
+          "group": "1_navigation@3"
+        },
+        {
+          "command": "ikemen.authoringWorkspace.open",
+          "group": "1_navigation@4"
+        },
+        {
+          "command": "ikemen.codeStructure.openWorkspace",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua || ikemen.activeTextKind == txt",
+          "group": "1_navigation@4"
+        },
+        {
+          "command": "ikemen.codeStructure.focusCurrent",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua",
+          "group": "1_navigation@5"
+        },
+        {
+          "command": "ikemen.authoring.openCurrentSymbol",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st",
+          "group": "1_navigation@6"
+        },
+        {
+          "command": "ikemen.authoring.explainCurrentBlock",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua",
+          "group": "1_navigation@7"
+        }
+      ],
+      "ikemen.text.edit": [
+        {
+          "command": "zss.toggleLineComment",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "ikemen.comments.assist",
+          "when": "(ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua) && config.ikemenZss.commentAssistance.mode != off",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "ikemen.statedef.create",
+          "when": "(ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st) && ikemen.activeTextWritable",
+          "group": "2_insert@0"
+        },
+        {
+          "command": "ikemen.triggers.browseInsert",
+          "when": "(ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st) && ikemen.activeTextWritable",
+          "group": "2_insert@0.1"
+        },
+        {
+          "command": "ikemen.triggers.editArguments",
+          "when": "(ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st) && ikemen.activeTextWritable",
+          "group": "2_insert@0.25"
+        },
+        {
+          "command": "ikemen.functions.browseInsert",
+          "when": "ikemen.activeTextKind == zss && ikemen.activeTextWritable",
+          "group": "2_insert@0.5"
+        },
+        {
+          "command": "zss.contextualRecommendations",
+          "when": "ikemen.activeTextKind == zss && config.ikemenZss.contextualRecommendations.mode != off",
+          "group": "2_insert@1"
+        },
+        {
+          "command": "zss.openControllers",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == txt",
+          "group": "2_insert@2"
+        },
+        {
+          "command": "zssStructures.browse",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == txt",
+          "group": "2_insert@3"
+        },
+        {
+          "command": "ikemen.maps.insert",
+          "when": "ikemen.activeTextKind != air && ikemen.activeTextKind != def && ikemen.activeTextKind != lua && ikemen.activeTextWritable",
+          "group": "2_insert@4"
+        },
+        {
+          "command": "ikemen.maps.openBrowser",
+          "when": "ikemen.activeTextKind != air && ikemen.activeTextKind != def && ikemen.activeTextKind != lua",
+          "group": "2_insert@5"
+        },
+        {
+          "command": "ikemen.authoring.browseLocals",
+          "when": "ikemen.activeTextKind == zss",
+          "group": "2_insert@6"
+        },
+        {
+          "command": "ikemen.authoring.browseRedirects",
+          "when": "ikemen.activeTextKind == zss",
+          "group": "2_insert@7"
+        },
+        {
+          "command": "ikemen.authoring.browseControllerUses",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st",
+          "group": "2_insert@8"
+        },
+        {
+          "command": "ikemen.authoring.browseTriggerUses",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st",
+          "group": "2_insert@9"
+        },
+        {
+          "command": "zss.wrap.if",
+          "when": "ikemen.activeTextKind == zss && editorHasSelection && ikemen.activeTextWritable",
+          "group": "3_wrap@1"
+        },
+        {
+          "command": "zss.wrap.ifElse",
+          "when": "ikemen.activeTextKind == zss && editorHasSelection && ikemen.activeTextWritable",
+          "group": "3_wrap@2"
+        },
+        {
+          "command": "zss.wrap.for",
+          "when": "ikemen.activeTextKind == zss && editorHasSelection && ikemen.activeTextWritable",
+          "group": "3_wrap@3"
+        },
+        {
+          "command": "zss.wrap.targetGuard",
+          "when": "ikemen.activeTextKind == zss && editorHasSelection && ikemen.activeTextWritable",
+          "group": "3_wrap@4"
+        },
+        {
+          "command": "ikemen.links.show",
+          "group": "1_edit@3"
+        },
+        {
+          "command": "ikemen.links.selection",
+          "when": "editorHasSelection && ikemen.activeTextWritable",
+          "group": "1_edit@4"
+        }
+      ],
+      "ikemen.text.preview": [
+        {
+          "command": "ikemen.textViewers.open",
+          "when": "ikemen.activeTextRole == character",
+          "group": "1_preview@0"
+        },
+        {
+          "command": "air.openAnimationPreview",
+          "when": "ikemen.activeTextKind == air",
+          "group": "1_preview@1"
+        },
+        {
+          "command": "zss.openPalFxEditor",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == air",
+          "group": "1_preview@2"
+        },
+        {
+          "command": "ikemen.def.openVisualWorkspace",
+          "when": "ikemen.activeTextKind == def",
+          "group": "1_preview@3"
+        },
+        {
+          "command": "ikemen.stage.openWorkspace",
+          "when": "ikemen.activeTextRole == stage",
+          "group": "2_role@1"
+        },
+        {
+          "command": "ikemen.ui.openWorkspace",
+          "when": "ikemen.activeTextRole == screenpack || ikemen.activeTextRole == roster",
+          "group": "2_role@2"
+        }
+      ],
+      "ikemen.text.safety": [
+        {
+          "command": "zss.audit.currentFile",
+          "when": "ikemen.activeTextKind == zss",
+          "group": "1_validate@1"
+        },
+        {
+          "command": "ikemen.characterHealth.open",
+          "when": "ikemen.activeTextRole == character",
+          "group": "1_validate@2"
+        },
+        {
+          "command": "ikemen.characterDependencies.open",
+          "when": "ikemen.activeTextRole == character && ikemen.activeTextKind != air",
+          "group": "1_validate@3"
+        }
+      ],
+      "ikemen.text.tools": [
+        {
+          "command": "ikemen.moveLab.open",
+          "when": "ikemen.activeTextRole == character && ikemen.activeTextKind != lua",
+          "group": "1_character@1"
+        },
+        {
+          "command": "ikemen.hitDef.openEditor",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == cmd || ikemen.activeTextKind == txt",
+          "group": "1_character@2"
+        },
+        {
+          "command": "ikemen.helperLab.open",
+          "when": "ikemen.activeTextRole == character && ikemen.activeTextKind != air && ikemen.activeTextKind != lua",
+          "group": "1_character@3"
+        },
+        {
+          "command": "ikemen.explodComposer.open",
+          "when": "ikemen.activeTextRole == character && ikemen.activeTextKind != lua",
+          "group": "1_character@4"
+        },
+        {
+          "command": "ikemen.positionCamera.open",
+          "when": "ikemen.activeTextRole == character || ikemen.activeTextRole == stage",
+          "group": "1_character@5"
+        },
+        {
+          "command": "ikemen.trajectory.openAssist",
+          "when": "ikemen.activeTextRole == character || ikemen.activeTextRole == stage || ikemen.activeTextRole == screenpack",
+          "group": "1_character@5.5"
+        },
+        {
+          "command": "ikemen.commandMovelist.openEditor",
+          "when": "ikemen.activeTextKind == cmd || ikemen.activeTextKind == inp || ikemen.activeTextKind == jnp || ikemen.activeTextKind == dat || (ikemen.activeTextKind == def && ikemen.activeTextRole == character)",
+          "group": "1_character@6"
+        },
+        {
+          "command": "ikemen.selectDef.openWorkspace",
+          "when": "ikemen.activeTextRole == roster",
+          "group": "2_screenpack@1"
+        },
+        {
+          "command": "ikemen.menuModes.openCreator",
+          "when": "ikemen.activeTextRole == screenpack || ikemen.activeTextRole == roster",
+          "group": "2_screenpack@2"
+        }
+      ],
+      "ikemen.text.project": [
+        {
+          "command": "ikemen.productionWorkflow.open",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == air || ikemen.activeTextKind == def",
+          "group": "1_project@1"
+        },
+        {
+          "command": "ikemen.authoring.saveScenario",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == cmd || ikemen.activeTextKind == txt",
+          "group": "1_project@1.5"
+        },
+        {
+          "command": "ikemen.authoring.recordScenarioResult",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == cmd || ikemen.activeTextKind == txt",
+          "group": "1_project@1.6"
+        },
+        {
+          "command": "ikemen.authoring.launchScenario",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == cmd || ikemen.activeTextKind == txt",
+          "group": "1_project@1.7"
+        },
+        {
+          "command": "ikemen.authoring.setConditionValues",
+          "when": "ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st",
+          "group": "1_project@1.8"
+        },
+        {
+          "command": "ikemen.textActions.open",
+          "group": "1_project@2"
+        },
+        {
+          "command": "ikemen.textToolbar.toggleCompanion",
+          "group": "1_project@3"
+        },
+        {
+          "command": "ikemen.textToolbar.toggleGroupedFiles",
+          "group": "1_project@4"
+        },
+        {
+          "command": "ikemen.textToolbar.toggleHeaderOnlyLayout",
+          "group": "1_project@5"
+        },
+        {
+          "command": "ikemen.launchGame",
+          "when": "ikemen.capability.ikemenLaunch",
+          "group": "2_run@1"
+        },
+        {
+          "command": "ikemen.launchMirrorCurrent",
+          "when": "ikemen.capability.ikemenLaunch",
+          "group": "2_run@2"
+        },
+        {
+          "command": "ikemen.launchTrainingCurrent",
+          "when": "ikemen.capability.ikemenLaunch",
+          "group": "2_run@3"
+        }
+      ],
+      "webview/title": [
+        {
+          "command": "ikemen.launchGame",
+          "when": "webviewId =~ /^ikemen/ && ikemen.capability.ikemenLaunch",
+          "group": "navigation@90"
+        },
+        {
+          "command": "ikemen.launchMirrorCurrent",
+          "when": "webviewId =~ /^ikemen/ && ikemen.capability.ikemenLaunch",
+          "group": "navigation@91"
+        },
+        {
+          "command": "ikemen.launchTrainingCurrent",
+          "when": "webviewId =~ /^ikemen/ && ikemen.capability.ikemenLaunch",
+          "group": "navigation@92"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "ikemen.launchGame",
+          "when": "webviewId =~ /^ikemen/ && ikemen.capability.ikemenLaunch",
+          "group": "9_launch@1"
+        },
+        {
+          "command": "ikemen.launchMirrorCurrent",
+          "when": "webviewId =~ /^ikemen/ && ikemen.capability.ikemenLaunch",
+          "group": "9_launch@2"
+        },
+        {
+          "command": "ikemen.launchTrainingCurrent",
+          "when": "webviewId =~ /^ikemen/ && ikemen.capability.ikemenLaunch",
+          "group": "9_launch@3"
+        },
+        {
+          "command": "air.deleteSelectedFromViewer",
+          "when": "(webviewId == ikemenAirWorkspace) && (webviewSection == airActions)",
+          "group": "1_modification@10"
+        },
+        {
+          "command": "sff.deleteSelectedFromViewer",
+          "when": "(webviewSection == sffSprites)",
+          "group": "1_modification@10"
+        },
+        {
+          "command": "snd.deleteSelectedFromViewer",
+          "when": "(webviewSection == sndEntries)",
+          "group": "1_modification@10"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "ikemen.fontLab.open",
+          "group": "ikemaker@20"
+        },
+        {
+          "command": "air.focusActionsBrowser",
+          "when": "ikemen.airSourceReturnAvailable",
+          "group": "navigation@0"
+        },
+        {
+          "command": "air.closeSourceAndReturn",
+          "when": "ikemen.airSourceReturnAvailable",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ikemen.launchGame",
+          "when": "(activeCustomEditorId == ikemen.sffWorkspace || activeCustomEditorId == ikemen.sndWorkspace) && ikemen.capability.ikemenLaunch",
+          "group": "navigation@90"
+        },
+        {
+          "command": "ikemen.launchMirrorCurrent",
+          "when": "(activeCustomEditorId == ikemen.sffWorkspace || activeCustomEditorId == ikemen.sndWorkspace) && ikemen.capability.ikemenLaunch",
+          "group": "navigation@91"
+        },
+        {
+          "command": "ikemen.launchTrainingCurrent",
+          "when": "(activeCustomEditorId == ikemen.sffWorkspace || activeCustomEditorId == ikemen.sndWorkspace) && ikemen.capability.ikemenLaunch",
+          "group": "navigation@92"
+        },
+        {
+          "command": "zss.goToLine",
+          "when": "ikemen.activeTextSupported && config.ikemenZss.textToolbar.enabled && config.ikemenZss.textToolbar.titleActions == compact",
+          "group": "navigation@1"
+        },
+        {
+          "command": "zss.toggleLineComment",
+          "when": "ikemen.activeTextSupported && ikemen.activeTextWritable && config.ikemenZss.textToolbar.enabled && config.ikemenZss.textToolbar.titleActions == compact",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ikemen.textToolbar.openPrimary",
+          "when": "ikemen.activeTextSupported && config.ikemenZss.textToolbar.enabled && config.ikemenZss.textToolbar.titleActions == compact",
+          "group": "navigation@3"
+        },
+        {
+          "command": "ikemen.textActions.open",
+          "when": "ikemen.activeTextSupported && config.ikemenZss.textToolbar.enabled && config.ikemenZss.textToolbar.titleActions == compact",
+          "group": "navigation@4"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "ikemen.assets.open",
+          "when": "resourceExtname == .sff || resourceExtname == .air || resourceExtname == .snd",
+          "group": "navigation@0.1"
+        },
+        {
+          "command": "ikemen.helperLab.open",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .txt)",
+          "group": "navigation@0.4"
+        },
+        {
+          "command": "ikemen.explodComposer.open",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
+          "group": "navigation@0.3"
+        },
+        {
+          "command": "ikemen.positionCamera.open",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
+          "group": "navigation@0.35"
+        },
+        {
+          "command": "ikemen.trajectory.openAssist",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
+          "group": "navigation@0.36"
+        },
+        {
+          "command": "ikemen.moveLab.open",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .air)",
+          "group": "navigation@0.25"
+        },
+        {
+          "command": "ikemen.hitDef.openEditor",
+          "when": "(resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .cmd || resourceExtname == .txt)",
+          "group": "navigation@12.5"
+        },
+        {
+          "command": "ikemen.productionWorkflow.open",
+          "when": "(resourceExtname == .def || resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .air || resourceExtname == .sff || resourceExtname == .snd)",
+          "group": "navigation@14"
+        },
+        {
+          "command": "ikemen.selectDef.openWorkspace",
+          "when": "resourceFilename == select.def",
+          "group": "navigation@15"
+        },
+        {
+          "command": "ikemen.codeStructure.openWorkspace",
+          "when": "(resourceExtname == .zss || resourceExtname == .cns || resourceExtname == .lua)",
+          "group": "navigation@16"
+        },
+        {
+          "command": "ikemen.cnsConverter.open",
+          "when": "(resourceExtname == .cns || resourceExtname == .def)",
+          "group": "navigation@16.5"
+        },
+        {
+          "command": "ikemen.commandMovelist.openEditor",
+          "when": "(resourceExtname == .def || resourceExtname == .cmd || resourceExtname == .inp || resourceExtname == .jnp || resourceExtname == .dat)",
+          "group": "navigation@17"
+        },
+        {
+          "command": "ikemen.def.openVisualWorkspace",
+          "when": "(resourceExtname == .def)",
+          "group": "navigation@18"
+        },
+        {
+          "command": "sff.openViewer",
+          "when": "(resourceExtname == .sff)",
+          "group": "navigation@20"
+        },
+        {
+          "command": "air.openAnimationPreview",
+          "when": "(resourceExtname == .air)",
+          "group": "navigation@20"
+        },
+        {
+          "command": "air.toggleBrowser",
+          "when": "(resourceExtname == .air)",
+          "group": "navigation@21"
+        },
+        {
+          "command": "snd.openViewer",
+          "when": "(resourceExtname == .snd)",
+          "group": "navigation@20"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "ikemen.fontLab.open",
+          "when": "view == ikemen.characterWorkbenches || view == ikemen.tools || view == zssNavigator || view == zssStateControllers || view == zssRegistry",
+          "group": "ikemaker@20"
+        },
+        {
+          "command": "ikemen.workbench.create",
+          "when": "(view == ikemen.characterWorkbenches)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ikemen.workbench.refresh",
+          "when": "(view == ikemen.characterWorkbenches)",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ikemen.code.chooseLanguage",
+          "when": "view == zssNavigator",
+          "group": "navigation@1"
+        },
+        {
+          "command": "zssNavigator.refresh",
+          "when": "(view == zssNavigator)",
+          "group": "navigation"
+        },
+        {
+          "command": "zssControllers.search",
+          "when": "(view == zssStateControllers)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "zssRegistry.refresh",
+          "when": "(view == zssRegistry)",
+          "group": "navigation"
+        },
+        {
+          "command": "zssControllers.clearFilter",
+          "when": "(view == zssStateControllers) && ikemen.controllerFilterActive",
+          "group": "navigation@2"
+        },
+        {
+          "command": "zssStructures.browse",
+          "when": "(view == zssStateControllers)",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "ikemen.workbench.open",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "inline@1"
+        },
+        {
+          "command": "ikemen.workbench.openTextOnly",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ikemen.workbench.openAllCode",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ikemen.workbench.refresh",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ikemen.workbench.addCurrentFile",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "navigation@3"
+        },
+        {
+          "command": "ikemen.character.close",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "inline@2"
+        },
+        {
+          "command": "ikemen.workbench.remove",
+          "when": "(view == ikemen.characterWorkbenches && viewItem == ikemenWorkbench)",
+          "group": "navigation@9"
+        },
+        {
+          "command": "zssControllers.openDocs",
+          "when": "(view == zssStateControllers && (viewItem == zssController || viewItem == zssControllerChanged))",
+          "group": "inline"
+        },
+        {
+          "command": "ikemen.lua.openApiDocs",
+          "when": "(view == zssStateControllers && viewItem == ikemenLuaApi)",
+          "group": "inline"
+        },
+        {
+          "command": "zssControllers.reviewChange",
+          "when": "(view == zssStateControllers && viewItem == zssControllerChanged)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "zssControllers.clearChangeGroup",
+          "when": "(view == zssStateControllers && viewItem == zssControllerChangedGroup)",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "zssControllers.insert",
+          "when": "!editorReadonly && (editorLangId == ikemen-cns || editorLangId == zss || (ikemen.activeTextKind == cns))",
+          "group": "1_modification@3"
+        },
+        {
+          "command": "ikemen.cns.renumberSelectedTriggers",
+          "when": "!isWeb && editorHasSelection && !editorReadonly && (editorLangId == ikemen-cns || (editorLangId == plaintext && resourceExtname =~ /[.]txt$/i))",
+          "group": "1_modification@1"
+        },
+        {
+          "command": "ikemen.cns.fillTriggerNumbersDown",
+          "when": "!isWeb && editorHasSelection && !editorReadonly && (editorLangId == ikemen-cns || (editorLangId == plaintext && resourceExtname =~ /[.]txt$/i))",
+          "group": "1_modification@2"
+        },
+        {
+          "submenu": "ikemen.text.context",
+          "when": "ikemen.activeTextSupported && config.ikemenZss.textToolbar.enabled && config.ikemenZss.textToolbar.contextMenus",
+          "group": "navigation@0"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "sff.toggleOrganizer",
+          "when": "false"
+        },
+        {
+          "command": "sff.toggleLeftPanel",
+          "when": "false"
+        },
+        {
+          "command": "sff.toggleRightPanel",
+          "when": "false"
+        },
+        {
+          "command": "zssControllers.reviewChange",
+          "when": "ikemen.controllerChangesAvailable"
+        },
+        {
+          "command": "zssControllers.clearChangeGroup",
+          "when": "ikemen.controllerChangesAvailable"
+        },
+        {
+          "command": "ikemen.reviewRetryLoadOnError",
+          "when": "ikemen.capability.ikemenLaunch"
+        },
+        {
+          "command": "ikemen.textViewers.open"
+        },
+        {
+          "command": "ikemen.textActions.open"
+        },
+        {
+          "command": "ikemen.textToolbar.openPrimary"
+        },
+        {
+          "command": "ikemen.help.credits"
+        },
+        {
+          "command": "ikemen.textToolbar.toggleCompanion"
+        },
+        {
+          "command": "ikemen.textToolbar.toggleGroupedFiles"
+        },
+        {
+          "command": "ikemen.textToolbar.toggleHeaderOnlyLayout"
+        },
+        {
+          "command": "ikemen.authoringWorkspace.open"
+        },
+        {
+          "command": "ikemen.authoringBrowser.open"
+        },
+        {
+          "command": "ikemen.authoring.explainCurrentBlock",
+          "when": "(ikemen.activeTextKind == zss || ikemen.activeTextKind == cns || ikemen.activeTextKind == st || ikemen.activeTextKind == lua)"
+        },
+        {
+          "command": "ikemen.dockingPrototype.open",
+          "when": "false"
+        },
+        {
+          "command": "ikemen.dockingPrototype.openEditor",
+          "when": "false"
+        },
+        {
+          "command": "ikemen.maps.openBrowser"
+        },
+        {
+          "command": "ikemen.maps.insert"
+        },
+        {
+          "command": "ikemen.maps.configureTextGrammar"
+        },
+        {
+          "command": "air.assignClsn2HitReactionRegion"
+        },
+        {
+          "command": "air.batchApplyClsn2"
+        },
+        {
+          "command": "air.createNew"
+        },
+        {
+          "command": "air.deleteSelectedFromViewer"
+        },
+        {
+          "command": "air.generateGuardProximityHelper"
+        },
+        {
+          "command": "air.openActionLog"
+        },
+        {
+          "command": "air.openAnimationPreview"
+        },
+        {
+          "command": "air.toggleBrowser"
+        },
+        {
+          "command": "air.browseLists"
+        },
+        {
+          "command": "air.focusActionsBrowser"
+        },
+        {
+          "command": "air.closeSourceAndReturn",
+          "when": "ikemen.airSourceReturnAvailable"
+        },
+        {
+          "command": "air.openDockingWorkspaceExperimental",
+          "when": "false"
+        },
+        {
+          "command": "cmd.createNew"
+        },
+        {
+          "command": "cns.createNew"
+        },
+        {
+          "command": "cns.scaleSelectedSizebox"
+        },
+        {
+          "command": "ikemen.animationStandards.open"
+        },
+        {
+          "command": "ikemen.artistIntake.open"
+        },
+        {
+          "command": "ikemen.authoringBridge.install"
+        },
+        {
+          "command": "ikemen.authoringBridge.openGuide"
+        },
+        {
+          "command": "ikemen.character.close"
+        },
+        {
+          "command": "ikemen.character.createNew"
+        },
+        {
+          "command": "ikemen.character.open"
+        },
+        {
+          "command": "ikemen.characterDependencies.open"
+        },
+        {
+          "command": "ikemen.characterHealth.open"
+        },
+        {
+          "command": "ikemen.cnsConverter.character"
+        },
+        {
+          "command": "ikemen.cnsConverter.open"
+        },
+        {
+          "command": "ikemen.codeStructure.openWorkspace"
+        },
+        {
+          "command": "ikemen.commandMovelist.openEditor"
+        },
+        {
+          "command": "ikemen.context.closeCurrent"
+        },
+        {
+          "command": "ikemen.context.indexMetadata"
+        },
+        {
+          "command": "ikemen.context.migrateRegistry"
+        },
+        {
+          "command": "ikemen.context.openRegistry"
+        },
+        {
+          "command": "ikemen.context.show"
+        },
+        {
+          "command": "ikemen.def.createNew"
+        },
+        {
+          "command": "ikemen.def.openVisualWorkspace"
+        },
+        {
+          "command": "ikemen.experience.configure"
+        },
+        {
+          "command": "ikemen.explodComposer.open"
+        },
+        {
+          "command": "ikemen.trajectory.openAssist"
+        },
+        {
+          "command": "ikemen.shader.openWorkshop"
+        },
+        {
+          "command": "ikemen.file.createNew"
+        },
+        {
+          "command": "ikemen.helperLab.open"
+        },
+        {
+          "command": "ikemen.hitDef.openEditor"
+        },
+        {
+          "command": "ikemen.impact.preview"
+        },
+        {
+          "command": "ikemen.lua.createNew"
+        },
+        {
+          "command": "ikemen.luaSupport.installDefinitions"
+        },
+        {
+          "command": "ikemen.luaSupport.status"
+        },
+        {
+          "command": "ikemen.menuModes.openCreator"
+        },
+        {
+          "command": "ikemen.moveConstants.open"
+        },
+        {
+          "command": "ikemen.moveLab.open"
+        },
+        {
+          "command": "ikemen.scaleReview.run"
+        },
+        {
+          "command": "ikemen.scaleReview.toggleMonitoring"
+        },
+        {
+          "command": "ikemen.scaleReview.configureConventions"
+        },
+        {
+          "command": "ikemen.scaleReview.exportConventions"
+        },
+        {
+          "command": "ikemen.scaleReview.importConventions"
+        },
+        {
+          "command": "ikemen.visualBrowser.open"
+        },
+        {
+          "command": "ikemen.authoring.saveScenario"
+        },
+        {
+          "command": "ikemen.authoring.recordScenarioResult"
+        },
+        {
+          "command": "ikemen.authoring.launchScenario"
+        },
+        {
+          "command": "ikemen.authoring.setConditionValues"
+        },
+        {
+          "command": "ikemen.mutations.openHistory"
+        },
+        {
+          "command": "ikemen.navigation.openDefinition"
+        },
+        {
+          "command": "ikemen.openStageScreenpackSpec"
+        },
+        {
+          "command": "ikemen.ownership.auditDef"
+        },
+        {
+          "command": "ikemen.paletteImport.open"
+        },
+        {
+          "command": "ikemen.palette.openWorkspace"
+        },
+        {
+          "command": "ikemen.palette.createTemplate"
+        },
+        {
+          "command": "ikemen.palette.createScratch"
+        },
+        {
+          "command": "ikemen.palette.resumeScratch"
+        },
+        {
+          "command": "ikemen.quickLaunch.openSetup"
+        },
+        {
+          "command": "ikemen.air.openSelectedAnimationReference"
+        },
+        {
+          "command": "ikemen.palettePlayer.open",
+          "when": "false"
+        },
+        {
+          "command": "ikemen.palettePlayer.organize",
+          "when": "false"
+        },
+        {
+          "command": "ikemen.palettePlayer.finishStaged",
+          "when": "false"
+        },
+        {
+          "command": "ikemen.paletteOrganizer.open"
+        },
+        {
+          "command": "ikemen.positionCamera.open"
+        },
+        {
+          "command": "ikemen.productionWorkflow.editProfile"
+        },
+        {
+          "command": "ikemen.productionWorkflow.open"
+        },
+        {
+          "command": "ikemen.productionWorkflow.openGuide"
+        },
+        {
+          "command": "ikemen.projectManager.open"
+        },
+        {
+          "command": "ikemen.engineRegistry.open"
+        },
+        {
+          "command": "ikemen.engineMigration.review"
+        },
+        {
+          "command": "ikemen.engineMigration.installRetained"
+        },
+        {
+          "command": "ikemen.entity.previous",
+          "when": "ikemen.entitySwitchReady"
+        },
+        {
+          "command": "ikemen.projectProfile.create"
+        },
+        {
+          "command": "ikemen.relatedWork.open"
+        },
+        {
+          "command": "ikemen.release.audit"
+        },
+        {
+          "command": "ikemen.release.captureDefaults"
+        },
+        {
+          "command": "ikemen.release.complete"
+        },
+        {
+          "command": "ikemen.release.openProfile"
+        },
+        {
+          "command": "ikemen.selectDef.openLayoutBuilder"
+        },
+        {
+          "command": "ikemen.showBundledToolchain"
+        },
+        {
+          "command": "ikemen.stage.close"
+        },
+        {
+          "command": "ikemen.stage.createInteraction"
+        },
+        {
+          "command": "ikemen.stage.createNew"
+        },
+        {
+          "command": "ikemen.stage.launchRig"
+        },
+        {
+          "command": "ikemen.stage.openWorkspace"
+        },
+        {
+          "command": "ikemen.storyDialogue.openCreator"
+        },
+        {
+          "command": "ikemen.storyboard.create"
+        },
+        {
+          "command": "ikemen.storyboard.createEnding"
+        },
+        {
+          "command": "ikemen.storyboard.createOpening"
+        },
+        {
+          "command": "ikemen.storyboard.open"
+        },
+        {
+          "command": "ikemen.testSessions.open"
+        },
+        {
+          "command": "ikemen.text.createNew"
+        },
+        {
+          "command": "ikemen.throwCreator.open"
+        },
+        {
+          "command": "ikemen.throwCreator.openGuide"
+        },
+        {
+          "command": "ikemen.ui.createNew"
+        },
+        {
+          "command": "ikemen.ui.createPreviewProfile"
+        },
+        {
+          "command": "ikemen.ui.generateCharacterBridge"
+        },
+        {
+          "command": "ikemen.ui.openLuaModule"
+        },
+        {
+          "command": "ikemen.ui.openWorkspace"
+        },
+        {
+          "command": "ikemen.viewer.back"
+        },
+        {
+          "command": "ikemen.viewer.forward"
+        },
+        {
+          "command": "ikemen.viewer.openReference"
+        },
+        {
+          "command": "ikemen.windowsFileAssociations.configure"
+        },
+        {
+          "command": "ikemen.workbench.addCurrentFile"
+        },
+        {
+          "command": "ikemen.workbench.create"
+        },
+        {
+          "command": "ikemen.workbench.open"
+        },
+        {
+          "command": "ikemen.workbench.openTextOnly"
+        },
+        {
+          "command": "ikemen.workbench.openAllCode"
+        },
+        {
+          "command": "ikemen.workbench.refresh"
+        },
+        {
+          "command": "ikemen.workbench.remove"
+        },
+        {
+          "command": "ikemen.workspacePreset.delete"
+        },
+        {
+          "command": "ikemen.workspacePreset.restore"
+        },
+        {
+          "command": "ikemen.workspacePreset.save"
+        },
+        {
+          "command": "inp.createNew"
+        },
+        {
+          "command": "sff.addCharacterRequirement"
+        },
+        {
+          "command": "sff.applyProjectIndexing"
+        },
+        {
+          "command": "sff.auditCharacterRequirements"
+        },
+        {
+          "command": "sff.buildApprovedManifest"
+        },
+        {
+          "command": "sff.compareSprMake2WithBuiltIn"
+        },
+        {
+          "command": "sff.chooseImageEditor"
+        },
+        {
+          "command": "sff.createMissingAxisCopies"
+        },
+        {
+          "command": "sff.createNew"
+        },
+        {
+          "command": "sff.createProjectBuildProfile"
+        },
+        {
+          "command": "sff.cropArchive"
+        },
+        {
+          "command": "sff.suggestAxes"
+        },
+        {
+          "command": "sff.deleteSelectedFromViewer"
+        },
+        {
+          "command": "sff.generateBuildFiles"
+        },
+        {
+          "command": "sff.importLayerFolder"
+        },
+        {
+          "command": "sff.openAliasRegistry"
+        },
+        {
+          "command": "sff.openAssembly"
+        },
+        {
+          "command": "sff.openAddSprites"
+        },
+        {
+          "command": "sff.openCreator"
+        },
+        {
+          "command": "sff.openGroupLog"
+        },
+        {
+          "command": "sff.openProjectBuildProfile"
+        },
+        {
+          "command": "sff.openRequirementsProfile"
+        },
+        {
+          "command": "sff.openSprMakerText"
+        },
+        {
+          "command": "sff.openViewer"
+        },
+        {
+          "command": "sff.openBrowser"
+        },
+        {
+          "command": "sff.toggleBrowser"
+        },
+        {
+          "command": "sff.browseLists"
+        },
+        {
+          "command": "sff.reviewDismissedLayerWarnings"
+        },
+        {
+          "command": "sff.reviewLayerParts"
+        },
+        {
+          "command": "sff.reviewRedundantLayers"
+        },
+        {
+          "command": "sff.reviewUnassignedSprites"
+        },
+        {
+          "command": "sff.showArtistHandoffGuide"
+        },
+        {
+          "command": "sff.showNamingStandard"
+        },
+        {
+          "command": "snd.chooseAudioEditor"
+        },
+        {
+          "command": "snd.createNew"
+        },
+        {
+          "command": "snd.deleteSelectedFromViewer"
+        },
+        {
+          "command": "snd.openMakerText"
+        },
+        {
+          "command": "snd.openBatchIntake"
+        },
+        {
+          "command": "snd.openViewer"
+        },
+        {
+          "command": "snd.browseLists"
+        },
+        {
+          "command": "zss.contextualRecommendations",
+          "when": "config.ikemenZss.contextualRecommendations.mode != off"
+        },
+        {
+          "command": "ikemen.authoring.openCurrentSymbol"
+        },
+        {
+          "command": "ikemen.codeStructure.focusCurrent"
+        },
+        {
+          "command": "ikemen.comments.assist",
+          "when": "config.ikemenZss.commentAssistance.mode != off"
+        },
+        {
+          "command": "ikemen.triggers.browseInsert"
+        },
+        {
+          "command": "ikemen.triggers.editArguments"
+        },
+        {
+          "command": "ikemen.functions.browseInsert"
+        },
+        {
+          "command": "ikemen.statedef.create"
+        },
+        {
+          "command": "zss.audit.currentFile"
+        },
+        {
+          "command": "zss.audit.workspace"
+        },
+        {
+          "command": "zss.createNew"
+        },
+        {
+          "command": "zss.goToLine"
+        },
+        {
+          "command": "zss.openControllers"
+        },
+        {
+          "command": "zss.openPalFxEditor"
+        },
+        {
+          "command": "zss.openProjectData"
+        },
+        {
+          "command": "zss.toggleLineComment"
+        },
+        {
+          "command": "zss.updates.checkDefNow"
+        },
+        {
+          "command": "zss.updates.checkNow"
+        },
+        {
+          "command": "zss.updates.showLastReport"
+        },
+        {
+          "command": "zss.wrap.ignoreHitPause"
+        },
+        {
+          "command": "zss.wrap.ignoreHitPausePersistent"
+        },
+        {
+          "command": "zss.wrap.persistent"
+        },
+        {
+          "command": "zssStructures.browse"
+        },
+        {
+          "command": "zssStructures.insert"
+        },
+        {
+          "command": "zss.wrap.if"
+        },
+        {
+          "command": "zss.wrap.ifElse"
+        },
+        {
+          "command": "zss.wrap.for"
+        },
+        {
+          "command": "zss.wrap.targetGuard"
+        },
+        {
+          "command": "ikemen.zssLearning.open"
+        },
+        {
+          "command": "ikemen.authoring.openRecipes"
+        },
+        {
+          "command": "ikemen.authoring.openSymbols"
+        },
+        {
+          "command": "ikemen.authoring.browseFunctions"
+        },
+        {
+          "command": "ikemen.authoring.browseVariables"
+        },
+        {
+          "command": "ikemen.authoring.browseLocals"
+        },
+        {
+          "command": "ikemen.authoring.browseRedirects"
+        },
+        {
+          "command": "ikemen.authoring.browseControllerUses"
+        },
+        {
+          "command": "ikemen.authoring.browseTriggerUses"
+        },
+        {
+          "command": "ikemen.authoring.browseConstants"
+        },
+        {
+          "command": "ikemen.authoring.browseCommands"
+        },
+        {
+          "command": "ikemen.authoring.browseStates"
+        },
+        {
+          "command": "ikemen.authoring.browseHelpers"
+        },
+        {
+          "command": "ikemen.authoring.browseResources"
+        },
+        {
+          "command": "ikemen.authoring.openExamples"
+        },
+        {
+          "command": "ikemen.authoring.openFavorites"
+        },
+        {
+          "command": "zssControllers.clearFilter",
+          "when": "ikemen.controllerFilterActive"
+        },
+        {
+          "command": "zssControllers.insert"
+        },
+        {
+          "command": "zssControllers.openDocs"
+        },
+        {
+          "command": "zssControllers.search"
+        },
+        {
+          "command": "ikemen.lua.insertApi"
+        },
+        {
+          "command": "ikemen.lua.goToFunction"
+        },
+        {
+          "command": "ikemen.lua.openApiDocs"
+        },
+        {
+          "command": "zssNavigator.refresh"
+        },
+        {
+          "command": "zssNavigator.reveal"
+        },
+        {
+          "command": "zssRegistry.refresh"
+        },
+        {
+          "command": "sff.refreshGroupLog"
+        },
+        {
+          "command": "air.refreshActionLog"
+        },
+        {
+          "command": "ikemen.workspaceSetup.change"
+        },
+        {
+          "command": "ikemen.engineTarget.choose"
+        },
+        {
+          "command": "ikemen.workspaceSetup.pin"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "IKEMaker",
+      "properties": {
+        "ikemenZss.ikeMeterPowerShellPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Optional absolute path to trusted installed PowerShell 7 pwsh.exe for IKeMeter. Empty checks actual PATH, Program Files and the current user installed Codex runtime. Workspace executable overrides are ignored."
+        },
+        "ikemenZss.ikeMeterLauncher": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Optional explicitly selected Start-IKeMeter.ps1 from an extracted local tester package. Empty uses the verified bundled tester. Workspace values never select executable app code. Connect stays explicit."
+        },
+        "ikemenZss.destinationColors": {
+          "type": "string",
+          "enum": [
+            "subtle",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Use the shared restrained destination accents on navigation controls.",
+            "Keep navigation controls neutral while retaining their text labels, tooltips, focus states, and behavior."
+          ],
+          "default": "subtle",
+          "scope": "window",
+          "description": "Shared IKEMaker destination-color presentation. This changes navigation appearance only and never changes files, routing, or action semantics."
+        },
+        "ikemenZss.paletteBackgroundColor": {
+          "type": "string",
+          "default": "#00F5BA",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "scope": "resource",
+          "description": "Protected RGB color used for palette index 0 during provisional CS preparation. #00F5BA is the JNP standard; other projects may configure their own."
+        },
+        "ikemenZss.paletteBackgroundSimilarityThreshold": {
+          "type": "number",
+          "default": 24,
+          "minimum": 0,
+          "maximum": 255,
+          "scope": "resource",
+          "description": "RGB-distance guard around the protected palette background. Visible sprite colors inside this range receive unique provisional replacements so they cannot be confused with transparency."
+        },
+        "ikemenZss.actPaletteOrder": {
+          "type": "string",
+          "enum": [
+            "index",
+            "reversed"
+          ],
+          "enumDescriptions": [
+            "ACT file order: first stored RGB color is index 0.",
+            "Reversed Photoshop method: reverse the 256 RGB entries when moving between ACT and SFF index order."
+          ],
+          "default": "index",
+          "scope": "window",
+          "description": "Remembered ACT import/export table convention. ACT files contain no reliable producer identity, so each preview can override this choice."
+        },
+        "ikemenZss.openIkemenToolsOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Open the IKEMaker activity-bar panel after VS Code finishes restoring its window. Disable this to retain Explorer or the previously active sidebar."
+        },
+        "ikemenZss.openHomeOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Open IKEMaker Home when VS Code starts with nothing open. It never opens over a restored file, unsaved work or a startup question."
+        },
+        "ikemenZss.textToolbar.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Enable cohesive IKEMaker title actions, nested context menus, and the optional text-toolbar companion for supported authoring files."
+        },
+        "ikemenZss.textToolbar.headerOnlyLayout": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Hide native VS Code editor tabs and editor scrollbars across this workspace so IKEMaker Code Navigation acts as the visible text header. The toggle command preserves and restores prior workspace values. This affects every editor group in the workspace."
+        },
+        "ikemenZss.textToolbar.groupedFiles": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Group the active entity's files in IKEMaker Code Navigation and reduce VS Code's native tab display to one visible tab per editor group across this workspace/window. The prior workspace tab value is preserved and restored. Mutually exclusive with Header-Only Text Layout; no global user preference is changed."
+        },
+        "ikemenZss.authoring.catalogOrder": {
+          "type": "string",
+          "enum": [
+            "recent",
+            "most-used",
+            "alphabetical"
+          ],
+          "enumDescriptions": [
+            "Show explicit favorites first, followed by recently inserted items.",
+            "Show explicit favorites first, followed by the most frequently inserted items.",
+            "Show explicit favorites first, followed by catalog/family alphabetical order."
+          ],
+          "default": "recent",
+          "scope": "resource",
+          "description": "Ordering for the authored-function and trigger/expression insertion pickers. Search is always available and favorites always stay first."
+        },
+        "ikemenZss.commentAssistance.mode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "manual"
+          ],
+          "enumDescriptions": [
+            "Hide the editor-menu action and do not create comment drafts.",
+            "Offer only explicit, deterministic, previewed comment actions; no automatic suggestions or AI calls."
+          ],
+          "default": "manual",
+          "scope": "resource",
+          "description": "Controls deterministic source-comment assistance. Manual mode never inserts or saves without explicit review."
+        },
+        "ikemenZss.contextualRecommendations.mode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "manual",
+            "suggestions"
+          ],
+          "enumDescriptions": [
+            "Hide contextual recommendation actions and create no suggestions.",
+            "Show the explicit contextual-recommendations command only.",
+            "Also offer a quiet native lightbulb when the current ZSS line has a reviewed catalog match."
+          ],
+          "default": "manual",
+          "scope": "resource",
+          "description": "Controls deterministic catalog-backed recommendations. No mode inserts, saves, or calls AI without an explicit choice."
+        },
+        "ikemenZss.textToolbar.titleActions": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "off"
+          ],
+          "default": "compact",
+          "scope": "window",
+          "description": "Show at most four context-aware IKEMaker actions in supported text-editor title bars, or keep the native title bar clear."
+        },
+        "ikemenZss.textToolbar.contextMenus": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Show one nested IKEMaker right-click menu in supported text editors instead of many unrelated root commands."
+        },
+        "ikemenZss.cmdFiles.detectBatchScripts": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Open .cmd files that are clearly Windows batch scripts (for example starting with @echo off) in the Batch language instead of as IKEMEN command files. Files with [Command], [Statedef] or command = lines are never switched."
+        },
+        "ikemenZss.textToolbar.companion.followActiveEditor": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "While the optional Text Toolbar Companion is open, follow the active supported IKEMaker text editor."
+        },
+        "ikemenZss.extensionUpdates.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Allow a startup availability check when the configured interval has elapsed. Updates are never downloaded or installed without explicit review and approval."
+        },
+        "ikemenZss.extensionUpdates.feedUrl": {
+          "type": "string",
+          "default": "https://raw.githubusercontent.com/JustNoPoint/ikemaker/main/updates/beta.json",
+          "scope": "application",
+          "description": "Reviewed HTTPS manifest for IKEMaker updates. The beta feed selects exact immutable packages rather than GitHub's latest-release alias."
+        },
+        "ikemenZss.extensionUpdates.channel": {
+          "type": "string",
+          "enum": [
+            "beta"
+          ],
+          "default": "beta",
+          "scope": "application",
+          "description": "IKEMaker distribution channel to follow."
+        },
+        "ikemenZss.extensionUpdates.intervalHours": {
+          "type": "number",
+          "default": 24,
+          "minimum": 1,
+          "maximum": 720,
+          "scope": "application",
+          "description": "Minimum number of hours between automatic availability checks."
+        },
+        "ikemenZss.extensionUpdates.downloadInstallEnabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Allow IKEMaker to download and apply its own verified updates according to the chosen manual or automatic policy. Turning this off keeps update checks informational only."
+        },
+        "ikemenZss.extensionUpdates.autoUpdateEnabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Automatically use the selected IKEMaker update method when an automatic check finds a verified update. The app is never reloaded automatically. Turning download/install permission off also turns this off."
+        },
+        "ikemenZss.extensionUpdates.installMode": {
+          "type": "string",
+          "enum": [
+            "backup-and-update",
+            "update-without-backup",
+            "keep-as-new-build"
+          ],
+          "enumDescriptions": [
+            "Back up the installed IKEMaker folder before installing the verified update.",
+            "Install the verified update without first copying the installed IKEMaker folder.",
+            "Download and verify a versioned VSIX as a separate build package without replacing the active build."
+          ],
+          "default": "backup-and-update",
+          "scope": "application",
+          "description": "Preferred IKEMaker update action. Manual updates ask for final approval; explicitly enabled automatic updating uses this method without another install prompt."
+        },
+        "ikemenZss.extensionUpdates.trustedAssetHosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com"
+          ],
+          "scope": "application",
+          "description": "Additional HTTPS hosts allowed for exact update assets. The feed host is always allowed; downloaded bytes must also match the published size and SHA-256."
+        },
+        "ikemenZss.extensionUpdates.maxDownloadMB": {
+          "type": "number",
+          "default": 128,
+          "minimum": 1,
+          "maximum": 512,
+          "scope": "application",
+          "description": "Hard download-size ceiling for an IKEMaker VSIX update."
+        },
+        "ikemenZss.authorName": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Default author name used by reviewed character starter creation."
+        },
+        "ikemenZss.productionWorkflow.actor": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Team name recorded on workflow and ticket updates. When empty, the configured author name is used; otherwise updates use the neutral label Team member."
+        },
+        "ikemenZss.mutationBackups": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Create compact hidden backups before direct visual-editor and generated-profile writes.",
+          "deprecationMessage": "Use ikemenZss.backupVersions to keep previous versions automatically, or use Make Backup for a manual copy."
+        },
+        "ikemenZss.mutationHistory": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Record direct visual-editor writes in .ikemen-tools/mutations.json with hashes and backup locations."
+        },
+        "ikemenZss.mutationHistoryLimit": {
+          "type": "number",
+          "default": 200,
+          "minimum": 10,
+          "maximum": 2000,
+          "scope": "resource",
+          "description": "Maximum direct-write history entries retained per mutation root."
+        },
+        "ikemenZss.experience.zss": {
+          "type": "string",
+          "enum": [
+            "learning",
+            "advanced"
+          ],
+          "default": "learning",
+          "scope": "resource",
+          "description": "ZSS explanation density. Expanded adds guidance; Compact uses denser presentation while keeping help available."
+        },
+        "ikemenZss.experience.lua": {
+          "type": "string",
+          "enum": [
+            "learning",
+            "advanced"
+          ],
+          "default": "learning",
+          "scope": "resource",
+          "description": "Lua presentation level for IKEMEN frontend, module, and hook authoring."
+        },
+        "ikemenZss.experience.cns": {
+          "type": "string",
+          "enum": [
+            "learning",
+            "advanced"
+          ],
+          "default": "learning",
+          "scope": "resource",
+          "description": "CNS presentation level, configured independently from ZSS and Lua."
+        },
+        "ikemenZss.experience.assets": {
+          "type": "string",
+          "enum": [
+            "learning",
+            "advanced"
+          ],
+          "default": "learning",
+          "scope": "resource",
+          "description": "SFF, AIR, SND, and palette presentation level."
+        },
+        "ikemenZss.experience.stageUi": {
+          "type": "string",
+          "enum": [
+            "learning",
+            "advanced"
+          ],
+          "default": "learning",
+          "scope": "resource",
+          "description": "Stage and screenpack presentation level."
+        },
+        "ikemenZss.story.portraitGroup": {
+          "type": "number",
+          "default": 9100,
+          "minimum": 0,
+          "maximum": 99999,
+          "scope": "resource",
+          "description": "Project-configurable suggested SFF group for native Dialogue portraits. Indices 0-19 are presented as reaction slots; this is a workflow convention, not an IKEMEN requirement."
+        },
+        "ikemen.codingLanguage": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "auto",
+            "cns",
+            "zss"
+          ],
+          "default": "auto",
+          "description": "Preferred character code syntax for HitDef, Helper Lab, spatial and trajectory authoring, Throw Maker and Dialogue copy. Auto follows the HitDef source or the assigned character state files. Applying edits always uses the destination file syntax."
+        },
+        "zssNavigator.showWorkspaceFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show workspace character code files below the active file in Code Navigator."
+        },
+        "ikemenZss.mapPrefix": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "deprecationMessage": "Use ikemenZss.mapPrefixes to allow multiple project namespaces.",
+          "description": "Legacy single allowed map prefix. Empty disables it."
+        },
+        "ikemenZss.functionPrefix": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "deprecationMessage": "Use ikemenZss.functionPrefixes to allow multiple project namespaces.",
+          "description": "Legacy single allowed function prefix. Empty disables it."
+        },
+        "ikemenZss.mapPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Allowed prefixes for project-owned map names. Leave empty for no prefix warnings. Configure per workspace or workspace folder to tie rules to a project."
+        },
+        "ikemenZss.functionPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Allowed prefixes for project-owned ZSS function names. Leave empty for no prefix warnings. Configure per workspace or workspace folder to tie rules to a project."
+        },
+        "ikemenZss.generatedSymbolPrefix": {
+          "type": "string",
+          "default": "IkZss_",
+          "scope": "resource",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Prefix used by generated guard-proximity and hit-reaction helper symbols. Configure per workspace or workspace folder."
+        },
+        "ikemenZss.guardHelperSymbolPrefix": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "pattern": "^$|^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Optional guard-helper-specific prefix. Empty uses generatedSymbolPrefix."
+        },
+        "ikemenZss.hitReactionSymbolPrefix": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "pattern": "^$|^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Optional hit-reaction-helper-specific prefix. Empty uses generatedSymbolPrefix."
+        },
+        "ikemenZss.maxAuditFiles": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Maximum workspace ZSS files scanned by the registry and full audit."
+        },
+        "ikemenZss.validation.enabledLevels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "convention",
+              "suggestion"
+            ]
+          },
+          "default": [
+            "error",
+            "warning",
+            "convention",
+            "suggestion"
+          ],
+          "description": "Validation levels shown by the editor. Project convention and suggestion checks can be disabled without hiding engine errors."
+        },
+        "ikemenZss.validation.disabledConventionRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Convention diagnostic codes to suppress, such as map-prefix or function-prefix. The project registry may also define this list."
+        },
+        "ikemenZss.authorRules.opponentAvailability": {
+          "type": "string",
+          "enum": [
+            "off",
+            "information",
+            "warning"
+          ],
+          "enumDescriptions": [
+            "Do not apply this author's opponent-availability convention.",
+            "Show this author's contextual team-mode advice as information.",
+            "Show this author's contextual team-mode advice as warnings."
+          ],
+          "default": "off",
+          "scope": "resource",
+          "description": "Optional rule belonging to the author selected by ikemenZss.authorName. Reviews actual P2, ... redirects and their persistent selected-opponent contract; it does not flag p2dist, p2life, or other p2-prefixed triggers. Off by default and inactive when no author is identified; this is not a game or engine rule. Rule ID: opponent-guard."
+        },
+        "ikemenZss.diagnostics.unusedLetSeverity": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "information",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Report unused ZSS locals as authoring errors without blocking save or run.",
+            "Report unused ZSS locals as warnings.",
+            "Report unused ZSS locals as information.",
+            "Disable only the unused-local diagnostic."
+          ],
+          "default": "error",
+          "scope": "resource",
+          "description": "Severity for local variables declared with let whose value is never read as $name within its lexical scope. Function return locals are excluded. This is an IKEMaker authoring diagnostic, not an IKEMEN parser error. Rule ID: unused-let."
+        },
+        "ikemenZss.diagnostics.syntax.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Enable conservative, read-only ZSS and CNS syntax-hygiene diagnostics. Individual rules can be controlled below."
+        },
+        "ikemenZss.diagnostics.syntax.debugFloods": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn about potentially absent entities and fractional values written to integer character variables."
+        },
+        "ikemenZss.diagnostics.syntax.missingSemicolons": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report high-confidence missing ZSS statement terminators. Multiline and final controller parameters are not guessed."
+        },
+        "ikemenZss.diagnostics.syntax.duplicateParameters": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report repeated controller parameters while allowing repeated CNS trigger lines."
+        },
+        "ikemenZss.diagnostics.syntax.unknownControllers": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report controller declarations absent from the bundled authoring vocabulary. Known target-incompatible controllers remain the responsibility of engine-capability diagnostics."
+        },
+        "ikemenZss.diagnostics.syntax.unknownTriggers": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Opt in to warnings for unknown call-form triggers/functions in proven expression positions. Off by default because externally supplied functions may be valid."
+        },
+        "ikemenZss.diagnostics.syntax.structure": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report unmatched ZSS braces, unterminated strings, and unclosed section headers."
+        },
+        "ikemenZss.diagnostics.syntax.controlFlow": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report break/continue outside compatible blocks and duplicate default cases in one switch."
+        },
+        "ikemenZss.diagnostics.syntax.ignoredNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "External controller, trigger, or function names that conservative unknown-name diagnostics should accept."
+        },
+        "ikemenZss.authoring.intentAliases": {
+          "type": "object",
+          "default": {},
+          "scope": "resource",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "description": "Optional recognition phrases for controller, structure, and recipe search. Map a phrase such as 'my stop motion' to 'velset', or to an array of existing terms. Aliases affect discovery only and never rewrite code."
+        },
+        "ikemenZss.impactPreview.maxFiles": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Maximum text files inspected by a cross-file change-impact preview. The scan stops and reports truncation at this budget."
+        },
+        "ikemenZss.impactPreview.maxFileBytes": {
+          "type": "number",
+          "default": 2097152,
+          "minimum": 1024,
+          "maximum": 16777216,
+          "description": "Maximum size of one text file inspected by change-impact preview. Larger files are skipped and reported."
+        },
+        "zssNavigator.maxWorkspaceFiles": {
+          "type": "number",
+          "default": 500,
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "Maximum number of ZSS files indexed by ZSS Navigator."
+        },
+        "ikemenZss.updates.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check the latest official IKEMEN release and documentation sources when the configured interval has elapsed."
+        },
+        "ikemenZss.updates.intervalDays": {
+          "type": "number",
+          "default": 7,
+          "minimum": 1,
+          "maximum": 365,
+          "description": "Days between automatic upstream checks. Checks run only while VS Code is open."
+        },
+        "ikemenZss.updates.autoUpdateCoding": {
+          "type": "boolean",
+          "default": true,
+          "description": "After an automatic check, add new controller and trigger names and help to the editors. Turn this off to be told about them and add them yourself in the Update Center. Project files, the selected engine build and the installed app are not changed."
+        },
+        "ikemenZss.updates.maxWorkspaceFiles": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Maximum project files scanned for removed or renamed feature candidates."
+        },
+        "ikemenZss.engine.showOtherVersions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show discoverable features from other engine targets as disabled controls with their version requirement. This never enables unsupported output."
+        },
+        "ikemenZss.engine.customKnowledgeSources": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "description": "Optional HTTPS URLs for declarative custom-fork engine catalogs. Imported claims remain observed/unverified until checked locally; remote content is never executed."
+        },
+        "ikemenZss.docs.autoUpdateOffline": {
+          "type": "boolean",
+          "default": false,
+          "description": "Download current IKEMEN documentation without asking when the automatic check interval has passed. Off by default. Project files are not changed."
+        },
+        "ikemenZss.docs.offlineUpdatesEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show offline-library update actions alongside IKEMEN documentation checks. Downloads occur only after explicit confirmation."
+        },
+        "ikemenZss.sizeboxReferenceXscale": {
+          "type": "number",
+          "default": 1.185,
+          "exclusiveMinimum": 0,
+          "description": "Project reference xscale used by the contextual CNS sizebox converter."
+        },
+        "ikemenZss.scaleReview.monitoring": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Default-off character xscale/yscale change monitoring. Use the per-character header toggle to opt in. Monitoring only reports a review; it never edits or saves files. Manual Character Scale Review is always available."
+        },
+        "ikemenZss.sizeboxReferenceYscale": {
+          "type": "number",
+          "default": 1.185,
+          "exclusiveMinimum": 0,
+          "description": "Project reference yscale used by the contextual CNS sizebox converter."
+        },
+        "ikemenZss.sprMake2Path": {
+          "type": "string",
+          "default": "sprmake2.exe",
+          "description": "Optional SprMaker2 override. The Windows extension includes a ready-to-use copy and also honors a project's _development/tools/mugen-build copy."
+        },
+        "ikemenZss.ikemenPath": {
+          "type": "string",
+          "default": "",
+          "description": "Full path to Ikemen_GO.exe. When empty, the extension searches upward from the current file."
+        },
+        "ikemenZss.defaultTrainingCharacter": {
+          "type": "string",
+          "default": "",
+          "description": "Character DEF used when no character can be inferred from the current editor."
+        },
+        "ikemenZss.defaultTrainingStage": {
+          "type": "string",
+          "default": "stages/stage0.def",
+          "description": "Default stage used by the one-click mirror training launcher."
+        },
+        "ikemenZss.additionalSourceExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Additional filename extensions IKEMaker should include while discovering character files. Enter values such as cfg or inc without a leading dot. DEF-assigned files are recognized by their assigned role even when their extension is unconventional."
+        },
+        "ikemenZss.additionalCodeExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Optional extensions to display as character code when they are not assigned through a DEF. A DEF-assigned .txt state/options file is recognized automatically and does not need to be added here."
+        },
+        "ikemenZss.testProfile": {
+          "type": "string",
+          "default": "default",
+          "enum": [
+            "default",
+            "sf6",
+            "dsvssf",
+            "ds4",
+            "hdbz"
+          ],
+          "description": "Active IKEMaker test profile. Universal tests remain available; game-specific tests require an explicit matching profile."
+        },
+        "ikemenZss.stageRigMoveSpeed": {
+          "type": "number",
+          "default": 2,
+          "exclusiveMinimum": 0,
+          "description": "World-coordinate pixels moved per tick by the development-only IKEMaker Stage Rig."
+        },
+        "ikemenZss.stageRigFineMoveSpeed": {
+          "type": "number",
+          "default": 0.5,
+          "exclusiveMinimum": 0,
+          "description": "Fine-adjustment speed used while holding game button X in the IKEMaker Stage Rig."
+        },
+        "ikemenZss.stageRigFastMoveSpeed": {
+          "type": "number",
+          "default": 8,
+          "exclusiveMinimum": 0,
+          "description": "Fast-traversal speed used while holding game button Y in the IKEMaker Stage Rig."
+        },
+        "ikemenZss.sffDefaultFilename": {
+          "type": "string",
+          "default": "Character.sff",
+          "description": "Default output filename offered by the SFF build commands."
+        },
+        "ikemenZss.sffProjectProfile": {
+          "type": "string",
+          "default": "default",
+          "scope": "resource",
+          "description": "Remembered SFF build/animation profile. Default uses universal rules; projects and users may select or create another local profile."
+        },
+        "ikemenZss.sffAutoSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically write direct SFF axis edits after a short delay. Keep disabled when the SprMaker2 manifest is authoritative.",
+          "deprecationMessage": "Use IKEMaker Auto Save (ikemenZss.autoSave)."
+        },
+        "ikemenZss.sffCreateBackups": {
+          "type": "boolean",
+          "default": false,
+          "description": "Create timestamped backups before direct SFF or manifest edits. Disable only when external version control or another backup system is authoritative.",
+          "deprecationMessage": "Use ikemenZss.backupVersions to keep previous versions automatically, or use Make Backup for a manual copy."
+        },
+        "ikemenZss.sffNamingProfile": {
+          "type": "string",
+          "enum": [
+            "jnp",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Display names, families, and aliases from the optional JNP Shared Fighter Standard.",
+            "Disable project numbering guidance while retaining custom names and native SFF/AIR validation."
+          ],
+          "default": "none",
+          "scope": "resource",
+          "description": "Optional project-specific SFF numbering and naming profile. This never controls native IKEMEN/MUGEN validation."
+        },
+        "ikemenZss.sffNumberingWarnings": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Allow warnings produced specifically by the optional JNP numbering profile. Native SFF/AIR integrity checks remain enabled independently."
+        },
+        "ikemenZss.defCommonPathMarkers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "common",
+            "shared",
+            "template",
+            "universal",
+            "external"
+          ],
+          "scope": "resource",
+          "description": "Folder-name markers treated as shared/common ownership when coloring file references in IKEMEN DEF files. References resolving outside the DEF folder and stcommon assignments are always shared."
+        },
+        "ikemenZss.ffmpegPath": {
+          "type": "string",
+          "default": "ffmpeg",
+          "description": "Path to FFmpeg for sprite and animation tools, stage audio, and SND processing. Process Audio uses it for pitch, tempo, speed, sample rate, bit depth, and batch downsampling."
+        },
+        "ikemenZss.imageMagickPath": {
+          "type": "string",
+          "default": "magick",
+          "description": "Optional ImageMagick executable used only as a fallback when SFF Creator encounters a BMP or PCX variant outside its native converters. Standard uncompressed indexed/24/32-bit BMP, RLE8 BMP, indexed PCX, and three-plane true-color PCX intake does not require ImageMagick."
+        },
+        "ikemenZss.imageEditorPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Image editor executable used by the SFF Image Editor button. Leave blank to use the operating-system default; choose Photoshop.exe to open sprites in Photoshop."
+        },
+        "ikemenZss.audioEditorPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Audio editor executable used by the SND workspace. Leave blank to choose Audacity or another editor when first needed."
+        },
+        "ikemenZss.sndMakerPath": {
+          "type": "string",
+          "default": "sndmaker.exe",
+          "description": "Optional SndMaker override. The Windows extension includes a ready-to-use copy and also honors a project's _development/tools/mugen-build copy."
+        },
+        "ikemenZss.sndCreateBackups": {
+          "type": "boolean",
+          "default": false,
+          "description": "Create timestamped backups before sound profile, CommonFX DEF, manifest, or SND rebuild changes.",
+          "deprecationMessage": "Use ikemenZss.backupVersions to keep previous versions automatically, or use Make Backup for a manual copy."
+        },
+        "ikemenZss.paletteLibraryPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Project folder containing reusable ACT or indexed PNG palettes shown in the SFF palette library. Configure per workspace folder so different games or characters can use separate libraries."
+        },
+        "ikemenZss.animationStandardDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Warn when an AIR file is missing actions from the selected character animation standard sets."
+        },
+        "ikemenZss.animationStandardSets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "ikemen-1.0-character-core"
+          ],
+          "scope": "resource",
+          "description": "Animation standard set IDs used by AIR diagnostics. Project requirement profiles may add stricter project-only standards separately."
+        },
+        "ikemenZss.airLegacyReferenceDiagnostics": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Show informational notices for explicitly archived or unreferenced legacy AIR actions whose sprites were intentionally removed from the SFF. Required and confirmed runtime references remain visible regardless of this setting."
+        },
+        "ikemenZss.airAutoOpenWorkspace": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Open the visual AIR companion workspace beside editable AIR code. Disable this to open it only through AIR: Open Animation & Layer Preview."
+        },
+        "ikemenZss.characterHealth.checkUnknownParameters": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Compare legacy CNS and CMD controller options with the bundled IKEMEN GO 1.0 documentation. Disable for a custom dialect, or choose Custom / conservative in Character Health without changing this setting."
+        },
+        "ikemenZss.characterHealth.allowedParameters": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Additional project-defined legacy controller parameter names that Character Health should accept."
+        },
+        "ikemenZss.characterHealth.ignoredRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Character Health rule codes hidden for this workspace or project. Engine errors should only be suppressed after review."
+        },
+        "ikemenZss.viewerSharedFxDefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Additional native CommonFX DEF files for viewer navigation. Relative paths resolve from the character, then the game root and data folder. Character DEF fx assignments and sound profiles are also read. Duplicate prefixes require an explicit archive choice."
+        },
+        "ikemenZss.autoSave": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Automatically save reviewed AIR visual edits, sprite-axis edits, and Workflow drafts. Off by default. Text editor autosave is configured separately with VS Code files.autoSave. Explicit Save and Apply actions still save."
+        },
+        "ikemenZss.viewerColorCoding": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Use distinct SFF, AIR, and SND viewer background tints plus semantic button colors. Disable to use the standard VS Code theme colors only. While this setting is left unset, a normal dark theme shows the viewers in Fighter Factory Studio Dark colors instead; setting it to true or false in settings.json keeps your VS Code theme. Reopen an asset viewer after changing."
+        },
+        "ikemenZss.viewer.codeSuggestions": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "shortcut"
+          ],
+          "enumDescriptions": [
+            "Suggestions appear beside the cursor as you type, like in a normal VS Code editor. Nothing is inserted until you choose it.",
+            "Suggestions appear only when you press Ctrl+Space or select Suggest."
+          ],
+          "default": "automatic",
+          "scope": "window",
+          "description": "When the Text Editor Viewer shows code suggestions."
+        },
+        "ikemenZss.viewer.crosshair": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "style": "full",
+            "color": "",
+            "width": 1
+          },
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "type": "string",
+              "enum": [
+                "full",
+                "short",
+                "dashed",
+                "none"
+              ],
+              "default": "full"
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^$|^#[0-9a-fA-F]{6}$",
+              "default": ""
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 8,
+              "default": 1
+            }
+          },
+          "description": "SFF and AIR canvas crosshair. Empty color preserves each viewer’s default. Reopen the viewer after changing this setting. This changes the guide only."
+        },
+        "ikemenZss.viewer.switchTabOnOpen": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": true,
+          "description": "Focus SFF, AIR and SND viewer tabs when opening an asset. Turn off to open a new background tab and keep the current tab selected. Explicit navigation and automatic preview requests keep their own focus behavior."
+        },
+        "ikemenZss.viewer.syncSpriteSelection": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": false,
+          "description": "Synchronize sprite selection between clean SFF viewer tabs for the same unchanged archive. Transfer tabs and tabs with pending edits retain their selection."
+        },
+        "ikemenZss.viewer.sffAppearance": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "fontScale": 100,
+            "buttonScale": 100,
+            "gapScale": 100,
+            "cornerRadius": 0,
+            "separators": true
+          },
+          "additionalProperties": false,
+          "properties": {
+            "fontScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "buttonScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "gapScale": {
+              "type": "number",
+              "minimum": 50,
+              "maximum": 200
+            },
+            "cornerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "separators": {
+              "type": "boolean"
+            }
+          },
+          "description": "SFF viewer text/control size, gaps, corners and separators. Reopen this viewer to apply. Percentages default to100 and preserve existing styling."
+        },
+        "ikemenZss.viewer.airAppearance": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "fontScale": 100,
+            "buttonScale": 100,
+            "gapScale": 100,
+            "cornerRadius": 0,
+            "separators": true
+          },
+          "additionalProperties": false,
+          "properties": {
+            "fontScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "buttonScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "gapScale": {
+              "type": "number",
+              "minimum": 50,
+              "maximum": 200
+            },
+            "cornerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "separators": {
+              "type": "boolean"
+            }
+          },
+          "description": "AIR viewer text/control size, gaps, corners and separators. Reopen this viewer to apply. Percentages default to100 and preserve existing styling."
+        },
+        "ikemenZss.viewer.sndAppearance": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "fontScale": 100,
+            "buttonScale": 100,
+            "gapScale": 100,
+            "cornerRadius": 0,
+            "separators": true
+          },
+          "additionalProperties": false,
+          "properties": {
+            "fontScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "buttonScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "gapScale": {
+              "type": "number",
+              "minimum": 50,
+              "maximum": 200
+            },
+            "cornerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "separators": {
+              "type": "boolean"
+            }
+          },
+          "description": "SND viewer text/control size, gaps, corners and separators. Reopen this viewer to apply. Percentages default to100 and preserve existing styling."
+        },
+        "ikemenZss.viewer.sffCanvasBackground": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "mode": "default",
+            "color": "#303030",
+            "checkerColor": "#505050",
+            "tileSize": 20,
+            "imagePath": "",
+            "scaleWithZoom": false,
+            "followPan": false
+          },
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "default",
+                "flat",
+                "checker",
+                "image"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "checkerColor": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "tileSize": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 128
+            },
+            "imagePath": {
+              "type": "string"
+            },
+            "scaleWithZoom": {
+              "type": "boolean"
+            },
+            "followPan": {
+              "type": "boolean"
+            }
+          },
+          "description": "SFF configured proof background. Local PNG path is absolute or relative to the asset file; limit16MB/16millionpixels. Reopen viewer, then choose Configured background. Default retains existing proof choices."
+        },
+        "ikemenZss.viewer.airCanvasBackground": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "mode": "default",
+            "color": "#303030",
+            "checkerColor": "#505050",
+            "tileSize": 20,
+            "imagePath": "",
+            "scaleWithZoom": false,
+            "followPan": false
+          },
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "default",
+                "flat",
+                "checker",
+                "image"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "checkerColor": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "tileSize": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 128
+            },
+            "imagePath": {
+              "type": "string"
+            },
+            "scaleWithZoom": {
+              "type": "boolean"
+            },
+            "followPan": {
+              "type": "boolean"
+            }
+          },
+          "description": "AIR configured proof background. Local PNG path is absolute or relative to the asset file; limit16MB/16millionpixels. Reopen viewer, then choose Configured background. Default retains existing proof choices."
+        },
+        "ikemenZss.viewer.paletteAppearance": {
+          "scope": "resource",
+          "type": "object",
+          "default": {
+            "fontScale": 100,
+            "buttonScale": 100,
+            "gapScale": 100,
+            "cornerRadius": 0,
+            "separators": true
+          },
+          "additionalProperties": false,
+          "properties": {
+            "fontScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "buttonScale": {
+              "type": "number",
+              "minimum": 75,
+              "maximum": 200
+            },
+            "gapScale": {
+              "type": "number",
+              "minimum": 50,
+              "maximum": 200
+            },
+            "cornerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "separators": {
+              "type": "boolean"
+            }
+          },
+          "description": "Palette Workshop text/control size, gaps, corners and separators. Reopen Palette Workshop to apply. Default values preserve existing styling."
+        },
+        "ikemenZss.backupVersions": {
+          "scope": "resource",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Number of previous versions to keep per file in .ikemen-tools/backups after direct media saves and external builds. Set to 0 to turn backups off."
+        },
+        "ikemenZss.mediaRecoverySnapshots": {
+          "scope": "resource",
+          "type": "boolean",
+          "default": false,
+          "description": "Keep pending SFF axis edits and Process Audio drafts in extension storage, up to 32 MB per file and tool. Reopening the same file offers Restore or Discard. A changed source can only discard the old draft."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node test/run_all.js",
+    "test:coding-viewer": "node test/run_coding_viewer_goal.js",
+    "test:entity-switch": "node test/run_entity_switch_goal.js",
+    "scan:game": "node tools/full_game_compatibility.js",
+    "audit:baseline": "node tools/baseline-rehearsal-audit.js"
+  }
+}

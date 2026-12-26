@@ -1,0 +1,698 @@
+[
+  {
+    "run": "load",
+    "fileSha256": "7d7739c8cb9e0f982e6b6f1749bf42e94f34770250241c3ec69883c64a302382",
+    "size": [
+      1280,
+      720
+    ],
+    "sprites": [
+      {
+        "id": "30,0",
+        "expectedImage": "expected/direct-links-p00000-g00030-i00000.png",
+        "anchor": [
+          -35,
+          126
+        ],
+        "axis": [
+          -12,
+          44
+        ],
+        "absoluteFirstTileOrigin": [
+          548,
+          200
+        ],
+        "scale": 4,
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedSpriteRgba": [
+              31,
+              30,
+              31,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "firstTileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileColors": [
+              "255,0,255"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedSpriteRgba": [
+              38,
+              29,
+              44,
+              255
+            ],
+            "expectedCompositeRgb": [
+              38,
+              29,
+              44
+            ],
+            "firstTileSampleRgb": [
+              32,
+              28,
+              41
+            ],
+            "all20TileColors": [
+              "32,28,41"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              0
+            ],
+            "expectedSpriteRgba": [
+              17,
+              32,
+              5,
+              255
+            ],
+            "expectedCompositeRgb": [
+              17,
+              32,
+              5
+            ],
+            "firstTileSampleRgb": [
+              16,
+              32,
+              0
+            ],
+            "all20TileColors": [
+              "16,32,0"
+            ]
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedSpriteRgba": [
+              24,
+              31,
+              18,
+              255
+            ],
+            "expectedCompositeRgb": [
+              24,
+              31,
+              18
+            ],
+            "firstTileSampleRgb": [
+              24,
+              28,
+              16
+            ],
+            "all20TileColors": [
+              "24,28,16"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedSpriteRgba": [
+              6,
+              253,
+              204,
+              255
+            ],
+            "expectedCompositeRgb": [
+              6,
+              253,
+              204
+            ],
+            "firstTileSampleRgb": [
+              0,
+              254,
+              205
+            ],
+            "all20TileColors": [
+              "0,254,205"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              1
+            ],
+            "expectedSpriteRgba": [
+              58,
+              209,
+              8,
+              255
+            ],
+            "expectedCompositeRgb": [
+              58,
+              209,
+              8
+            ],
+            "firstTileSampleRgb": [
+              57,
+              210,
+              8
+            ],
+            "all20TileColors": [
+              "57,210,8"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "30,1",
+        "expectedImage": "expected/direct-links-p00001-g00030-i00001.png",
+        "anchor": [
+          35,
+          126
+        ],
+        "axis": [
+          5,
+          -6
+        ],
+        "absoluteFirstTileOrigin": [
+          760,
+          400
+        ],
+        "scale": 4,
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedSpriteRgba": [
+              31,
+              30,
+              31,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "firstTileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileColors": [
+              "255,0,255"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedSpriteRgba": [
+              38,
+              29,
+              44,
+              255
+            ],
+            "expectedCompositeRgb": [
+              38,
+              29,
+              44
+            ],
+            "firstTileSampleRgb": [
+              32,
+              28,
+              41
+            ],
+            "all20TileColors": [
+              "32,28,41"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              0
+            ],
+            "expectedSpriteRgba": [
+              17,
+              32,
+              5,
+              255
+            ],
+            "expectedCompositeRgb": [
+              17,
+              32,
+              5
+            ],
+            "firstTileSampleRgb": [
+              16,
+              32,
+              0
+            ],
+            "all20TileColors": [
+              "16,32,0"
+            ]
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedSpriteRgba": [
+              24,
+              31,
+              18,
+              255
+            ],
+            "expectedCompositeRgb": [
+              24,
+              31,
+              18
+            ],
+            "firstTileSampleRgb": [
+              24,
+              28,
+              16
+            ],
+            "all20TileColors": [
+              "24,28,16"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedSpriteRgba": [
+              6,
+              253,
+              204,
+              255
+            ],
+            "expectedCompositeRgb": [
+              6,
+              253,
+              204
+            ],
+            "firstTileSampleRgb": [
+              0,
+              254,
+              205
+            ],
+            "all20TileColors": [
+              "0,254,205"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              1
+            ],
+            "expectedSpriteRgba": [
+              58,
+              209,
+              8,
+              255
+            ],
+            "expectedCompositeRgb": [
+              58,
+              209,
+              8
+            ],
+            "firstTileSampleRgb": [
+              57,
+              210,
+              8
+            ],
+            "all20TileColors": [
+              "57,210,8"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "run": "reopen",
+    "fileSha256": "57df5b437b8a14cd80096ba59a49f5aa9543d95808ecec0a9029fa9d85fb954b",
+    "size": [
+      1280,
+      720
+    ],
+    "sprites": [
+      {
+        "id": "30,0",
+        "expectedImage": "expected/direct-links-p00000-g00030-i00000.png",
+        "anchor": [
+          -35,
+          126
+        ],
+        "axis": [
+          -12,
+          44
+        ],
+        "absoluteFirstTileOrigin": [
+          548,
+          200
+        ],
+        "scale": 4,
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedSpriteRgba": [
+              31,
+              30,
+              31,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "firstTileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileColors": [
+              "255,0,255"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedSpriteRgba": [
+              38,
+              29,
+              44,
+              255
+            ],
+            "expectedCompositeRgb": [
+              38,
+              29,
+              44
+            ],
+            "firstTileSampleRgb": [
+              32,
+              28,
+              41
+            ],
+            "all20TileColors": [
+              "32,28,41"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              0
+            ],
+            "expectedSpriteRgba": [
+              17,
+              32,
+              5,
+              255
+            ],
+            "expectedCompositeRgb": [
+              17,
+              32,
+              5
+            ],
+            "firstTileSampleRgb": [
+              16,
+              32,
+              0
+            ],
+            "all20TileColors": [
+              "16,32,0"
+            ]
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedSpriteRgba": [
+              24,
+              31,
+              18,
+              255
+            ],
+            "expectedCompositeRgb": [
+              24,
+              31,
+              18
+            ],
+            "firstTileSampleRgb": [
+              24,
+              28,
+              16
+            ],
+            "all20TileColors": [
+              "24,28,16"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedSpriteRgba": [
+              6,
+              253,
+              204,
+              255
+            ],
+            "expectedCompositeRgb": [
+              6,
+              253,
+              204
+            ],
+            "firstTileSampleRgb": [
+              0,
+              254,
+              205
+            ],
+            "all20TileColors": [
+              "0,254,205"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              1
+            ],
+            "expectedSpriteRgba": [
+              58,
+              209,
+              8,
+              255
+            ],
+            "expectedCompositeRgb": [
+              58,
+              209,
+              8
+            ],
+            "firstTileSampleRgb": [
+              57,
+              210,
+              8
+            ],
+            "all20TileColors": [
+              "57,210,8"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "30,1",
+        "expectedImage": "expected/direct-links-p00001-g00030-i00001.png",
+        "anchor": [
+          35,
+          126
+        ],
+        "axis": [
+          5,
+          -6
+        ],
+        "absoluteFirstTileOrigin": [
+          760,
+          400
+        ],
+        "scale": 4,
+        "cells": [
+          {
+            "cell": [
+              0,
+              0
+            ],
+            "expectedSpriteRgba": [
+              31,
+              30,
+              31,
+              0
+            ],
+            "expectedCompositeRgb": [
+              255,
+              0,
+              255
+            ],
+            "firstTileSampleRgb": [
+              255,
+              0,
+              255
+            ],
+            "all20TileColors": [
+              "255,0,255"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              0
+            ],
+            "expectedSpriteRgba": [
+              38,
+              29,
+              44,
+              255
+            ],
+            "expectedCompositeRgb": [
+              38,
+              29,
+              44
+            ],
+            "firstTileSampleRgb": [
+              32,
+              28,
+              41
+            ],
+            "all20TileColors": [
+              "32,28,41"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              0
+            ],
+            "expectedSpriteRgba": [
+              17,
+              32,
+              5,
+              255
+            ],
+            "expectedCompositeRgb": [
+              17,
+              32,
+              5
+            ],
+            "firstTileSampleRgb": [
+              16,
+              32,
+              0
+            ],
+            "all20TileColors": [
+              "16,32,0"
+            ]
+          },
+          {
+            "cell": [
+              0,
+              1
+            ],
+            "expectedSpriteRgba": [
+              24,
+              31,
+              18,
+              255
+            ],
+            "expectedCompositeRgb": [
+              24,
+              31,
+              18
+            ],
+            "firstTileSampleRgb": [
+              24,
+              28,
+              16
+            ],
+            "all20TileColors": [
+              "24,28,16"
+            ]
+          },
+          {
+            "cell": [
+              1,
+              1
+            ],
+            "expectedSpriteRgba": [
+              6,
+              253,
+              204,
+              255
+            ],
+            "expectedCompositeRgb": [
+              6,
+              253,
+              204
+            ],
+            "firstTileSampleRgb": [
+              0,
+              254,
+              205
+            ],
+            "all20TileColors": [
+              "0,254,205"
+            ]
+          },
+          {
+            "cell": [
+              2,
+              1
+            ],
+            "expectedSpriteRgba": [
+              58,
+              209,
+              8,
+              255
+            ],
+            "expectedCompositeRgb": [
+              58,
+              209,
+              8
+            ],
+            "firstTileSampleRgb": [
+              57,
+              210,
+              8
+            ],
+            "all20TileColors": [
+              "57,210,8"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

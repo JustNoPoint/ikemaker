@@ -1,0 +1,54 @@
+[Info]
+name = "Quick Add SFF 2.0 Direct Links r2"
+mugenversion = 1.0
+[Camera]
+startx = 0
+starty = 0
+boundleft = 0
+boundright = 0
+boundhigh = 0
+boundlow = 0
+[PlayerInfo]
+p1startx = -70
+p1starty = 0
+p1facing = 1
+p2startx = 70
+p2starty = 0
+p2facing = -1
+leftbound = -1000
+rightbound = 1000
+[Bound]
+screenleft = 15
+screenright = 15
+[StageInfo]
+zoffset = 200
+autoturn = 1
+resetBG = 1
+localcoord = 320,240
+[Shadow]
+intensity = 0
+[BGDef]
+spr = quickadd-direct-links-r2.sff
+debugbg = 1
+
+[BG Physical Source 30-0]
+type = normal
+spriteno = 30,0
+start = -35,126
+delta = 0,0
+layerno = 1
+trans = none
+mask = 1
+tile = 5,4
+tilespacing = 0,0
+
+[BG Linked Sprite 30-1]
+type = normal
+spriteno = 30,1
+start = 35,126
+delta = 0,0
+layerno = 1
+trans = none
+mask = 1
+tile = 5,4
+tilespacing = 0,0

@@ -1,0 +1,125 @@
+{
+  "kind": "supplemental-stock-mugen-sff-runtime-results",
+  "fixtureManifestSha256": "450c56d86f965b600c9fbdaf8c96572bd82102d2b82c54884667b33075502041",
+  "writerProfile": "sff-v2.0-raw8-compare-only",
+  "adoptionAllowed": false,
+  "platformId": "windows-x64",
+  "tester": "Codex Sol, native Windows desktop",
+  "testedAt": "2026-12-10T13:48:32.888Z",
+  "osVersion": "Windows 10.0.26300 x64",
+  "mugenBuild": "Stock Elecbyte M.U.G.E.N 1.0, native version 1.00 (2011.01.18), executable SHA256 887d00a04e94cd8df394304822b2a36f956516aa60c113576fd8ba9d3f9a06c4",
+  "fixtureId": "reserved-group-negative",
+  "fixtureByteHash": "46608f2f5dc78bf21ce1e325af38babf12dec0747feb82fe7fdf86fed4ed3b5a",
+  "reservedRuntimeObservation": "addressed and rendered in stock MUGEN stage context",
+  "checks": {
+    "load": "pass",
+    "reopen": "pass",
+    "identityTable": "pending",
+    "renderComparison": "fail",
+    "transparency": "pass",
+    "linkedData": "pending"
+  },
+  "checkEvidence": {
+    "load": [
+      {
+        "id": "mugen-load.invocation.json",
+        "sha256": "b1b08211cef329649a0771ab460d2005b94a06bacc26a417d0ca94fc13c2b558",
+        "description": "Exact stock exe, stage and pinned archive on first load"
+      },
+      {
+        "id": "mugen-load.runtime.log",
+        "sha256": "797e0f53f4eb06dd9c1537815be1af0683756d7b7417972a0e82353e7c3ad825",
+        "description": "Stage BG load succeeded in 16-bit mode"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "e764dffa497ea606bad06bdd3d49aa95acbcd084f53f3cda338cf2c5beb4e1fa",
+        "description": "Native post-intro framebuffer with the reserved motif"
+      }
+    ],
+    "reopen": [
+      {
+        "id": "mugen-reopen.invocation.json",
+        "sha256": "039cb7f3d82ea5401d918e887739c375cc2d4071ceae74fcba2c85583d242a36",
+        "description": "Exact inputs in a fresh native process"
+      },
+      {
+        "id": "mugen-reopen.runtime.log",
+        "sha256": "d3e431f34708d3775aa04fa0b644d2436dc71c440713abc45eb19941d99eac36",
+        "description": "Fresh stock stage BG load succeeded"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "1d6fee4552c654d723161d87b04c9790a648d3e939f35b64bad7cfecaefa398d",
+        "description": "Native post-intro framebuffer with the reserved motif"
+      }
+    ],
+    "identityTable": [],
+    "renderComparison": [
+      {
+        "id": "render-layout.json",
+        "sha256": "7c98cf11e1ae2aa25f8dbc515d6369b7ccc4d46954ac0532f4b141216c70451c",
+        "description": "Control matched the reserved probe geometry and expected sprite image"
+      },
+      {
+        "id": "mugen-control.invocation.json",
+        "sha256": "d596279c3caf96b8241a8f3a3cf1505a20da265368f3d3a0ba2f6f8a749993e8",
+        "description": "Exact addressable matched-frame positive control"
+      },
+      {
+        "id": "mugen-control.engine.png",
+        "sha256": "64fb4c7610a1252fff23488fe1d7a726bf36a07bca1958d90b323aa0e7311e8f",
+        "description": "Native positive-control framebuffer after intro"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "e764dffa497ea606bad06bdd3d49aa95acbcd084f53f3cda338cf2c5beb4e1fa",
+        "description": "Native first reserved fixture framebuffer after intro"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "1d6fee4552c654d723161d87b04c9790a648d3e939f35b64bad7cfecaefa398d",
+        "description": "Native reserved fixture fresh-process framebuffer after intro"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "dd121cdcb84453011ca073d0d6b25cfae410bf625a971d611c1efa1011f491ce",
+        "description": "Exact equality to control in all 1,920 region pixels, separate opaque RGB comparison to sealed PNG"
+      }
+    ],
+    "transparency": [
+      {
+        "id": "render-layout.json",
+        "sha256": "7c98cf11e1ae2aa25f8dbc515d6369b7ccc4d46954ac0532f4b141216c70451c",
+        "description": "Control matched the reserved probe geometry and expected sprite image"
+      },
+      {
+        "id": "mugen-control.invocation.json",
+        "sha256": "d596279c3caf96b8241a8f3a3cf1505a20da265368f3d3a0ba2f6f8a749993e8",
+        "description": "Exact addressable matched-frame positive control"
+      },
+      {
+        "id": "mugen-control.engine.png",
+        "sha256": "64fb4c7610a1252fff23488fe1d7a726bf36a07bca1958d90b323aa0e7311e8f",
+        "description": "Native positive-control framebuffer after intro"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "e764dffa497ea606bad06bdd3d49aa95acbcd084f53f3cda338cf2c5beb4e1fa",
+        "description": "Native first reserved fixture framebuffer after intro"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "1d6fee4552c654d723161d87b04c9790a648d3e939f35b64bad7cfecaefa398d",
+        "description": "Native reserved fixture fresh-process framebuffer after intro"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "dd121cdcb84453011ca073d0d6b25cfae410bf625a971d611c1efa1011f491ce",
+        "description": "Exact equality to control in all 1,920 region pixels, separate opaque RGB comparison to sealed PNG"
+      }
+    ],
+    "linkedData": []
+  },
+  "notes": "MUGEN loaded and drew 65535,65535 in both stage launches. All captured region pixels match the addressable control, including the mask gaps. Strict RGB comparison to the sealed PNG failed for opaque colors (up to six in logged 16-bit mode, no tolerance assumed). This failure is separate from successful addressability and rendering versus the same-engine control. No physical ordering, full palette or archive link result is claimed."
+}

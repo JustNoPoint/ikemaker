@@ -1,0 +1,21 @@
+{
+  "run": "control",
+  "key": "mugen",
+  "pid": 40988,
+  "start": "2026-12-10T07:44:50.6349801-06:00",
+  "exe": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\mugen.exe",
+  "exeSha256": "887d00a04e94cd8df394304822b2a36f956516aa60c113576fd8ba9d3f9a06c4",
+  "workdir": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen",
+  "args": [
+    "kfm",
+    "kfm",
+    "-s",
+    "quickadd-reserved-control-r2",
+    "-rounds",
+    "1"
+  ],
+  "fixture": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\stages\\quickadd-reserved-control-r2.sff",
+  "sha256": "aba66d4dc5a8bf6d82ee53ba8d25ecbc066e58aac8c6091d44266fda6d726058",
+  "stage": "<NATIVE-RUN-ROOT>\\mugen-dist\\mugen\\stages\\quickadd-reserved-control-r2.def",
+  "stageSha256": "c64219c29df033557db7784551af05f8bac4d14ca44ab10e31b0de6f63357d00"
+}

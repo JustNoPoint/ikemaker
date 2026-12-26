@@ -1,0 +1,104 @@
+{
+  "kind": "supplemental-stock-mugen-sff-runtime-results",
+  "fixtureManifestSha256": "450c56d86f965b600c9fbdaf8c96572bd82102d2b82c54884667b33075502041",
+  "writerProfile": "sff-v2.0-raw8-compare-only",
+  "adoptionAllowed": false,
+  "platformId": "windows-x64",
+  "tester": "Codex Sol, native Windows desktop",
+  "testedAt": "2026-12-10T13:30:56.887Z",
+  "osVersion": "Windows 10.0.26300 x64",
+  "mugenBuild": "Stock Elecbyte M.U.G.E.N 1.0, native version 1.00 (2011.01.18), executable SHA256 887d00a04e94cd8df394304822b2a36f956516aa60c113576fd8ba9d3f9a06c4",
+  "fixtureId": "minimal",
+  "fixtureByteHash": "f8b52d4d4189fded939f8e409075c132f31fd585c2e49b5314fc11b4bd8e08a2",
+  "checks": {
+    "load": "pass",
+    "reopen": "pass",
+    "identityTable": "pending",
+    "renderComparison": "pass",
+    "transparency": "pass",
+    "linkedData": "pending"
+  },
+  "checkEvidence": {
+    "load": [
+      {
+        "id": "mugen-load.invocation.json",
+        "sha256": "9037513227b78988189c319b75c4f1859c834883b4b75f3eee6c5f3560385ab3",
+        "description": "Pinned archive and native stock engine initial invocation"
+      },
+      {
+        "id": "mugen-load.runtime.log",
+        "sha256": "1269f32aed6daa9075ae32a91e5233d0f67a019d36fd6a943f2c2c981cf57916",
+        "description": "Native stage BG load succeeded"
+      },
+      {
+        "id": "mugen-load-0.jpg",
+        "sha256": "1c444513a299c9523374ccacf94326828502d7eef87ab0bb8805719b93bd8c96",
+        "description": "Native match window"
+      }
+    ],
+    "reopen": [
+      {
+        "id": "mugen-reopen.invocation.json",
+        "sha256": "b05b89b2f6cd2932593a3ba9ff132fe6133463916a5867ee657ca35b5dc4ec95",
+        "description": "Pinned archive and distinct stock engine process"
+      },
+      {
+        "id": "mugen-reopen.runtime.log",
+        "sha256": "985f175ea1dc7cb2292cdf44b40fe876ad8da054758f0c53937ffb55ef991e75",
+        "description": "Fresh native stage BG load succeeded"
+      },
+      {
+        "id": "mugen-reopen-0.jpg",
+        "sha256": "cffc56145a23e48fd588d28e01301393e72f14ee2ec97e3fa9cf560ca8cdb022",
+        "description": "Fresh native match window"
+      }
+    ],
+    "identityTable": [],
+    "renderComparison": [
+      {
+        "id": "quickadd-minimal-r2.def",
+        "sha256": "84f31522ec60ef73b07cfd71784d59f05ddd82d8f56b6a0e22b2a24139ebd9f2",
+        "description": "Same sprite 0,0, paired masks and adjacent test regions"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "304444c6f4c3d073cfbe155c0e55c84d7d18c0f46d384cc0b789c4c93c948a39",
+        "description": "First native game framebuffer capture"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "bf0696fdd24ccecb857659ff6a6f6d014c17664dd171f368b198f723d848c78f",
+        "description": "Fresh-process native game framebuffer capture"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "f271c493e1c942c62dabb589a16583f3744a08df14bed775806fc2834843fe1b",
+        "description": "Native PNG samples show visible green versus magenta mask and background reference"
+      }
+    ],
+    "transparency": [
+      {
+        "id": "quickadd-minimal-r2.def",
+        "sha256": "84f31522ec60ef73b07cfd71784d59f05ddd82d8f56b6a0e22b2a24139ebd9f2",
+        "description": "Same sprite 0,0, paired masks and adjacent test regions"
+      },
+      {
+        "id": "mugen-load.engine.png",
+        "sha256": "304444c6f4c3d073cfbe155c0e55c84d7d18c0f46d384cc0b789c4c93c948a39",
+        "description": "First native game framebuffer capture"
+      },
+      {
+        "id": "mugen-reopen.engine.png",
+        "sha256": "bf0696fdd24ccecb857659ff6a6f6d014c17664dd171f368b198f723d848c78f",
+        "description": "Fresh-process native game framebuffer capture"
+      },
+      {
+        "id": "mugen-engine-pixel-samples.json",
+        "sha256": "f271c493e1c942c62dabb589a16583f3744a08df14bed775806fc2834843fe1b",
+        "description": "Native PNG samples show visible green versus magenta mask and background reference"
+      }
+    ],
+    "linkedData": []
+  },
+  "notes": "The native match reached both mask observations in both processes. Unmasked sample shows (0,254,0) in the engine PNG versus the pinned stored RGB (0,255,0); the masked sample and backing both show (255,0,255). Pass covers the masked result against the fully transparent expected PNG SHA256 198f0ec9b66d71c379cdce51dc351ede9dd3470617324b9cccb6a33ef3180dea and the paired visible lookup control. No exact palette, dimensions, axes, ordered table or linked-data verdict. The separate empty stage-context rejection remains recorded."
+}

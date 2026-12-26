@@ -1,0 +1,5 @@
+Ikemen, GO!
+Version: v1.0.0 Build Time: 2026.09.12
+Using OpenGL 3.3.0 NVIDIA 610.88 (NVIDIA GeForce RTX 3060/PCIe/SSE2)
+WARNING: Kung Fu Man's state 1027 in kfm.cns, line 1476: Unknown state controller parameter(s): x, y
+WARNING: Kung Fu Man's state 1027 in kfm.cns, line 1476: Unknown state controller parameter(s): x, y

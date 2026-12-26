@@ -1,0 +1,160 @@
+[
+  {
+    "run": "load",
+    "sha256": "6a179cacda0fff4352926827e75ce4e8747c852ad8d24581902946045640f0f8",
+    "framebufferSize": [
+      1280,
+      720
+    ],
+    "regions": [
+      {
+        "label": "row0-unmasked",
+        "predictedTopLeft": [
+          552,
+          172
+        ],
+        "size": [
+          20,
+          16
+        ],
+        "nonMagentaPixels": 320,
+        "observedNonMagentaBounds": [
+          552.0,
+          172.0,
+          571.0,
+          187.0
+        ],
+        "rgbHistogram": {
+          "0,254,0": 320
+        }
+      },
+      {
+        "label": "row0-masked",
+        "predictedTopLeft": [
+          792,
+          172
+        ],
+        "size": [
+          20,
+          16
+        ],
+        "nonMagentaPixels": 0,
+        "observedNonMagentaBounds": null,
+        "rgbHistogram": {
+          "255,0,255": 320
+        }
+      },
+      {
+        "label": "row1-unmasked",
+        "predictedTopLeft": [
+          488,
+          232
+        ],
+        "size": [
+          60,
+          32
+        ],
+        "nonMagentaPixels": 0,
+        "observedNonMagentaBounds": null,
+        "rgbHistogram": {
+          "255,0,255": 1920
+        }
+      },
+      {
+        "label": "row1-masked",
+        "predictedTopLeft": [
+          728,
+          232
+        ],
+        "size": [
+          60,
+          32
+        ],
+        "nonMagentaPixels": 0,
+        "observedNonMagentaBounds": null,
+        "rgbHistogram": {
+          "255,0,255": 1920
+        }
+      }
+    ]
+  },
+  {
+    "run": "reopen",
+    "sha256": "548eb3ed9902fa169beb7c2fb0fdf29783ba8e40f4b7b13464332a5f29449fe3",
+    "framebufferSize": [
+      1280,
+      720
+    ],
+    "regions": [
+      {
+        "label": "row0-unmasked",
+        "predictedTopLeft": [
+          552,
+          172
+        ],
+        "size": [
+          20,
+          16
+        ],
+        "nonMagentaPixels": 320,
+        "observedNonMagentaBounds": [
+          552.0,
+          172.0,
+          571.0,
+          187.0
+        ],
+        "rgbHistogram": {
+          "0,254,0": 320
+        }
+      },
+      {
+        "label": "row0-masked",
+        "predictedTopLeft": [
+          792,
+          172
+        ],
+        "size": [
+          20,
+          16
+        ],
+        "nonMagentaPixels": 0,
+        "observedNonMagentaBounds": null,
+        "rgbHistogram": {
+          "255,0,255": 320
+        }
+      },
+      {
+        "label": "row1-unmasked",
+        "predictedTopLeft": [
+          488,
+          232
+        ],
+        "size": [
+          60,
+          32
+        ],
+        "nonMagentaPixels": 0,
+        "observedNonMagentaBounds": null,
+        "rgbHistogram": {
+          "255,0,255": 1920
+        }
+      },
+      {
+        "label": "row1-masked",
+        "predictedTopLeft": [
+          728,
+          232
+        ],
+        "size": [
+          60,
+          32
+        ],
+        "nonMagentaPixels": 0,
+        "observedNonMagentaBounds": null,
+        "rgbHistogram": {
+          "255,0,255": 1920
+        }
+      }
+    ]
+  }
+]
